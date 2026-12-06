@@ -1,0 +1,590 @@
+"""Comprehensive stdlib unittest suite for course_sync.py and diff_docx.py."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+import zipfile
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import course_sync  # noqa: E402
+import diff_docx  # noqa: E402
+
+
+def make_minimal_docx(path: Path, paragraphs: list[str], core_title: str = "") -> None:
+    """Create a valid minimal .docx archive programmatically."""
+    p_xml = "".join(
+        f"<w:p><w:r><w:t>{_xml_escape(text)}</w:t></w:r></w:p>" for text in paragraphs
+    )
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f"<w:body>{p_xml}</w:body></w:document>"
+    )
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("word/document.xml", doc_xml)
+        if core_title:
+            core_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
+                'xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                f"<dc:title>{_xml_escape(core_title)}</dc:title></cp:coreProperties>"
+            )
+            zf.writestr("docProps/core.xml", core_xml)
+
+
+def make_minimal_pptx(path: Path, slide_texts: list[str], core_title: str = "") -> None:
+    """Create a valid minimal .pptx archive programmatically."""
+    t_xml = "".join(
+        f"<a:p><a:r><a:t>{_xml_escape(text)}</a:t></a:r></a:p>" for text in slide_texts
+    )
+    slide_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        f"<p:cSld><p:spTree><p:sp><p:txBody>{t_xml}</p:txBody></p:sp></p:spTree></p:cSld></p:sld>"
+    )
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("ppt/slides/slide1.xml", slide_xml)
+        if core_title:
+            core_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
+                'xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                f"<dc:title>{_xml_escape(core_title)}</dc:title></cp:coreProperties>"
+            )
+            zf.writestr("docProps/core.xml", core_xml)
+
+
+def make_minimal_pdf(path: Path, title: str = "") -> None:
+    """Create a minimal PDF byte stream with optional /Title metadata."""
+    meta = f"<< /Title ({title}) >>" if title else "<< /Producer (Test) >>"
+    content = (
+        b"%PDF-1.4\n"
+        b"1 0 obj\n" + meta.encode("latin-1") + b"\nendobj\n"
+        b"%%EOF\n"
+    )
+    path.write_bytes(content)
+
+
+def _xml_escape(s: str) -> str:
+    return (
+        s.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+class CourseSyncTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="bss_test_"))
+        self.root = self.tmp / "Brightspace-Courses"
+        self.fixture_toc = REPO_ROOT / "tests" / "fixtures" / "sample_toc.json"
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _run_cli(self, argv: list[str]) -> tuple[int, str]:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = course_sync.main(argv)
+        return code, buf.getvalue()
+
+    def _init_course(self, code_name: str = "ENG201") -> Path:
+        rc, _ = self._run_cli(
+            [
+                "init",
+                "--course",
+                code_name,
+                "--title",
+                "Engineering Mechanics",
+                "--url",
+                "https://lms.example.edu/d2l/home/12345",
+                "--org-unit-id",
+                "12345",
+                "--root",
+                str(self.root),
+            ]
+        )
+        self.assertEqual(rc, 0)
+        return self.root / code_name
+
+    def _prepare_sample_downloads_and_html(self) -> tuple[Path, Path]:
+        dl_dir = self.tmp / "downloads"
+        html_dir = self.tmp / "html"
+        dl_dir.mkdir(parents=True, exist_ok=True)
+        html_dir.mkdir(parents=True, exist_ok=True)
+
+        make_minimal_pdf(dl_dir / "syllabus_2026_final.pdf", title="Course Syllabus 2026")
+        make_minimal_pdf(dl_dir / "FINAL_v2_export.pdf", title="Lecture 3 Statics")
+        make_minimal_pptx(
+            dl_dir / "export_deck_04.pptx",
+            ["Lecture 4 Equilibrium", "Force balance"],
+            core_title="Lecture 4 Slides",
+        )
+        make_minimal_pdf(dl_dir / "tut_05_raw.pdf", title="Tutorial 5 Research Skills")
+        make_minimal_docx(
+            dl_dir / "blob_99182.docx",
+            ["Assignment 1 Design Report", "Body paragraph"],
+            core_title="Assignment 1 Deliverable",
+        )
+        make_minimal_pdf(dl_dir / "prep_sheet.pdf", title="Midterm Review")
+        # Even if a quiz file happens to be in downloads, it must never be ingested
+        make_minimal_pdf(dl_dir / "4003_quiz.pdf", title="Quiz 1")
+
+        (html_dir / "welcome_overview.html").write_text(
+            "<html><head><style>body{color:red}</style><script>alert(1)</script></head>"
+            "<body><h1>Welcome</h1><p>Read the <strong>syllabus</strong> and "
+            "<a href='https://example.org/guide'>course guide</a>.</p>"
+            "<ul><li>Step one</li><li>Step two</li></ul>"
+            "<table><tr><th>Week</th><th>Topic</th></tr><tr><td>1</td><td>Intro</td></tr></table>"
+            "</body></html>",
+            encoding="utf-8",
+        )
+        return dl_dir, html_dir
+
+    def test_init_scaffolds_workspace(self) -> None:
+        course_dir = self._init_course("ENG201")
+        expected_dirs = [
+            "sources/00-Course-Info",
+            "sources/01-Lectures",
+            "sources/02-Tutorials-Labs",
+            "sources/03-Assignments-Projects",
+            "sources/04-Readings-References",
+            "sources/05-Review",
+            "sources/99-Unsorted",
+            "pages",
+            "pages/links",
+            "notes",
+            "style-guides",
+        ]
+        for rel in expected_dirs:
+            self.assertTrue((course_dir / rel).is_dir(), f"Missing {rel}")
+
+        for fname in ("course_config.json", "manifest.json", "AGENTS.md", "CLAUDE.md", ".gitignore"):
+            self.assertTrue((course_dir / fname).is_file(), f"Missing {fname}")
+
+        gitignore = (course_dir / ".gitignore").read_text(encoding="utf-8")
+        for blocked in ("sources/", "pages/", "*.pdf", "*.pptx", "*.docx", "*.zip", ".env"):
+            self.assertIn(blocked, gitignore)
+
+        config, manifest = course_sync.load_course_state(course_dir)
+        self.assertEqual(config["course_code"], "ENG201")
+        self.assertEqual(config["source_lock_mode"], "local_only")
+        self.assertFalse(config["sync"]["google_drive"]["enabled"])
+        self.assertFalse(config["sync"]["notebooklm"]["enabled"])
+        self.assertEqual(manifest["items"], {})
+
+    def test_ingest_dry_run_and_full_ingest(self) -> None:
+        course_dir = self._init_course("ENG201")
+        dl_dir, html_dir = self._prepare_sample_downloads_and_html()
+
+        rc, dry_out = self._run_cli(
+            [
+                "ingest",
+                "--course-dir",
+                str(course_dir),
+                "--toc",
+                str(self.fixture_toc),
+                "--downloads-dir",
+                str(dl_dir),
+                "--html-dir",
+                str(html_dir),
+                "--dry-run",
+            ]
+        )
+        self.assertEqual(rc, 0)
+        self.assertIn("DRY RUN", dry_out)
+        self.assertFalse((course_dir / "sync_report.md").exists())
+        _, manifest_before = course_sync.load_course_state(course_dir)
+        self.assertEqual(manifest_before["items"], {})
+
+        rc, _ = self._run_cli(
+            [
+                "ingest",
+                "--course-dir",
+                str(course_dir),
+                "--toc",
+                str(self.fixture_toc),
+                "--downloads-dir",
+                str(dl_dir),
+                "--html-dir",
+                str(html_dir),
+            ]
+        )
+        self.assertEqual(rc, 0)
+        self.assertTrue((course_dir / "sync_report.md").is_file())
+
+        _, manifest = course_sync.load_course_state(course_dir)
+        items = manifest["items"]
+
+        self.assertEqual(items["1001"]["category"], "00-Course-Info")
+        self.assertTrue(items["1001"]["local_path"].startswith("sources/00-Course-Info/INFO"))
+        self.assertEqual(items["2001"]["local_path"], "sources/01-Lectures/L03_Topic-Name.pdf")
+        self.assertEqual(items["2002"]["local_path"], "sources/01-Lectures/L04_Deck.pptx")
+        self.assertEqual(items["3001"]["local_path"], "sources/02-Tutorials-Labs/T05_Research-Skills.pdf")
+        self.assertEqual(items["4001"]["category"], "03-Assignments-Projects")
+        self.assertEqual(items["4002"]["category"], "05-Review")
+
+        # HTML conversion check
+        html_item = items["1002"]
+        self.assertEqual(html_item["status"], "extracted_html")
+        self.assertTrue(html_item["is_primary_source"])
+        md_text = (course_dir / html_item["local_path"]).read_text(encoding="utf-8")
+        self.assertIn("title: \"Welcome Overview\"", md_text)
+        self.assertIn("# Welcome", md_text)
+        self.assertIn("**syllabus**", md_text)
+        self.assertIn("[course guide](https://example.org/guide)", md_text)
+        self.assertNotIn("alert(1)", md_text)
+        self.assertNotIn("color:red", md_text)
+
+        # Hard assessment exclusion check
+        for q_id in ("4003", "4004", "4005", "4006"):
+            self.assertEqual(items[q_id]["status"], "excluded_assessment")
+            self.assertFalse(items[q_id]["active_for_query"])
+            self.assertFalse(items[q_id]["is_primary_source"])
+            self.assertEqual(items[q_id]["local_path"], "")
+
+        # External link and manual action
+        self.assertEqual(items["4007"]["status"], "external_link_logged")
+        self.assertFalse(items["4007"]["is_primary_source"])
+        self.assertTrue((course_dir / items["4007"]["local_path"]).is_file())
+        self.assertEqual(items["4008"]["status"], "needs_manual_action")
+        self.assertFalse(items["4008"]["active_for_query"])
+
+    def test_dom_fallback_toc_and_collisions_and_windows_reserved(self) -> None:
+        course_dir = self._init_course("CS101")
+        dl_dir = self.tmp / "dom_dl"
+        dl_dir.mkdir(parents=True, exist_ok=True)
+        make_minimal_pdf(dl_dir / "CON.pdf", title="CON")
+        make_minimal_pdf(dl_dir / "a.pdf", title="Lecture 1")
+        make_minimal_pdf(dl_dir / "b.pdf", title="Lecture 1")
+
+        dom_toc = {
+            "modules": [
+                {
+                    "title": "Misc",
+                    "topics": [
+                        {
+                            "id": "t1",
+                            "title": "CON",
+                            "type": "file",
+                            "filename": "CON.pdf",
+                        },
+                        {
+                            "id": "t2",
+                            "title": "Lecture 1: Basics",
+                            "type": "file",
+                            "filename": "a.pdf",
+                        },
+                        {
+                            "id": "t3",
+                            "title": "Lecture 1: Basics",
+                            "type": "file",
+                            "filename": "b.pdf",
+                        },
+                    ],
+                }
+            ]
+        }
+        toc_path = self.tmp / "dom_toc.json"
+        toc_path.write_text(json.dumps(dom_toc), encoding="utf-8")
+
+        self.assertEqual(course_sync.sanitize_windows_filename("CON.pdf"), "CON_file.pdf")
+        self.assertEqual(course_sync.sanitize_windows_filename("a<b>c:d?.pdf"), "a-b-c-d.pdf")
+
+        rc, _ = self._run_cli(
+            [
+                "ingest",
+                "--course-dir",
+                str(course_dir),
+                "--toc",
+                str(toc_path),
+                "--downloads-dir",
+                str(dl_dir),
+            ]
+        )
+        self.assertEqual(rc, 0)
+        _, manifest = course_sync.load_course_state(course_dir)
+        items = manifest["items"]
+        self.assertEqual(items["t1"]["local_path"], "sources/99-Unsorted/U_CON_file.pdf")
+        self.assertEqual(items["t2"]["local_path"], "sources/01-Lectures/L01_Basics.pdf")
+        self.assertEqual(items["t3"]["local_path"], "sources/01-Lectures/L01_Basics-2.pdf")
+
+    def test_idempotency_and_locked_preservation(self) -> None:
+        course_dir = self._init_course("ENG201")
+        dl_dir, html_dir = self._prepare_sample_downloads_and_html()
+        args = [
+            "ingest",
+            "--course-dir",
+            str(course_dir),
+            "--toc",
+            str(self.fixture_toc),
+            "--downloads-dir",
+            str(dl_dir),
+            "--html-dir",
+            str(html_dir),
+        ]
+        self.assertEqual(self._run_cli(args)[0], 0)
+        _, m1 = course_sync.load_course_state(course_dir)
+        orig_path = m1["items"]["2001"]["local_path"]
+
+        # Re-ingest unchanged: path must remain identical (no -2 duplicate)
+        self.assertEqual(self._run_cli(args)[0], 0)
+        _, m2 = course_sync.load_course_state(course_dir)
+        self.assertEqual(m2["items"]["2001"]["local_path"], orig_path)
+        self.assertFalse((course_dir / "sources/01-Lectures/L03_Topic-Name-2.pdf").exists())
+
+        # Lock item with custom path and category, update file bytes, re-ingest
+        custom_rel = "sources/04-Readings-References/Custom-Pinned.pdf"
+        custom_abs = course_dir / custom_rel
+        shutil.move(course_dir / orig_path, custom_abs)
+        m2["items"]["2001"]["locked"] = True
+        m2["items"]["2001"]["local_path"] = custom_rel
+        m2["items"]["2001"]["category"] = "04-Readings-References"
+        course_sync.save_json_atomic(course_dir / "manifest.json", m2)
+
+        make_minimal_pdf(dl_dir / "FINAL_v2_export.pdf", title="Lecture 3 Statics Revised")
+        self.assertEqual(self._run_cli(args)[0], 0)
+        _, m3 = course_sync.load_course_state(course_dir)
+        self.assertEqual(m3["items"]["2001"]["local_path"], custom_rel)
+        self.assertEqual(m3["items"]["2001"]["category"], "04-Readings-References")
+        self.assertIn(b"Revised", custom_abs.read_bytes())
+
+    def test_sync_plan_isolation_custom_instructions_lock_and_mark_synced(self) -> None:
+        course_dir = self._init_course("ENG201")
+        dl_dir, html_dir = self._prepare_sample_downloads_and_html()
+        self._run_cli(
+            [
+                "ingest",
+                "--course-dir",
+                str(course_dir),
+                "--toc",
+                str(self.fixture_toc),
+                "--downloads-dir",
+                str(dl_dir),
+                "--html-dir",
+                str(html_dir),
+            ]
+        )
+
+        # Disabled by default -> exit code 2
+        rc_disabled, _ = self._run_cli(
+            ["sync-plan", "--course-dir", str(course_dir), "--target", "notebooklm"]
+        )
+        self.assertEqual(rc_disabled, 2)
+
+        # Initial lock status is unlocked
+        lock_init = course_sync.compute_lock_status(course_dir)
+        self.assertFalse(lock_init["is_securely_locked"])
+        self.assertEqual(lock_init["quota_pool_label"], "Antigravity Local")
+
+        # Enable both targets + strict_notebooklm
+        config, manifest = course_sync.load_course_state(course_dir)
+        config["source_lock_mode"] = "strict_notebooklm"
+        config["sync"]["google_drive"]["enabled"] = True
+        config["sync"]["notebooklm"]["enabled"] = True
+        config["sync"]["notebooklm"]["notebook_url"] = "https://notebooklm.google.com/notebook/abc"
+        course_sync.save_json_atomic(course_dir / "course_config.json", config)
+
+        # Put > 12000 chars of style guide to verify strict 10k cap
+        (course_dir / "style-guides" / "report-style.md").write_text(
+            "STYLE RULE\n" + ("X" * 12000), encoding="utf-8"
+        )
+
+        lock_ok = course_sync.compute_lock_status(course_dir)
+        self.assertTrue(lock_ok["is_securely_locked"])
+        self.assertEqual(lock_ok["quota_pool_label"], "NotebookLM API Pool")
+        self.assertIn("LOCKED", lock_ok["status_label"])
+
+        # Add a non-primary active violation and confirm compute_lock_status catches it
+        manifest["items"]["bad_item"] = {
+            "topic_id": "bad_item",
+            "status": "external_link_logged",
+            "local_path": "style-guides/report-style.md",
+            "active_for_query": True,
+            "is_primary_source": False,
+        }
+        course_sync.save_json_atomic(course_dir / "manifest.json", manifest)
+        lock_bad = course_sync.compute_lock_status(course_dir)
+        self.assertFalse(lock_bad["is_securely_locked"])
+        self.assertTrue(any("bad_item" in v for v in lock_bad["violations"]))
+
+        del manifest["items"]["bad_item"]
+        course_sync.save_json_atomic(course_dir / "manifest.json", manifest)
+
+        # NotebookLM sync-plan checks
+        rc_nlm, nlm_out = self._run_cli(
+            ["sync-plan", "--course-dir", str(course_dir), "--target", "notebooklm"]
+        )
+        self.assertEqual(rc_nlm, 0)
+        nlm_plan = json.loads(nlm_out)
+        nlm_paths = [i["local_path"] for i in nlm_plan["items"]]
+        self.assertTrue(len(nlm_paths) >= 6)
+        for p in nlm_paths:
+            self.assertTrue(p.startswith(("sources/", "pages/")))
+            self.assertNotIn("pages/links/", p)
+            self.assertNotIn("style-guides/", p)
+
+        custom_inst_path = course_dir / "notebooklm_custom_instructions.txt"
+        self.assertTrue(custom_inst_path.is_file())
+        self.assertLessEqual(len(custom_inst_path.read_text(encoding="utf-8")), 10000)
+
+        # Mark synced for notebooklm and google_drive
+        first_tid = nlm_plan["items"][0]["topic_id"]
+        rc_ms, _ = self._run_cli(
+            [
+                "mark-synced",
+                "--course-dir",
+                str(course_dir),
+                "--target",
+                "notebooklm",
+                "--topic-id",
+                first_tid,
+            ]
+        )
+        self.assertEqual(rc_ms, 0)
+        _, nlm_out2 = self._run_cli(
+            ["sync-plan", "--course-dir", str(course_dir), "--target", "notebooklm"]
+        )
+        nlm_plan2 = json.loads(nlm_out2)
+        self.assertEqual(nlm_plan2["count"], nlm_plan["count"] - 1)
+
+        rc_drv, drv_out = self._run_cli(
+            ["sync-plan", "--course-dir", str(course_dir), "--target", "google_drive"]
+        )
+        self.assertEqual(rc_drv, 0)
+        drv_plan = json.loads(drv_out)
+        self.assertGreater(drv_plan["count"], 0)
+        self._run_cli(
+            [
+                "mark-synced",
+                "--course-dir",
+                str(course_dir),
+                "--target",
+                "google_drive",
+                "--topic-id",
+                first_tid,
+                "--remote-id",
+                "gdrive_123",
+            ]
+        )
+        _, drv_out2 = self._run_cli(
+            ["sync-plan", "--course-dir", str(course_dir), "--target", "google_drive"]
+        )
+        self.assertEqual(json.loads(drv_out2)["count"], drv_plan["count"] - 1)
+
+        rc_rep, rep_out = self._run_cli(["report", "--course-dir", str(course_dir)])
+        self.assertEqual(rc_rep, 0)
+        self.assertIn("Status Counts", rep_out)
+
+    def test_diff_docx_exact_and_changes(self) -> None:
+        orig = self.tmp / "orig.docx"
+        same = self.tmp / "same.docx"
+        rev = self.tmp / "rev.docx"
+        html_out = self.tmp / "diff.html"
+
+        make_minimal_docx(orig, ["Intro paragraph", "Method paragraph", "Conclusion"])
+        make_minimal_docx(same, ["Intro paragraph", "Method paragraph", "Conclusion"])
+        make_minimal_docx(rev, ["Intro paragraph", "Method paragraph edited", "New line", "Conclusion"])
+
+        buf_same = io.StringIO()
+        with contextlib.redirect_stdout(buf_same):
+            rc_same = diff_docx.main([str(orig), str(same), "--fail-on-diff"])
+        self.assertEqual(rc_same, 0)
+        self.assertIn("EXACT TEXT MATCH", buf_same.getvalue())
+
+        buf_diff = io.StringIO()
+        with contextlib.redirect_stdout(buf_diff):
+            rc_diff = diff_docx.main(
+                [str(orig), str(rev), "--html-out", str(html_out), "--fail-on-diff"]
+            )
+        self.assertEqual(rc_diff, 1)
+        out_txt = buf_diff.getvalue()
+        self.assertIn("Unchanged: 2", out_txt)
+        self.assertIn("Modified : 1", out_txt)
+        self.assertIn("Added    : 1", out_txt)
+        self.assertIn("Removed  : 0", out_txt)
+        self.assertTrue(html_out.is_file())
+        self.assertIn("Method paragraph edited", html_out.read_text(encoding="utf-8"))
+
+    def test_no_em_dashes_in_core_scripts(self) -> None:
+        for script_name in ("course_sync.py", "diff_docx.py"):
+            txt = (SCRIPTS_DIR / script_name).read_text(encoding="utf-8")
+            self.assertNotIn("\u2014", txt, f"Found em dash in {script_name}")
+
+    def test_lessons_description_quicklink_quiz_and_zip_download_matching(self) -> None:
+        course_dir = self._init_course("RES100")
+        dl_dir = self.tmp / "res_dl"
+        dl_dir.mkdir(parents=True, exist_ok=True)
+        make_minimal_pdf(
+            dl_dir / "Section_5_-_Sections_of_a_journal_article_graphic_-_text_version_.pdf",
+            title="Sections of a Journal Article",
+        )
+        (dl_dir / "Course_intro_video_2022.mp4.zip").write_bytes(b"PK\x05\x06" + b"\x00" * 18)
+
+        toc = {
+            "Modules": [
+                {
+                    "ModuleId": 6619446,
+                    "Title": "4.3.1 Sections of a Journal Article",
+                    "Description": {
+                        "Html": "<p>Read the <a href=\"/content/enforced/214833-cc000902/Section%205%20-%20Sections%20of%20a%20journal%20article%20graphic%20-%20text%20version%20.pdf\">text version</a>.</p>"
+                    },
+                    "Modules": [],
+                    "Topics": [
+                        {
+                            "TopicId": 6619423,
+                            "Title": "Source Type Quiz",
+                            "TypeIdentifier": "Link",
+                            "ActivityType": 4,
+                            "Url": "/d2l/common/dialogs/quickLink/quickLink.d2l?ou=214833&type=quiz&rcode=123",
+                        },
+                        {
+                            "TopicId": 6619424,
+                            "Title": "Introductory Video",
+                            "TypeIdentifier": "File",
+                            "ActivityType": 1,
+                            "Url": "/content/enforced/214833-cc000902/Course intro video 2022.mp4",
+                        },
+                    ],
+                }
+            ]
+        }
+        toc_path = self.tmp / "lessons_toc.json"
+        toc_path.write_text(json.dumps(toc), encoding="utf-8")
+
+        rc, _ = self._run_cli(
+            [
+                "ingest",
+                "--course-dir",
+                str(course_dir),
+                "--toc",
+                str(toc_path),
+                "--downloads-dir",
+                str(dl_dir),
+            ]
+        )
+        self.assertEqual(rc, 0)
+        _, manifest = course_sync.load_course_state(course_dir)
+        items = manifest["items"]
+        self.assertEqual(items["mod-6619446"]["status"], "extracted_html")
+        self.assertTrue((course_dir / items["mod-6619446"]["local_path"]).is_file())
+        self.assertEqual(items["emb-6619446-1"]["status"], "downloaded")
+        self.assertEqual(items["6619423"]["status"], "excluded_assessment")
+        self.assertEqual(items["6619424"]["status"], "downloaded")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Study Sources</title>
+  <style>/*__INLINE_CSS__*/</style>
+</head>
+<body>
+  <div id="app" class="shell">
+    <header class="status-strip" aria-live="polite">
+      <div class="status-badges">
+        <span id="lock-badge" class="badge badge-neutral">Loading...</span>
+        <span id="pool-badge" class="badge badge-pool">-</span>
+      </div>
+      <span id="active-count" class="active-count">0 / 0 sources</span>
+    </header>
+
+    <section id="controls" class="controls-card hidden">
+      <div class="control-row">
+        <label class="field">
+          <span class="field-label">Course</span>
+          <select id="course-select"></select>
+        </label>
+        <label class="field">
+          <span class="field-label">Lock Mode</span>
+          <select id="lock-mode-select">
+            <option value="strict_notebooklm">Strict NotebookLM</option>
+            <option value="local_and_notebooklm">Local + NotebookLM</option>
+            <option value="local_only">Local Only</option>
+          </select>
+        </label>
+        <button id="refresh-btn" class="btn btn-ghost" type="button" title="Refresh state">Refresh</button>
+      </div>
+
+      <div class="control-row nlm-row">
+        <label class="toggle-label">
+          <input id="nlm-enabled" type="checkbox">
+          <span>NotebookLM Sync</span>
+        </label>
+        <div class="url-group">
+          <input id="nlm-url" type="url" placeholder="https://notebooklm.google.com/notebook/..." aria-label="NotebookLM URL">
+          <button id="nlm-save-btn" class="btn btn-secondary" type="button">Save</button>
+        </div>
+      </div>
+
+      <div id="violations-box" class="banner banner-info hidden"></div>
+      <div id="chat-reset-banner" class="banner banner-warn hidden">
+        <span>NotebookLM sources changed. Clear stale NotebookLM chat history before querying so old passage numbers do not leak.</span>
+        <button id="clear-reset-flag-btn" class="btn btn-ghost btn-sm" type="button">Mark Cleared</button>
+      </div>
+    </section>
+
+    <div id="notice-bar" class="banner banner-info hidden" role="status"></div>
+
+    <main id="sources-container" class="sources-container">
+      <div id="empty-state" class="empty-state">
+        <p class="empty-title">No synced course workspace found.</p>
+        <p class="empty-sub">Run the brightspace-sync skill to initialize and ingest a course first.</p>
+      </div>
+    </main>
+
+    <section id="instructions-drawer" class="drawer hidden">
+      <div class="drawer-head">
+        <strong>NotebookLM Custom Instructions (<span id="instructions-chars">0</span> / 10000 chars)</strong>
+        <div class="drawer-actions">
+          <button id="copy-instructions-btn" class="btn btn-secondary btn-sm" type="button">Copy</button>
+          <button id="close-instructions-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+        </div>
+      </div>
+      <textarea id="instructions-text" readonly rows="8"></textarea>
+    </section>
+
+    <footer id="footer-actions" class="footer-actions">
+      <button id="pin-context-btn" class="btn btn-secondary hidden" type="button">Pin Lock to Chat</button>
+      <button id="query-nlm-btn" class="btn btn-primary hidden" type="button">Query Locked NotebookLM</button>
+      <button id="sync-nlm-btn" class="btn btn-secondary hidden" type="button">Sync Pending to NotebookLM</button>
+      <button id="instructions-btn" class="btn btn-ghost" type="button">Custom Instructions</button>
+    </footer>
+  </div>
+  <script>/*__INLINE_JS__*/</script>
+</body>
+</html>

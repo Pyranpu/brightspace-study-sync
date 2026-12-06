@@ -1,0 +1,396 @@
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import course_sync  # noqa: E402
+import study_panel_mcp as spm  # noqa: E402
+
+
+def _make_course_fixture(root: Path, code: str = "DEMO101") -> Path:
+    cdir = root / code
+    for sub in (
+        "sources/00-Course-Info",
+        "sources/01-Lectures",
+        "sources/02-Tutorials-Labs",
+        "pages/week-1",
+        "style-guides",
+    ):
+        (cdir / sub).mkdir(parents=True, exist_ok=True)
+
+    (cdir / "sources/01-Lectures/L01_Intro.pdf").write_bytes(b"%PDF-1.4\n")
+    (cdir / "sources/01-Lectures/L02_Theory.pdf").write_bytes(b"%PDF-1.4\n")
+    (cdir / "pages/week-1/overview.md").write_text("# Week 1\nOverview\n", encoding="utf-8")
+    (cdir / "style-guides/report.md").write_text("# Style\nKeep concise.\n", encoding="utf-8")
+
+    config = {
+        "schema_version": 1,
+        "course_code": code,
+        "course_title": "Demo Course",
+        "brightspace_url": "https://example.invalid/d2l/home/100",
+        "org_unit_id": "100",
+        "source_lock_mode": "local_only",
+        "sync": {
+            "google_drive": {"enabled": False, "folder_id": None},
+            "notebooklm": {
+                "enabled": False,
+                "notebook_id": None,
+                "notebook_url": "",
+                "sources_dirty_chat_reset_needed": False,
+            },
+        },
+    }
+    manifest = {
+        "schema_version": 1,
+        "course_code": code,
+        "items": {
+            "t1": {
+                "topic_id": "t1",
+                "title": "Lecture 1",
+                "status": "downloaded",
+                "category": "01-Lectures",
+                "original_filename": "lec1.pdf",
+                "local_path": "sources/01-Lectures/L01_Intro.pdf",
+                "sha256": "aaa111",
+                "locked": False,
+                "active_for_query": True,
+                "is_primary_source": True,
+                "drive_file_id": None,
+                "drive_synced_sha256": None,
+                "notebooklm_synced_sha256": None,
+            },
+            "t2": {
+                "topic_id": "t2",
+                "title": "Lecture 2",
+                "status": "downloaded",
+                "category": "01-Lectures",
+                "original_filename": "lec2.pdf",
+                "local_path": "sources/01-Lectures/L02_Theory.pdf",
+                "sha256": "bbb222",
+                "locked": False,
+                "active_for_query": False,
+                "is_primary_source": True,
+                "drive_file_id": None,
+                "drive_synced_sha256": None,
+                "notebooklm_synced_sha256": None,
+            },
+            "t3": {
+                "topic_id": "t3",
+                "title": "Week 1 Overview",
+                "status": "extracted_html",
+                "category": "00-Course-Info",
+                "original_filename": "overview.html",
+                "local_path": "pages/week-1/overview.md",
+                "sha256": "ccc333",
+                "locked": False,
+                "active_for_query": True,
+                "is_primary_source": True,
+                "drive_file_id": None,
+                "drive_synced_sha256": None,
+                "notebooklm_synced_sha256": None,
+            },
+            "t_quiz": {
+                "topic_id": "t_quiz",
+                "title": "Midterm Quiz",
+                "status": "excluded_assessment",
+                "category": "03-Assignments-Projects",
+                "original_filename": None,
+                "local_path": None,
+                "sha256": None,
+                "locked": False,
+                "active_for_query": False,
+                "is_primary_source": False,
+            },
+            "t_nonprimary": {
+                "topic_id": "t_nonprimary",
+                "title": "Style Guide",
+                "status": "downloaded",
+                "category": "00-Course-Info",
+                "original_filename": "report.md",
+                "local_path": "sources/00-Course-Info/report.md",
+                "sha256": "ddd444",
+                "locked": False,
+                "active_for_query": False,
+                "is_primary_source": False,
+            },
+            "t_outside": {
+                "topic_id": "t_outside",
+                "title": "Outside Path",
+                "status": "downloaded",
+                "category": "00-Course-Info",
+                "original_filename": "report.md",
+                "local_path": "style-guides/report.md",
+                "sha256": "eee555",
+                "locked": False,
+                "active_for_query": False,
+                "is_primary_source": True,
+            },
+        },
+    }
+    course_sync.save_json_atomic(cdir / "course_config.json", config)
+    course_sync.save_json_atomic(cdir / "manifest.json", manifest)
+    return cdir
+
+
+def _encode_lsp(msg: dict) -> bytes:
+    body = json.dumps(msg).encode("utf-8")
+    return f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body
+
+
+def _parse_lsp_stream(raw: bytes) -> list[dict]:
+    msgs = []
+    pos = 0
+    while pos < len(raw):
+        sep = raw.find(b"\r\n\r\n", pos)
+        if sep == -1:
+            break
+        header = raw[pos:sep].decode("ascii")
+        length = 0
+        for line in header.split("\r\n"):
+            if line.lower().startswith("content-length:"):
+                length = int(line.split(":", 1)[1].strip())
+        start = sep + 4
+        body = raw[start : start + length]
+        msgs.append(json.loads(body.decode("utf-8")))
+        pos = start + length
+    return msgs
+
+
+class StudyPanelMcpTests(unittest.TestCase):
+    def test_resolve_courses_root_ignores_unexpanded_env(self):
+        with mock.patch.dict(os.environ, {"BRIGHTSPACE_COURSES_ROOT": "${HOME}/Documents/Brightspace-Courses"}):
+            resolved = spm.resolve_courses_root()
+            self.assertEqual(resolved, Path.home() / "Documents" / "Brightspace-Courses")
+
+        with mock.patch.dict(os.environ, {"BRIGHTSPACE_COURSES_ROOT": ""}):
+            resolved = spm.resolve_courses_root()
+            self.assertEqual(resolved, Path.home() / "Documents" / "Brightspace-Courses")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            resolved = spm.resolve_courses_root(tmp)
+            self.assertEqual(resolved, Path(tmp))
+
+    def test_stdio_lsp_framing_and_capabilities(self):
+        requests = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}},
+            {"jsonrpc": "2.0", "id": 2, "method": "ping"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 4, "method": "resources/list"},
+            {"jsonrpc": "2.0", "id": 5, "method": "resources/read", "params": {"uri": spm.APP_RESOURCE_URI}},
+        ]
+        stdin_bytes = b"".join(_encode_lsp(r) for r in requests)
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "study_panel_mcp.py")],
+            input=stdin_bytes,
+            capture_output=True,
+            check=True,
+        )
+        replies = _parse_lsp_stream(proc.stdout)
+        self.assertEqual([r["id"] for r in replies], [1, 2, 3, 4, 5])
+
+        init_res = replies[0]["result"]
+        self.assertEqual(init_res["protocolVersion"], "2025-11-25")
+        self.assertEqual(init_res["capabilities"], {"tools": {}, "resources": {}})
+
+        self.assertEqual(replies[1]["result"], {})
+
+        tools = {t["name"]: t for t in replies[2]["result"]["tools"]}
+        self.assertIn("open_study_sources", tools)
+        open_meta = tools["open_study_sources"]["_meta"]
+        self.assertEqual(open_meta["ui"]["resourceUri"], spm.APP_RESOURCE_URI)
+        entrypoints = open_meta["com.google.antigravity/ui"]["entrypoints"]
+        self.assertEqual(
+            entrypoints,
+            [
+                {"type": "aux_pane", "title": "Study Sources"},
+                {"type": "global", "title": "Study Sources"},
+            ],
+        )
+
+        for app_tool in (
+            "app_get_state",
+            "app_set_lock_mode",
+            "app_toggle_source",
+            "app_bulk_toggle_sources",
+            "app_get_custom_instructions",
+        ):
+            self.assertEqual(tools[app_tool]["_meta"]["ui"]["visibility"], ["app"])
+
+        resources = replies[3]["result"]["resources"]
+        self.assertEqual(len(resources), 1)
+        self.assertEqual(resources[0]["mimeType"], "text/html;profile=mcp-app")
+        self.assertEqual(resources[0]["_meta"], {"ui": {"prefersBorder": False}})
+
+        contents = replies[4]["result"]["contents"]
+        self.assertEqual(contents[0]["mimeType"], "text/html;profile=mcp-app")
+        html = contents[0]["text"]
+        self.assertLess(len(html.encode("utf-8")), 1024 * 1024)
+        self.assertNotIn('<script src="http', html.lower())
+        self.assertNotIn('<link href="http', html.lower())
+
+    def test_stdio_newline_framing(self):
+        reqs = [
+            {"jsonrpc": "2.0", "id": 10, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+            {"jsonrpc": "2.0", "id": 11, "method": "ping"},
+        ]
+        in_buf = io.BytesIO(b"".join((json.dumps(r) + "\n").encode("utf-8") for r in reqs))
+        out_buf = io.BytesIO()
+        spm.serve_stdio(in_buf, out_buf)
+        lines = [json.loads(line) for line in out_buf.getvalue().decode("utf-8").splitlines() if line.strip()]
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[0]["result"]["protocolVersion"], "2024-11-05")
+        self.assertEqual(lines[1]["result"], {})
+
+    def test_app_tools_and_lock_invariants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cdir = _make_course_fixture(root, "DEMO101")
+            _make_course_fixture(root, "ZETA202")
+
+            # Empty root returns empty course list cleanly
+            empty_res = spm.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": "open_study_sources", "arguments": {"courses_root": str(root / "missing")}},
+                }
+            )["result"]
+            self.assertIsNone(empty_res["structuredContent"]["course_dir"])
+
+            # Discovers multiple courses and selects first
+            state_res = spm.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {"name": "app_get_state", "arguments": {"courses_root": str(root)}},
+                }
+            )["result"]["structuredContent"]
+            self.assertEqual([c["course_code"] for c in state_res["courses"]], ["DEMO101", "ZETA202"])
+            self.assertEqual(Path(state_res["course_dir"]), cdir)
+            self.assertFalse(state_res["lock_status"]["is_securely_locked"])
+
+            # Invalid lock mode is rejected
+            bad_lock = spm.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "app_set_lock_mode",
+                        "arguments": {"course_dir": str(cdir), "lock_mode": "invalid_mode"},
+                    },
+                }
+            )["result"]
+            self.assertTrue(bad_lock.get("isError"))
+
+            # Valid strict_notebooklm lock
+            set_lock = spm.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "app_set_lock_mode",
+                        "arguments": {
+                            "course_dir": str(cdir),
+                            "lock_mode": "strict_notebooklm",
+                            "notebooklm_enabled": True,
+                            "notebook_url": "https://notebooklm.google.com/notebook/abc",
+                        },
+                    },
+                }
+            )["result"]["structuredContent"]
+            self.assertTrue(set_lock["lock_status"]["is_securely_locked"])
+
+            # Refuses excluded_assessment, is_primary_source=False, and outside local_path
+            for bad_tid in ("t_quiz", "t_nonprimary", "t_outside"):
+                bad_toggle = spm.handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 5,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "app_toggle_source",
+                            "arguments": {"course_dir": str(cdir), "topic_id": bad_tid, "active": True},
+                        },
+                    }
+                )["result"]
+                self.assertTrue(bad_toggle.get("isError"), f"Expected refusal for {bad_tid}")
+
+            # Toggling valid source updates manifest and marks dirty chat reset
+            good_toggle = spm.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 6,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "app_toggle_source",
+                        "arguments": {"course_dir": str(cdir), "topic_id": "t2", "active": True},
+                    },
+                }
+            )["result"]["structuredContent"]
+            self.assertTrue(good_toggle["manifest"]["items"]["t2"]["active_for_query"])
+            self.assertTrue(good_toggle["config"]["sync"]["notebooklm"]["sources_dirty_chat_reset_needed"])
+
+            # Bulk toggle category clears lectures and preserves excluded items
+            bulk_clear = spm.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 7,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "app_bulk_toggle_sources",
+                        "arguments": {"course_dir": str(cdir), "category": "01-Lectures", "active": False},
+                    },
+                }
+            )["result"]["structuredContent"]
+            self.assertFalse(bulk_clear["manifest"]["items"]["t1"]["active_for_query"])
+            self.assertFalse(bulk_clear["manifest"]["items"]["t2"]["active_for_query"])
+            self.assertTrue(bulk_clear["manifest"]["items"]["t3"]["active_for_query"])
+
+            # Bulk toggle pages category
+            bulk_pages_off = spm.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 8,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "app_bulk_toggle_sources",
+                        "arguments": {"course_dir": str(cdir), "category": "pages", "active": False},
+                    },
+                }
+            )["result"]["structuredContent"]
+            self.assertFalse(bulk_pages_off["manifest"]["items"]["t3"]["active_for_query"])
+
+            # Custom instructions
+            ci_res = spm.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 9,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "app_get_custom_instructions",
+                        "arguments": {"course_dir": str(cdir)},
+                    },
+                }
+            )["result"]["structuredContent"]
+            self.assertIn("DEMO101", ci_res["instructions"])
+            self.assertEqual(ci_res["char_count"], len(ci_res["instructions"]))
+            self.assertLessEqual(ci_res["char_count"], 10000)
+
+
+if __name__ == "__main__":
+    unittest.main()

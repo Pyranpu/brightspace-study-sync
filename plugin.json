@@ -1,0 +1,17 @@
+{
+  "name": "brightspace-study-sync",
+  "displayName": "Brightspace Study Sync",
+  "version": "0.1.0",
+  "description": "Scrape Brightspace courses into clean local study workspaces with deterministic renaming, opt-in Google Drive and NotebookLM sync, a Study Sources panel, and reusable course style guides.",
+  "author": {
+    "name": "Pyranpu",
+    "url": "https://github.com/Pyranpu"
+  },
+  "repository": "https://github.com/Pyranpu/brightspace-study-sync",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Sync one of my Brightspace courses into a clean local study workspace",
+    "Open the Study Sources panel to manage my NotebookLM source lock",
+    "Build a reusable formatting Style Card and workflow guide from my course rubrics"
+  ]
+}

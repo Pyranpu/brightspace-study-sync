@@ -1,0 +1,208 @@
+# Manifest and CLI Schema (v1)
+
+This document defines the v1 JSON schemas for `course_config.json` and `manifest.json`, the Source Lock invariant, and the `scripts/course_sync.py` CLI contract.
+
+## 1. `course_config.json`
+
+Stored at `<course_dir>/course_config.json`. Controls course metadata, source locking behavior, and opt-in cloud sync settings.
+
+### Fields
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `schema_version` | string | Schema version (`"1.0"`). |
+| `course_code` | string | Normalized course identifier (for example `"COURSE101"`). |
+| `course_title` | string | Human-readable course title. |
+| `brightspace_url` | string | Course home URL on Brightspace. |
+| `org_unit_id` | string | Brightspace numeric OrgUnit ID (as string, or empty string if unknown). |
+| `source_lock_mode` | string | Enum: `"strict_notebooklm"`, `"local_and_notebooklm"`, `"local_only"`. |
+| `sync.google_drive.enabled` | boolean | Opt-in flag for Google Drive sync (default `false`). |
+| `sync.google_drive.folder_id` | string or null | Target Google Drive root folder ID. |
+| `sync.google_drive.folder_name` | string | Target Google Drive folder name. |
+| `sync.notebooklm.enabled` | boolean | Opt-in flag for NotebookLM sync (default `false`). |
+| `sync.notebooklm.notebook_id` | string or null | NotebookLM notebook ID. |
+| `sync.notebooklm.notebook_url` | string or null | NotebookLM notebook URL. |
+| `sync.notebooklm.sources_dirty_chat_reset_needed` | boolean | Set to `true` when active sources change while NotebookLM is enabled; reminds the user to clear stale NotebookLM chat history. |
+
+### Example `course_config.json`
+
+```json
+{
+  "schema_version": "1.0",
+  "course_code": "COURSE101",
+  "course_title": "Introduction to Engineering Design",
+  "brightspace_url": "https://example.brightspace.com/d2l/home/12345",
+  "org_unit_id": "12345",
+  "source_lock_mode": "local_only",
+  "sync": {
+    "google_drive": {
+      "enabled": false,
+      "folder_id": null,
+      "folder_name": "COURSE101"
+    },
+    "notebooklm": {
+      "enabled": false,
+      "notebook_id": null,
+      "notebook_url": "",
+      "sources_dirty_chat_reset_needed": false
+    }
+  }
+}
+```
+
+---
+
+## 2. `manifest.json`
+
+Stored at `<course_dir>/manifest.json`. Tracks every discovered Brightspace topic under `items.<topic_id>`.
+
+### Top-Level Fields
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `schema_version` | string | Schema version (`"1.0"`). |
+| `course_code` | string | Matching `course_code` from `course_config.json`. |
+| `updated_at` | string (ISO 8601) | UTC timestamp of last manifest write. |
+| `items` | object | Map of string `topic_id` to topic record object. |
+
+### `items.<topic_id>` Fields
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `topic_id` | string | Brightspace Topic ID (or deterministic fallback ID from DOM extraction). |
+| `module_path` | string | Module hierarchy path joined by `" / "` (for example `"Module 1 / Week 1"`). |
+| `title` | string | Topic title from Brightspace TOC. |
+| `type_identifier` | string | Brightspace `TypeIdentifier` (for example `"File"`, `"Link"`, `"Quiz"`, `"Survey"`, `"Exam"`). |
+| `status` | string | Enum: `"downloaded"`, `"extracted_html"`, `"external_link_logged"`, `"excluded_assessment"`, `"needs_manual_action"`. |
+| `category` | string | Target category folder (`00-Course-Info`, `01-Lectures`, `02-Tutorials-Labs`, `03-Assignments-Projects`, `04-Readings-References`, `05-Review`, `99-Unsorted`, or `pages`). |
+| `original_filename` | string | Original filename from Brightspace or download source. |
+| `local_path` | string or null | Relative path inside `<course_dir>` using forward slashes (for example `"sources/01-Lectures/L01_Intro.pdf"`). |
+| `source_url` | string | Original Brightspace or external URL. |
+| `sha256` | string or null | Hex SHA-256 digest of the local file (computed for downloaded/extracted files). |
+| `last_modified` | string or null | Last modified timestamp reported by Brightspace (if available). |
+| `synced_at` | string or null | UTC ISO 8601 timestamp when item was last ingested/updated. |
+| `locked` | boolean | When `true`, `ingest` preserves the item's `local_path` and `category` instead of reclassifying or renaming it. |
+| `active_for_query` | boolean | Whether the source is active in the Study Sources panel for querying/syncing. Always `false` for `excluded_assessment` and `needs_manual_action`. |
+| `is_primary_source` | boolean | `true` only for primary course materials stored under `sources/` or `pages/`; always `false` for `excluded_assessment`. |
+| `drive_file_id` | string or null | Google Drive file ID recorded by `mark-synced --target google_drive`. |
+| `drive_synced_sha256` | string or null | `sha256` value at last Google Drive upload. |
+| `notebooklm_synced_sha256` | string or null | `sha256` value at last NotebookLM upload. |
+| `notes` | string | Diagnostic note (for example assessment exclusion reason or manual action details). |
+
+### Status Enum Semantics
+
+- `downloaded`: Binary or document file matched in `--downloads-dir`, classified, renamed, and stored under `sources/<category>/`.
+- `extracted_html`: Brightspace HTML topic converted to Markdown with YAML frontmatter under `pages/<module_slug>/<topic_slug>.md`.
+- `external_link_logged`: External link logged as a Markdown stub under `pages/links/<slug>.md`.
+- `excluded_assessment`: Topic matched `TypeIdentifier` in `{"Quiz", "Survey", "Exam"}` (case-insensitive) or URL matching `/d2l/lms/quizzing/`. Skipped from download, `active_for_query: false`, `is_primary_source: false`.
+- `needs_manual_action`: File missing, DRM-protected, or LTI tool requiring manual review (`active_for_query: false`).
+
+---
+
+## 3. Source Lock Invariant (`is_securely_locked`)
+
+`compute_lock_status(course_dir)` in `scripts/course_sync.py` evaluates `is_securely_locked`. It returns `true` **only** when every condition below holds:
+
+1. `course_config.json` has `source_lock_mode == "strict_notebooklm"`.
+2. `sync.notebooklm.enabled == true`.
+3. `sync.notebooklm.notebook_url` is non-empty.
+4. `active_count > 0` (at least one manifest item has `active_for_query == true`).
+5. Every item with `active_for_query == true` has `is_primary_source == true` and a `local_path` starting with `"sources/"` or `"pages/"`.
+
+If any condition fails, `is_securely_locked` is `false` and `violations` lists the specific reasons.
+
+### NotebookLM Source Isolation Rule
+
+`sync-plan --target notebooklm` outputs **only** manifest items where:
+- `active_for_query == true`
+- `is_primary_source == true`
+- `local_path` starts with `sources/` or `pages/`
+- File extension is in `{".pdf", ".md", ".txt", ".docx", ".pptx", ".mp3", ".m4a", ".jpg", ".png"}`
+- `notebooklm_synced_sha256 != sha256`
+
+Metadata and control files (`manifest.json`, `sync_report.md`, `course_config.json`, `AGENTS.md`, `CLAUDE.md`, `style-guides/`, `notebooklm_custom_instructions.txt`) are **never** emitted as NotebookLM Sources. Project instructions go into `notebooklm_custom_instructions.txt` (strictly capped at 10,000 characters) for **Configure Chat > Custom**.
+
+---
+
+## 4. `scripts/course_sync.py` CLI Contract
+
+All commands use Python 3 standard library only.
+
+### `init`
+
+Scaffolds `<root>/<COURSE_CODE>/` (default root: `~/Documents/Brightspace-Courses`) with `sources/00-Course-Info/` through `sources/99-Unsorted/`, `pages/`, `pages/links/`, `notes/`, `style-guides/`, `course_config.json`, `manifest.json`, `AGENTS.md`, `CLAUDE.md`, and `.gitignore`.
+
+```bash
+python scripts/course_sync.py init \
+  --course <CODE> \
+  [--title "..."] \
+  [--url "..."] \
+  [--org-unit-id "..."] \
+  [--root <path>]
+```
+
+### `ingest`
+
+Parses raw D2L LE TOC JSON (`{"Modules": [...]}`) or normalized DOM-fallback JSON, excludes assessments, converts HTML topics to Markdown, classifies and renames downloaded files, updates `manifest.json` atomically, and writes `sync_report.md`.
+
+```bash
+python scripts/course_sync.py ingest \
+  --course-dir <dir> \
+  --toc <toc.json> \
+  [--downloads-dir <dir>] \
+  [--html-dir <dir>] \
+  [--dry-run]
+```
+
+Category prefixes used by deterministic renaming:
+
+| Category Folder | Filename Prefix |
+| :--- | :--- |
+| `00-Course-Info` | `INFO` |
+| `01-Lectures` | `L` |
+| `02-Tutorials-Labs` | `T` |
+| `03-Assignments-Projects` | `A` |
+| `04-Readings-References` | `R` |
+| `05-Review` | `REV` |
+| `99-Unsorted` | `U` |
+
+### `sync-plan`
+
+Outputs a JSON object `{"target": ..., "course_code": ..., "count": ..., "items": [...]}` of pending items for the requested target. If `sync.<target>.enabled` is `false`, prints an opt-in message and exits with status code `2`. For `notebooklm`, also writes `<course_dir>/notebooklm_custom_instructions.txt` (<= 10,000 characters).
+
+```bash
+python scripts/course_sync.py sync-plan \
+  --course-dir <dir> \
+  --target <google_drive|notebooklm>
+```
+
+### `mark-synced`
+
+Updates `drive_synced_sha256` (and optional `drive_file_id`) or `notebooklm_synced_sha256` for a `topic_id` in `manifest.json`.
+
+```bash
+python scripts/course_sync.py mark-synced \
+  --course-dir <dir> \
+  --target <google_drive|notebooklm> \
+  --topic-id <id> \
+  [--remote-id <id>]
+```
+
+### `report`
+
+Regenerates `<course_dir>/sync_report.md` from the current `manifest.json`.
+
+```bash
+python scripts/course_sync.py report --course-dir <dir>
+```
+
+---
+
+## 5. Shared Python API (`scripts/course_sync.py`)
+
+Used directly by `scripts/study_panel_mcp.py` and available to Python extensions:
+
+- `load_course_state(course_dir: Path) -> tuple[dict, dict]`
+- `save_json_atomic(path: Path, data: dict) -> None`
+- `build_custom_instructions(course_dir: Path, max_chars: int = 10000) -> str`
+- `compute_lock_status(course_dir: Path) -> dict`

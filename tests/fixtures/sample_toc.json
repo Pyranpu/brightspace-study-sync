@@ -1,0 +1,130 @@
+{
+  "Modules": [
+    {
+      "ModuleId": 100,
+      "Title": "Course Information",
+      "Topics": [
+        {
+          "TopicId": 1001,
+          "Title": "Course Syllabus and Grading",
+          "TypeIdentifier": "File",
+          "Url": "/content/enforced/12345/syllabus_2026_final.pdf",
+          "LastModifiedDate": "2026-09-01T10:00:00Z"
+        },
+        {
+          "TopicId": 1002,
+          "Title": "Welcome Overview",
+          "TypeIdentifier": "File",
+          "Url": "/content/enforced/12345/welcome_overview.html",
+          "LastModifiedDate": "2026-09-01T10:05:00Z"
+        }
+      ],
+      "Modules": []
+    },
+    {
+      "ModuleId": 200,
+      "Title": "Weeks 1-3 Lectures",
+      "Topics": [],
+      "Modules": [
+        {
+          "ModuleId": 201,
+          "Title": "Week 3",
+          "Topics": [
+            {
+              "TopicId": 2001,
+              "Title": "Lecture 3: Topic Name",
+              "TypeIdentifier": "File",
+              "Url": "/content/enforced/12345/FINAL_v2_export.pdf",
+              "LastModifiedDate": "2026-09-15T12:00:00Z"
+            },
+            {
+              "TopicId": 2002,
+              "Title": "Lecture 4: Deck",
+              "TypeIdentifier": "File",
+              "Url": "/content/enforced/12345/export_deck_04.pptx",
+              "LastModifiedDate": "2026-09-22T12:00:00Z"
+            }
+          ],
+          "Modules": []
+        }
+      ]
+    },
+    {
+      "ModuleId": 300,
+      "Title": "Tutorials and Labs",
+      "Topics": [
+        {
+          "TopicId": 3001,
+          "Title": "Tutorial 5 - Research Skills",
+          "TypeIdentifier": "File",
+          "Url": "/content/enforced/12345/tut_05_raw.pdf",
+          "LastModifiedDate": "2026-10-01T09:00:00Z"
+        }
+      ],
+      "Modules": []
+    },
+    {
+      "ModuleId": 400,
+      "Title": "Assessments and Readings",
+      "Topics": [
+        {
+          "TopicId": 4001,
+          "Title": "Project Deliverable Draft",
+          "TypeIdentifier": "File",
+          "Url": "/content/enforced/12345/blob_99182.docx",
+          "LastModifiedDate": "2026-10-05T09:00:00Z"
+        },
+        {
+          "TopicId": 4002,
+          "Title": "Midterm Review Sheet",
+          "TypeIdentifier": "File",
+          "Url": "/content/enforced/12345/prep_sheet.pdf",
+          "LastModifiedDate": "2026-10-10T09:00:00Z"
+        },
+        {
+          "TopicId": 4003,
+          "Title": "Quiz 1 (Graded)",
+          "TypeIdentifier": "Quiz",
+          "Url": "/d2l/lms/quizzing/user/attempt/quiz_start_frame.d2l?qi=11",
+          "LastModifiedDate": "2026-10-11T09:00:00Z"
+        },
+        {
+          "TopicId": 4004,
+          "Title": "Midterm Survey",
+          "TypeIdentifier": "Survey",
+          "Url": "/d2l/lms/survey/user/attempt/survey_start.d2l?si=22",
+          "LastModifiedDate": "2026-10-12T09:00:00Z"
+        },
+        {
+          "TopicId": 4005,
+          "Title": "Final Exam Portal",
+          "TypeIdentifier": "Exam",
+          "Url": "/d2l/lms/dropbox/exam.d2l",
+          "LastModifiedDate": "2026-10-13T09:00:00Z"
+        },
+        {
+          "TopicId": 4006,
+          "Title": "Hidden Quiz Link",
+          "TypeIdentifier": "File",
+          "Url": "/d2l/lms/quizzing/user/attempt/quiz_start_frame.d2l?qi=99",
+          "LastModifiedDate": "2026-10-14T09:00:00Z"
+        },
+        {
+          "TopicId": 4007,
+          "Title": "External Reference Handbook",
+          "TypeIdentifier": "Link",
+          "Url": "https://example.org/handbook",
+          "LastModifiedDate": "2026-10-15T09:00:00Z"
+        },
+        {
+          "TopicId": 4008,
+          "Title": "Interactive Lab LTI",
+          "TypeIdentifier": "LTI",
+          "Url": "/d2l/le/lti/999",
+          "LastModifiedDate": "2026-10-16T09:00:00Z"
+        }
+      ],
+      "Modules": []
+    }
+  ]
+}

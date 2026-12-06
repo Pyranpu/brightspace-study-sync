@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "study_panel": {
+      "command": "python",
+      "args": ["${PLUGIN_ROOT}/scripts/study_panel_mcp.py"],
+      "env": {
+        "BRIGHTSPACE_COURSES_ROOT": "${HOME}/Documents/Brightspace-Courses"
+      }
+    }
+  }
+}
