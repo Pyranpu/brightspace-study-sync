@@ -12,14 +12,18 @@ $PluginDir = if ($env:BRIGHTSPACE_PLUGIN_DIR) {
 $pyCmd = ""
 foreach ($cand in @("python", "python3", "py")) {
     if (Get-Command $cand -ErrorAction SilentlyContinue) {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
         try {
-            & $cand -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" 2>$null
+            & $cand -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" *> $null
             if ($LASTEXITCODE -eq 0) {
                 $pyCmd = $cand
+                $ErrorActionPreference = $prevEap
                 break
             }
         } catch {
         }
+        $ErrorActionPreference = $prevEap
     }
 }
 if (-not $pyCmd) {
@@ -38,10 +42,58 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     }
 }
 
+function Invoke-GitSafe {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$GitArgs)
+    $prevPrompt = $env:GIT_TERMINAL_PROMPT
+    $env:GIT_TERMINAL_PROMPT = "0"
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = "git"
+        $psi.Arguments = ($GitArgs | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join " "
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        $proc.BeginOutputReadLine()
+        $proc.BeginErrorReadLine()
+        $proc.WaitForExit()
+        $global:LASTEXITCODE = 0
+        return ($proc.ExitCode -eq 0)
+    } catch {
+        $global:LASTEXITCODE = 0
+        return $false
+    } finally {
+        $env:GIT_TERMINAL_PROMPT = $prevPrompt
+    }
+}
+
+function Install-FromZipArchive([string]$TargetDir, [string]$ArchiveUrl) {
+    Write-Host "Downloading brightspace-study-sync archive into $TargetDir..."
+    $tmpRoot = Join-Path ([IO.Path]::GetTempPath()) ("bss-" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $tmpRoot | Out-Null
+    $zipPath = Join-Path $tmpRoot "main.zip"
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $ArchiveUrl -OutFile $zipPath
+        Expand-Archive -Path $zipPath -DestinationPath $tmpRoot -Force
+        $extractedDir = Join-Path $tmpRoot "brightspace-study-sync-main"
+        if (-not (Test-Path -LiteralPath $extractedDir)) {
+            throw "Expected extracted folder not found in archive."
+        }
+        if (Test-Path -LiteralPath $TargetDir) {
+            Copy-Item -Path (Join-Path $extractedDir "*") -Destination $TargetDir -Recurse -Force
+        } else {
+            Move-Item -LiteralPath $extractedDir -Destination $TargetDir
+        }
+    } finally {
+        Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 $parentDir = Split-Path $PluginDir -Parent
 New-Item -ItemType Directory -Force -Path $parentDir | Out-Null
 
-$updatedViaGit = $false
+$done = $false
 if (Test-Path -LiteralPath $PluginDir) {
     $item = Get-Item -LiteralPath $PluginDir -Force
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
@@ -52,17 +104,34 @@ if (Test-Path -LiteralPath $PluginDir) {
         }
     } elseif ((Test-Path -LiteralPath (Join-Path $PluginDir ".git")) -and $hasGit) {
         Write-Host "Updating existing brightspace-study-sync plugin..."
-        git -C $PluginDir checkout -- mcp_config.json 2>$null
-        git -C $PluginDir pull --ff-only
-        if ($LASTEXITCODE -eq 0) {
-            $updatedViaGit = $true
+        [void](Invoke-GitSafe -C $PluginDir checkout -- mcp_config.json)
+        if (Invoke-GitSafe -C $PluginDir pull --ff-only) {
+            $done = $true
         } else {
-            Write-Host "git pull did not fast-forward cleanly; reinstalling fresh copy..."
-            Remove-Item -LiteralPath $PluginDir -Recurse -Force
+            Write-Host "git pull did not succeed cleanly; trying ZIP archive sync in place..."
+            Install-FromZipArchive -TargetDir $PluginDir -ArchiveUrl $ZipUrl
+            $done = $true
         }
     } elseif (Test-Path -LiteralPath (Join-Path $PluginDir "plugin.json")) {
-        Write-Host "Replacing existing non-git plugin copy at $PluginDir..."
-        Remove-Item -LiteralPath $PluginDir -Recurse -Force
+        Write-Host "Upgrading existing non-git plugin copy in place at $PluginDir..."
+        if ($hasGit -and (Invoke-GitSafe -C $PluginDir init)) {
+            $hasOrigin = Invoke-GitSafe -C $PluginDir remote get-url origin
+            if ($hasOrigin) {
+                [void](Invoke-GitSafe -C $PluginDir remote set-url origin $RepoUrl)
+            } else {
+                [void](Invoke-GitSafe -C $PluginDir remote add origin $RepoUrl)
+            }
+            if ((Invoke-GitSafe -C $PluginDir fetch --depth 1 origin main) -and (Invoke-GitSafe -C $PluginDir checkout -B main origin/main --force)) {
+                $done = $true
+            }
+        }
+        if (-not $done) {
+            if (Test-Path -LiteralPath (Join-Path $PluginDir ".git")) {
+                Remove-Item -LiteralPath (Join-Path $PluginDir ".git") -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            Install-FromZipArchive -TargetDir $PluginDir -ArchiveUrl $ZipUrl
+            $done = $true
+        }
     } else {
         $backupDir = "$PluginDir.bak-$(Get-Date -Format 'yyyyMMddHHmmss')"
         Write-Host "Moving existing non-plugin folder aside to $backupDir..."
@@ -70,36 +139,17 @@ if (Test-Path -LiteralPath $PluginDir) {
     }
 }
 
-if (-not $updatedViaGit -and -not (Test-Path -LiteralPath $PluginDir)) {
+if (-not $done) {
     $cloned = $false
     if ($hasGit) {
         Write-Host "Cloning brightspace-study-sync into $PluginDir..."
-        git clone $RepoUrl $PluginDir
-        if ($LASTEXITCODE -eq 0) {
-            $cloned = $true
-        } else {
+        $cloned = Invoke-GitSafe clone $RepoUrl $PluginDir
+        if (-not $cloned) {
             Write-Host "git clone failed; falling back to GitHub ZIP archive..."
-            if (Test-Path -LiteralPath $PluginDir) {
-                Remove-Item -LiteralPath $PluginDir -Recurse -Force
-            }
         }
     }
     if (-not $cloned) {
-        Write-Host "Downloading brightspace-study-sync archive into $PluginDir..."
-        $tmpRoot = Join-Path ([IO.Path]::GetTempPath()) ("bss-" + [Guid]::NewGuid().ToString("N"))
-        New-Item -ItemType Directory -Force -Path $tmpRoot | Out-Null
-        $zipPath = Join-Path $tmpRoot "main.zip"
-        try {
-            Invoke-WebRequest -UseBasicParsing -Uri $ZipUrl -OutFile $zipPath
-            Expand-Archive -Path $zipPath -DestinationPath $tmpRoot -Force
-            $extractedDir = Join-Path $tmpRoot "brightspace-study-sync-main"
-            if (-not (Test-Path -LiteralPath $extractedDir)) {
-                throw "Expected extracted folder not found in archive."
-            }
-            Move-Item -LiteralPath $extractedDir -Destination $PluginDir
-        } finally {
-            Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
-        }
+        Install-FromZipArchive -TargetDir $PluginDir -ArchiveUrl $ZipUrl
     }
 }
 
@@ -122,3 +172,4 @@ Write-Host ""
 Write-Host "Installed Brightspace Study Sync v$installedVersion to $PluginDir"
 Write-Host "Optional terminal setup: $pyCmd `"$PluginDir\scripts\course_sync.py`" setup"
 Write-Host "Or open Antigravity, enable 'Brightspace Study Sync' in Plugins Manager, and paste any Brightspace course URL with /brightspace-sync."
+$global:LASTEXITCODE = 0
