@@ -86,6 +86,7 @@ NOTEBOOKLM_FORBIDDEN_PATHS = (
 
 LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
 STUDY_STYLES = {"exam_cram", "deep_conceptual", "flashcards", "balanced"}
+NOTION_THEMES = {"swamp_frog", "clean_minimal", "clone_template"}
 
 
 def utc_now_iso() -> str:
@@ -883,11 +884,14 @@ def export_deadlines(
     code = config.get("course_code", course_dir.name)
     entries: list[tuple[str, str, str, str]] = []
     for t in topics:
-        if _is_excluded_assessment(t.get("type_identifier", ""), t.get("url", ""), t.get("activity_type")):
-            continue
+        is_assess = _is_excluded_assessment(
+            t.get("type_identifier", ""), t.get("url", ""), t.get("activity_type")
+        )
         due = str(t.get("due_date") or "").strip()
         if due:
-            entries.append((due, t.get("title", "Item"), t.get("module_path", ""), f"topic-{t.get('topic_id')}"))
+            raw_title = str(t.get("title", "Item"))
+            label = f"{raw_title} [Assessment]" if is_assess else raw_title
+            entries.append((due, label, t.get("module_path", ""), f"topic-{t.get('topic_id')}"))
     for idx, ev in enumerate(extra_events or [], start=1):
         due = str(ev.get("DueDate") or ev.get("EndDate") or ev.get("due_date") or "").strip()
         if due:
@@ -985,6 +989,7 @@ def _ingest_html_item(
         "source_url": t_url,
         "sha256": sha,
         "last_modified": topic["last_modified"],
+        "due_date": topic.get("due_date") or prev.get("due_date") or None,
         "synced_at": now,
         "locked": prev_locked,
         "active_for_query": prev.get("active_for_query", True),
@@ -993,6 +998,8 @@ def _ingest_html_item(
         "drive_synced_sha256": prev.get("drive_synced_sha256"),
         "notebooklm_synced_sha256": prev.get("notebooklm_synced_sha256"),
         "notebooklm_source_id": prev.get("notebooklm_source_id"),
+        "notion_page_id": prev.get("notion_page_id"),
+        "notion_synced_sha256": prev.get("notion_synced_sha256"),
         "notes": "",
     }
     return record, changed, rel_path
@@ -1057,6 +1064,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "source_url": t_url,
                 "sha256": "",
                 "last_modified": topic["last_modified"],
+                "due_date": topic.get("due_date") or prev.get("due_date") or None,
                 "synced_at": now,
                 "locked": prev_locked,
                 "active_for_query": False,
@@ -1065,6 +1073,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "drive_synced_sha256": None,
                 "notebooklm_synced_sha256": None,
                 "notebooklm_source_id": None,
+                "notion_page_id": prev.get("notion_page_id"),
+                "notion_synced_sha256": prev.get("notion_synced_sha256"),
                 "notes": "Excluded graded or timed assessment.",
             }
             actions_preview.append((tid, "excluded_assessment", "-", "-"))
@@ -1109,6 +1119,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                     "source_url": t_url,
                     "sha256": "",
                     "last_modified": topic["last_modified"],
+                    "due_date": topic.get("due_date") or prev.get("due_date") or None,
                     "synced_at": now,
                     "locked": prev_locked,
                     "active_for_query": False,
@@ -1117,6 +1128,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                     "drive_synced_sha256": None,
                     "notebooklm_synced_sha256": None,
                     "notebooklm_source_id": None,
+                    "notion_page_id": prev.get("notion_page_id"),
+                    "notion_synced_sha256": prev.get("notion_synced_sha256"),
                     "notes": f"Screen 2 integrity failed: {valid_msg}",
                 }
                 actions_preview.append((tid, "screen2_rejected", matched_dl.name, valid_msg))
@@ -1174,6 +1187,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "source_url": t_url,
                 "sha256": sha,
                 "last_modified": topic["last_modified"],
+                "due_date": topic.get("due_date") or prev.get("due_date") or None,
                 "synced_at": now,
                 "locked": prev_locked,
                 "active_for_query": default_active,
@@ -1182,6 +1196,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "drive_synced_sha256": prev.get("drive_synced_sha256"),
                 "notebooklm_synced_sha256": prev.get("notebooklm_synced_sha256"),
                 "notebooklm_source_id": prev.get("notebooklm_source_id"),
+                "notion_page_id": prev.get("notion_page_id"),
+                "notion_synced_sha256": prev.get("notion_synced_sha256"),
                 "notes": f"Embedded title: {doc_title}" if doc_title else "",
             }
             actions_preview.append((tid, "downloaded", matched_dl.name, rel_path))
@@ -1193,6 +1209,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
             preserved = dict(prev)
             preserved["module_path"] = mod_path
             preserved["title"] = topic["title"]
+            if topic.get("due_date"):
+                preserved["due_date"] = topic.get("due_date")
             new_items[tid] = preserved
             actions_preview.append((tid, "preserved_cached", preserved.get("original_filename", "") or "-", prev_rel))
             continue
@@ -1242,6 +1260,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "source_url": t_url,
                 "sha256": sha,
                 "last_modified": topic["last_modified"],
+                "due_date": topic.get("due_date") or prev.get("due_date") or None,
                 "synced_at": now,
                 "locked": prev_locked,
                 "active_for_query": False,
@@ -1250,6 +1269,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "drive_synced_sha256": prev.get("drive_synced_sha256"),
                 "notebooklm_synced_sha256": None,
                 "notebooklm_source_id": None,
+                "notion_page_id": prev.get("notion_page_id"),
+                "notion_synced_sha256": prev.get("notion_synced_sha256"),
                 "notes": stub_note,
             }
             actions_preview.append((tid, "external_link_logged", "-", rel_path))
@@ -1269,6 +1290,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
             "source_url": t_url,
             "sha256": "",
             "last_modified": topic["last_modified"],
+            "due_date": topic.get("due_date") or prev.get("due_date") or None,
             "synced_at": now,
             "locked": prev_locked,
             "active_for_query": False,
@@ -1277,6 +1299,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
             "drive_synced_sha256": None,
             "notebooklm_synced_sha256": None,
             "notebooklm_source_id": None,
+            "notion_page_id": prev.get("notion_page_id"),
+            "notion_synced_sha256": prev.get("notion_synced_sha256"),
             "notes": note,
         }
         actions_preview.append((tid, "needs_manual_action", topic.get("filename", "") or "-", "-"))
@@ -1588,6 +1612,12 @@ def _default_config(
                     "/grill-me",
                     "@match-my-writing-style",
                 ],
+            },
+            "notion": {
+                "enabled": bool(prof.get("default_notion_enabled", False)),
+                "course_page_id": None,
+                "course_page_url": "",
+                "last_synced_at": None,
             },
         },
     }
@@ -2026,6 +2056,199 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _notion_item_fingerprint(item: dict[str, Any]) -> str:
+    """Return a stable fingerprint for a manifest item even when sha256 is empty."""
+    sha = str(item.get("sha256") or "").strip()
+    if sha:
+        return sha
+    sig = "|".join(
+        [
+            str(item.get("title") or ""),
+            str(item.get("due_date") or ""),
+            str(item.get("module_path") or ""),
+            str(item.get("status") or ""),
+        ]
+    )
+    return compute_sha256_bytes(sig.encode("utf-8"))[:16]
+
+
+def _infer_assessment_type(title: str, item: dict[str, Any]) -> str:
+    """Classify an assessment or deadline row for Notion select tags."""
+    low = title.lower()
+    t_type = str(item.get("type_identifier") or "").lower()
+    if "final" in low:
+        return "Final Assessment"
+    if "exam" in low or "midterm" in low or t_type == "exam":
+        return "Exam"
+    if "quiz" in low or t_type == "quiz" or item.get("status") == "excluded_assessment":
+        return "Quiz"
+    return "Assignment"
+
+
+def _parse_deadlines_md(course_dir: Path) -> list[dict[str, str]]:
+    """Parse fallback dated rows from DEADLINES.md when manifest items lack due_date."""
+    dead_path = course_dir / "DEADLINES.md"
+    if not dead_path.is_file():
+        return []
+    rows: list[dict[str, str]] = []
+    for raw in dead_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line.startswith("|") or line.startswith("| Due Date") or line.startswith("| ---"):
+            continue
+        parts = [p.strip() for p in line.strip("|").split("|")]
+        if len(parts) >= 3 and parts[0]:
+            rows.append({"due_date": parts[0], "title": parts[1], "module_path": parts[2]})
+    return rows
+
+
+def cmd_notion_plan(args: argparse.Namespace) -> int:
+    """Build deterministic single-course or semester-wide JSON payload for Notion Hub sync."""
+    profile = load_user_profile()
+    include_synced = bool(getattr(args, "include_synced", False))
+
+    course_dirs: list[Path] = []
+    if getattr(args, "course_dir", ""):
+        course_dirs = [Path(args.course_dir)]
+    else:
+        raw_root = str(getattr(args, "courses_root", "") or profile.get("courses_root") or "")
+        root = Path(raw_root).expanduser() if raw_root else (Path.home() / "Documents" / "Brightspace-Courses")
+        if root.is_dir():
+            for child in sorted(root.iterdir(), key=lambda p: p.name.lower()):
+                if child.is_dir() and (child / "course_config.json").is_file() and (child / "manifest.json").is_file():
+                    course_dirs.append(child)
+
+    courses: list[dict[str, Any]] = []
+    modules: list[dict[str, Any]] = []
+    assessments: list[dict[str, Any]] = []
+
+    for cdir in course_dirs:
+        config, manifest = load_course_state(cdir)
+        code = str(config.get("course_code") or cdir.name)
+        items = manifest.get("items", {})
+        sync = config.get("sync", {})
+        drive_cfg = sync.get("google_drive", {})
+        nlm_cfg = sync.get("notebooklm", {})
+        notion_cfg = sync.get("notion", {})
+
+        folder_id = str(drive_cfg.get("folder_id") or "").strip()
+        drive_url = f"https://drive.google.com/drive/folders/{folder_id}" if folder_id else ""
+        active_count = sum(1 for it in items.values() if _is_notebooklm_eligible(it))
+
+        mod_groups: dict[str, list[dict[str, Any]]] = {}
+        course_assess: list[dict[str, Any]] = []
+        seen_titles: set[str] = set()
+
+        for tid, item in items.items():
+            mod_path = str(item.get("module_path") or "General")
+            status = str(item.get("status") or "")
+            if status != "excluded_assessment":
+                mod_groups.setdefault(mod_path, []).append(item)
+
+            is_assess = status == "excluded_assessment"
+            cat = str(item.get("category") or "")
+            due = str(item.get("due_date") or "").strip() or None
+            if is_assess or cat == "03-Assignments-Projects" or due:
+                title = str(item.get("title") or tid)
+                seen_titles.add(title.lower())
+                fp = _notion_item_fingerprint(item)
+                needs_sync = (item.get("notion_synced_sha256") != fp) or not item.get("notion_page_id")
+                if include_synced or needs_sync:
+                    course_assess.append(
+                        {
+                            "course_code": code,
+                            "topic_id": tid,
+                            "title": title,
+                            "due_date": due,
+                            "module_path": mod_path,
+                            "assessment_type": _infer_assessment_type(title, item),
+                            "is_excluded_assessment": is_assess,
+                            "notion_page_id": item.get("notion_page_id"),
+                            "fingerprint": fp,
+                            "needs_sync": needs_sync,
+                        }
+                    )
+
+        for idx, dl in enumerate(_parse_deadlines_md(cdir), start=1):
+            clean_title = dl["title"].replace(" [Assessment]", "").strip()
+            if clean_title.lower() in seen_titles:
+                continue
+            course_assess.append(
+                {
+                    "course_code": code,
+                    "topic_id": f"deadline-{idx}",
+                    "title": clean_title,
+                    "due_date": dl["due_date"],
+                    "module_path": dl["module_path"],
+                    "assessment_type": _infer_assessment_type(clean_title, {}),
+                    "is_excluded_assessment": "[Assessment]" in dl["title"],
+                    "notion_page_id": None,
+                    "fingerprint": "",
+                    "needs_sync": True,
+                }
+            )
+
+        for mod_path, mod_items in mod_groups.items():
+            mod_title = mod_path.split(" / ")[-1]
+            summary_rel = f"notes/summaries/{slugify(mod_title, fallback='module')}.md"
+            sample_paths = [
+                str(it.get("local_path"))
+                for it in mod_items
+                if it.get("local_path") and is_primary_local_path(str(it.get("local_path")))
+            ][:5]
+            modules.append(
+                {
+                    "course_code": code,
+                    "module_key": f"{code}::{slugify(mod_path, fallback='general')}",
+                    "module_path": mod_path,
+                    "summary_path": summary_rel if (cdir / summary_rel).is_file() else "",
+                    "file_count": len(mod_items),
+                    "sample_paths": sample_paths,
+                }
+            )
+
+        assessments.extend(course_assess)
+        courses.append(
+            {
+                "course_code": code,
+                "course_title": str(config.get("course_title") or code),
+                "course_dir": cdir.as_posix(),
+                "brightspace_url": str(config.get("brightspace_url") or ""),
+                "google_drive_url": drive_url,
+                "notebooklm_url": str(nlm_cfg.get("notebook_url") or ""),
+                "notion_enabled": bool(notion_cfg.get("enabled", False)),
+                "course_page_id": notion_cfg.get("course_page_id"),
+                "course_page_url": str(notion_cfg.get("course_page_url") or ""),
+                "last_synced_at": notion_cfg.get("last_synced_at"),
+                "topic_count": len(items),
+                "has_items": len(items) > 0,
+                "active_source_count": active_count,
+                "module_count": len(mod_groups),
+                "assessment_count": len(course_assess),
+            }
+        )
+
+    payload = {
+        "schema_version": "1.0",
+        "profile_notion": {
+            "enabled": bool(profile.get("default_notion_enabled", False)),
+            "notion_hub_page_id": str(profile.get("notion_hub_page_id") or ""),
+            "notion_hub_url": str(profile.get("notion_hub_url") or ""),
+            "notion_courses_ds_id": str(profile.get("notion_courses_ds_id") or ""),
+            "notion_modules_ds_id": str(profile.get("notion_modules_ds_id") or ""),
+            "notion_deadlines_ds_id": str(profile.get("notion_deadlines_ds_id") or ""),
+            "notion_theme": str(profile.get("notion_theme") or "swamp_frog"),
+            "notion_term": str(profile.get("notion_term") or ""),
+        },
+        "course_count": len(courses),
+        "courses": courses,
+        "modules": modules,
+        "assessments": assessments,
+        "pending_assessment_count": sum(1 for a in assessments if a.get("needs_sync")),
+    }
+    print(json.dumps(payload, indent=2, ensure_ascii=False))
+    return 0
+
+
 def _apply_mark_synced_item(
     item: dict[str, Any], target: str, remote_id: str, removed: bool
 ) -> None:
@@ -2047,6 +2270,14 @@ def _apply_mark_synced_item(
             item["notebooklm_synced_sha256"] = sha
             if remote_id:
                 item["notebooklm_source_id"] = remote_id
+    elif target == "notion":
+        if removed:
+            item["notion_synced_sha256"] = None
+            item["notion_page_id"] = None
+        else:
+            item["notion_synced_sha256"] = _notion_item_fingerprint(item)
+            if remote_id:
+                item["notion_page_id"] = remote_id
 
 
 def cmd_mark_synced(args: argparse.Namespace) -> int:
@@ -2057,9 +2288,11 @@ def cmd_mark_synced(args: argparse.Namespace) -> int:
     batch_json = str(getattr(args, "batch_json", "") or "").strip()
     clear_chat = bool(getattr(args, "clear_chat_reset", False))
     removed = bool(getattr(args, "removed", False))
+    course_page_id = str(getattr(args, "course_page_id", "") or "").strip()
+    course_page_url = str(getattr(args, "course_page_url", "") or "").strip()
 
-    if not tid and not batch_json and not clear_chat:
-        print("Provide --topic-id, --batch-json, or --clear-chat-reset.", file=sys.stderr)
+    if not tid and not batch_json and not clear_chat and not (args.target == "notion" and (course_page_id or course_page_url)):
+        print("Provide --topic-id, --batch-json, --clear-chat-reset, or --course-page-id.", file=sys.stderr)
         return 1
 
     items = manifest.get("items", {})
@@ -2115,6 +2348,18 @@ def cmd_mark_synced(args: argparse.Namespace) -> int:
         config.setdefault("sync", {}).setdefault("notebooklm", {})["sources_dirty_chat_reset_needed"] = False
         save_json_atomic(course_dir / "course_config.json", config)
         print("Cleared sources_dirty_chat_reset_needed flag.")
+
+    if args.target == "notion" and (changed or course_page_id or course_page_url):
+        notion_cfg = config.setdefault("sync", {}).setdefault("notion", {})
+        notion_cfg["enabled"] = True
+        if course_page_id:
+            notion_cfg["course_page_id"] = course_page_id
+        if course_page_url:
+            notion_cfg["course_page_url"] = course_page_url
+        notion_cfg["last_synced_at"] = utc_now_iso()
+        save_json_atomic(course_dir / "course_config.json", config)
+        if course_page_id or course_page_url:
+            print(f"Updated Notion course sync state for {course_dir.name}.")
     return 0
 
 
@@ -2352,6 +2597,14 @@ def cmd_profile_init(args: argparse.Namespace) -> int:
         "default_notebooklm_enabled": bool(args.notebooklm_enabled) if args.notebooklm_enabled is not None else bool(existing.get("default_notebooklm_enabled", False)),
         "default_lock_mode": args.lock_mode or existing.get("default_lock_mode") or "local_only",
         "include_videos": bool(args.include_videos) if args.include_videos is not None else bool(existing.get("include_videos", False)),
+        "default_notion_enabled": bool(args.notion_enabled) if getattr(args, "notion_enabled", None) is not None else bool(existing.get("default_notion_enabled", False)),
+        "notion_hub_page_id": getattr(args, "notion_hub_id", "") or existing.get("notion_hub_page_id") or "",
+        "notion_hub_url": getattr(args, "notion_hub_url", "") or existing.get("notion_hub_url") or "",
+        "notion_courses_ds_id": getattr(args, "notion_courses_ds_id", "") or existing.get("notion_courses_ds_id") or "",
+        "notion_modules_ds_id": getattr(args, "notion_modules_ds_id", "") or existing.get("notion_modules_ds_id") or "",
+        "notion_deadlines_ds_id": getattr(args, "notion_deadlines_ds_id", "") or existing.get("notion_deadlines_ds_id") or "",
+        "notion_theme": getattr(args, "notion_theme", "") or existing.get("notion_theme") or "swamp_frog",
+        "notion_term": getattr(args, "notion_term", "") or existing.get("notion_term") or "",
         "updated_at": utc_now_iso(),
     }
     out = save_user_profile(profile)
@@ -2538,13 +2791,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_mark = sub.add_parser("mark-synced", help="Mark a topic synced or removed for a target.")
     p_mark.add_argument("--course-dir", required=True, help="Path to course workspace.")
     p_mark.add_argument(
-        "--target", required=True, choices=["google_drive", "notebooklm"], help="Sync target."
+        "--target", required=True, choices=["google_drive", "notebooklm", "notion"], help="Sync target."
     )
     p_mark.add_argument("--topic-id", default="", help="Manifest topic_id.")
-    p_mark.add_argument("--remote-id", default="", help="Remote file/source ID (Google Drive or NotebookLM).")
+    p_mark.add_argument("--remote-id", default="", help="Remote file/source/page ID.")
     p_mark.add_argument("--batch-json", default="", help="JSON file of [{topic_id, remote_id, removed}] updates, or '-' for stdin.")
     p_mark.add_argument("--removed", action="store_true", help="Clear synced state after deleting remote source.")
     p_mark.add_argument("--clear-chat-reset", action="store_true", help="Clear sources_dirty_chat_reset_needed flag.")
+    p_mark.add_argument("--course-page-id", default="", help="Notion course page ID to persist in course_config.json.")
+    p_mark.add_argument("--course-page-url", default="", help="Notion course page URL to persist in course_config.json.")
+
+    p_nplan = sub.add_parser("notion-plan", help="Generate single-course or semester-wide Notion Hub sync payload.")
+    p_nplan.add_argument("--course-dir", default="", help="Optional single course workspace path.")
+    p_nplan.add_argument("--courses-root", default="", help="Root directory containing synced course folders.")
+    p_nplan.add_argument("--include-synced", action="store_true", help="Include already-synced assessments.")
 
     p_drive = sub.add_parser("drive-upload", help="Upload pending files to Google Drive with resume and rate-limit backoff.")
     p_drive.add_argument("--course-dir", required=True, help="Path to course workspace.")
@@ -2576,6 +2836,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_prof_init.add_argument("--notebooklm-enabled", action="store_true", default=None, help="Enable NotebookLM by default.")
     p_prof_init.add_argument("--lock-mode", default="", choices=sorted(LOCK_MODES) + [""], help="Default lock mode.")
     p_prof_init.add_argument("--include-videos", action="store_true", default=None, help="Download raw videos by default.")
+    p_prof_init.add_argument("--notion-enabled", action="store_true", default=None, help="Enable Notion Master Hub by default.")
+    p_prof_init.add_argument("--notion-hub-id", default="", help="Master Notion Semester Hub page ID.")
+    p_prof_init.add_argument("--notion-hub-url", default="", help="Master Notion Semester Hub URL.")
+    p_prof_init.add_argument("--notion-courses-ds-id", default="", help="Notion Courses data source ID.")
+    p_prof_init.add_argument("--notion-modules-ds-id", default="", help="Notion Modules data source ID.")
+    p_prof_init.add_argument("--notion-deadlines-ds-id", default="", help="Notion Assessments & Deadlines data source ID.")
+    p_prof_init.add_argument("--notion-theme", default="", choices=sorted(NOTION_THEMES) + [""], help="Notion Hub theme preset.")
+    p_prof_init.add_argument("--notion-term", default="", help="Semester term label for Notion Hub.")
 
     sub.add_parser("profile-show", help="Show saved user profile.")
 
@@ -2598,6 +2866,7 @@ def main(argv: list[str] | None = None) -> int:
         "screen-toc": cmd_screen_toc,
         "sync-plan": cmd_sync_plan,
         "mark-synced": cmd_mark_synced,
+        "notion-plan": cmd_notion_plan,
         "drive-upload": cmd_drive_upload,
         "report": cmd_report,
         "bundle-nlm": cmd_bundle_nlm,

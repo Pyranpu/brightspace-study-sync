@@ -36,7 +36,7 @@ Present a warm, readable, student-friendly snapshot built from the real Step A f
    - **NotebookLM**
    - **Gemini Web Bridge** (show `Ready` when a Gemini thread or browser bridge is available, `Sign-in on first use` when no session is cached yet, or `Local packager fallback` on Claude Code)
    - **Google Drive**
-   - **Notion Course Hub (Optional)** (mention Marketplace ID `antigravity-plugins-partners/plugin/notion` only if Notion is missing and relevant)
+   - **Notion Master Semester Hub (Optional)** (mention Marketplace ID `antigravity-plugins-partners/plugin/notion` only if Notion is missing and relevant; note saved theme or hub URL when configured)
    - **Usage Monitor** (if missing, include `https://github.com/yuhuan-dev/antigravity-usage-monitor` with a crisp 1-line reason: shows your remaining weekly quota and current chat context right in the Antigravity sidebar)
    - **`agy-fast`** (if missing, include `https://github.com/INK-Q/agy-fast` with a crisp 1-line reason: batches searches, reads, and edits so everyday Antigravity tasks run faster and use less quota)
    - **Style Reference** (note whether a custom Style Card is active or the built-in starter style is ready)
@@ -48,7 +48,8 @@ Present a warm, readable, student-friendly snapshot built from the real Step A f
    - **Plan and refine on Gemini's quota:**
      - **`/gemini-refine`**: Package your latest Antigravity output and rough feedback comments, refine them on Gemini web into a clean, bare-trigger execution prompt, and preview it here before running anything.
    - **Read, sync, and study on NotebookLM's quota:**
-     - **`/brightspace-sync` + `/course-cloud-sync`**: Pull your Brightspace course files into a clean workspace with auto-summaries and deadlines, optionally mirror them to a visual **Notion Course Hub** (module checklists and due-date boards), and keep active readings synced in **NotebookLM**.
+     - **`/brightspace-sync` + `/course-cloud-sync`**: Pull your Brightspace course files into a clean workspace with auto-summaries and deadlines, and keep active readings synced in Google Drive and **NotebookLM**.
+     - **`/notion-hub`**: Roll all synced Brightspace courses into one visual **Master Notion Semester Hub** (Course Gallery, unified Upcoming/Calendar/No Due Date views, and per-course pages) using built-in themes or a starter template.
      - **`/notebook-studio`**: Create flashcards, quizzes, mind maps, audio overviews, slides, or reports directly on NotebookLM's separate compute quota.
    - **Keep your personal voice and formatting:**
      - **`/build-course-style`**: Drop in a past lab report, assignment rubric, or slide deck so the plugin learns your writing and formatting habits for future notes, slides, figures, Word docs, and Excel sheets. (Your style reference is always checked first before generating any study material.)
@@ -72,9 +73,9 @@ Only guide the user through what still needs attention from Step A. Handle **one
 3. **Local per-course project folders (secondary storage step, after Drive):**
    - Confirm or note their local `courses_root` (default `~/Documents/Brightspace-Courses`) as the lightweight local folder for per-course Antigravity projects.
    - Briefly explain the two-layer setup: Google Drive holds their main synced library across all courses, while each synced course gets its own small local `<COURSE_CODE>/` folder opened as its own Antigravity project (`File -> Open Folder`) so **Study Sources**, `manifest.json`, `course_config.json`, and `AGENTS.md` stay isolated per course.
-4. **Optional Notion Course Hub & Personal Style Reference:**
+4. **Optional Master Notion Semester Hub & Personal Style Reference:**
    Once NotebookLM, Google Drive, and local project expectations are sorted, guide them through the two optional pieces cleanly:
-   - Ask if they would like to connect or turn on the optional **Notion Course Hub** (`antigravity-plugins-partners/plugin/notion`) for visual module checklists and deadline boards while NotebookLM holds their active course readings.
+   - Ask if they would like to connect or turn on `/notion-hub` (`antigravity-plugins-partners/plugin/notion`) to build one Master Semester Hub across all courses (built-in **Swamp / Frog Pond** or **Clean Minimal** preset, or adapting a downloaded Marketplace starter) while NotebookLM holds their active course readings.
    - Invite them to drop in a past assignment, rubric, or slide deck for `/build-course-style`, or let them know they can jump straight in using the built-in starter style backed by the 5-area Anti-AI Reference Pack.
 5. **If everything is already `Ready`:**
    Confirm everything is connected and ready, remind them to open each course's `<COURSE_CODE>/` folder as its own Antigravity project so **Study Sources** stays isolated, and ask which course they want to sync first (or whether they want to update a saved preference such as `drive_folder_name`, `courses_root`, or `study_style`).

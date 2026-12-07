@@ -1,8 +1,8 @@
 {
   "name": "brightspace-study-sync",
   "displayName": "Brightspace Study Sync",
-  "version": "0.5.2",
-  "description": "Sync Brightspace courses and Google Drive folders into clean study workspaces with 3-gate screening, optional Notion Course Hubs, NotebookLM source locking, and personal Style Cards.",
+  "version": "0.5.3",
+  "description": "Sync Brightspace courses and Google Drive folders into clean study workspaces with 3-gate screening, a Master Notion Semester Hub, NotebookLM source locking, and personal Style Cards.",
   "author": {
     "name": "Pyranpu",
     "url": "https://github.com/Pyranpu"
@@ -11,7 +11,7 @@
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Run /setup to check my connections and get started",
-    "Sync my Brightspace course and optionally build a Notion Course Hub",
+    "Sync my Brightspace course and update my Master Notion Semester Hub",
     "Open the Study Sources panel to manage my NotebookLM source lock"
   ]
 }

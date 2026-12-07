@@ -10,7 +10,7 @@
   "plugins": [
     {
       "name": "brightspace-study-sync",
-      "version": "0.5.2",
+      "version": "0.5.3",
       "source": "./",
       "description": "Turn any Brightspace course workspace into a clean, source-grounded local study workspace with 3-gate screening, Google Drive upload, study sets, and format-only .docx diff checks.",
       "author": {

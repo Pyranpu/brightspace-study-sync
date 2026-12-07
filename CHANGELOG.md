@@ -2,6 +2,20 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.5.3] - 2026-12-07
+
+### Added
+- **Extended Notion Master Semester Hub (`/notion-hub`, `skills/notion-hub/SKILL.md`):** Added a dedicated `/notion-hub` workflow that aggregates all synced Brightspace courses into one relational Master Notion Semester Hub featuring a compact Quick Links rail, a **Courses Gallery**, a **Modules & Readings** tracker grouped by course, a 4-view **Assessments & Deadlines** database (`Upcoming`, `Calendar`, `No Due Date`, and `Completed`), and per-course filtered inline linked views.
+- **Native Notion MCP Styling & Theme Presets (`swamp_frog`, `clean_minimal`, `clone_template`):** Documented and wired native `cover`, `icon`, `full_width`, SQL DDL `RELATION` schemas, and `notion-create-view` workflows directly through Antigravity's hosted Notion MCP (zero manual API tokens, zero `.env` files, and zero browser automation required for routine syncs).
+- **Deterministic Multi-Course Notion Planner (`scripts/course_sync.py notion-plan`, `mark-synced --target notion`):** Added `notion-plan` (supporting `--course-dir` or semester-wide `--courses-root`), persisted Notion Hub/data-source IDs and themes in `~/.brightspace-study-sync/profile.json` via `profile-init`, added `sync.notion` in `course_config.json`, and recorded `notion_page_id` / `notion_synced_sha256` on manifest items so re-syncs never create duplicate rows.
+
+### Changed
+- **Assessment Deadlines Visibility (`scripts/course_sync.py export_deadlines`):** Included TOC-level quiz and exam titles and due dates (tagged `[Assessment]`) in `DEADLINES.md`, `course.ics`, and Notion `Assessments & Deadlines`, while strictly preserving `excluded_assessment` download blocks and NotebookLM Source isolation.
+- **Reader & Onboarding Docs (`README.md`, `docs/MANIFEST_SCHEMA.md`, `skills/brightspace-sync/SKILL.md`, `skills/setup/SKILL.md`, `rules/AGENTS.md`):** Documented the full Master Notion Semester Hub workflow, free Marketplace starter options, and `v0.5.3` CLI/manifest schemas.
+
+### Verified
+- Expanded `unittest` suite across `tests/test_brightspace_sync.py` and `tests/test_study_panel_mcp.py` (testing `[Assessment]` deadline visibility, strict NotebookLM exclusion invariants, `profile-init` Notion persistence, multi-course `notion-plan`, and idempotent `mark-synced --target notion`), validated all plugin manifest JSON files, verified zero em dashes across modified files, built a live Swamp / Frog Pond Master Semester Hub in Notion, and completed `/ponytail-review`.
+
 ## [0.5.2] - 2026-12-07
 
 ### Added

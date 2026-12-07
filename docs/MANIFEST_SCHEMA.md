@@ -25,6 +25,10 @@ Stored at `<course_dir>/course_config.json`. Controls course metadata, source lo
 | `sync.notebooklm.max_sources` | integer | Active source warning threshold (default `45`, up to `300` on Pro accounts). |
 | `sync.notebooklm.last_usage` | object or null | Cached `get_usage` snapshot (`five_hour_used_pct`, `weekly_used_pct`, `resets_at`, `updated_at`). |
 | `sync.notebooklm.sources_dirty_chat_reset_needed` | boolean | Set to `true` when active sources change while NotebookLM is enabled; reminds the user to clear stale NotebookLM chat history. |
+| `sync.notion.enabled` | boolean | Opt-in flag for Master Notion Semester Hub sync (default `false`). |
+| `sync.notion.course_page_id` | string or null | Notion page ID for this course inside the Master `Courses` database. |
+| `sync.notion.course_page_url` | string | Notion page URL for this course inside the Master `Courses` database. |
+| `sync.notion.last_synced_at` | string or null | UTC ISO 8601 timestamp of last Notion sync. |
 
 ### Example `course_config.json`
 
@@ -47,6 +51,12 @@ Stored at `<course_dir>/course_config.json`. Controls course metadata, source lo
       "notebook_id": null,
       "notebook_url": "",
       "sources_dirty_chat_reset_needed": false
+    },
+    "notion": {
+      "enabled": false,
+      "course_page_id": null,
+      "course_page_url": "",
+      "last_synced_at": null
     }
   }
 }
@@ -83,6 +93,7 @@ Stored at `<course_dir>/manifest.json`. Tracks every discovered Brightspace topi
 | `source_url` | string | Original Brightspace or external URL. |
 | `sha256` | string or null | Hex SHA-256 digest of the local file (computed for downloaded/extracted files). |
 | `last_modified` | string or null | Last modified timestamp reported by Brightspace (if available). |
+| `due_date` | string or null | Topic due date reported by Brightspace TOC (preserved for Notion and `DEADLINES.md`). |
 | `synced_at` | string or null | UTC ISO 8601 timestamp when item was last ingested/updated. |
 | `locked` | boolean | When `true`, `ingest` preserves the item's `local_path` and `category` instead of reclassifying or renaming it. |
 | `active_for_query` | boolean | Whether the source is active in the Study Sources panel for querying/syncing. Always `false` for `excluded_assessment` and `needs_manual_action`. |
@@ -91,6 +102,8 @@ Stored at `<course_dir>/manifest.json`. Tracks every discovered Brightspace topi
 | `drive_synced_sha256` | string or null | `sha256` value at last Google Drive upload. |
 | `notebooklm_synced_sha256` | string or null | `sha256` value at last NotebookLM upload. |
 | `notebooklm_source_id` | string or null | Remote NotebookLM source ID recorded by `mark-synced --target notebooklm --remote-id <id>`. |
+| `notion_page_id` | string or null | Remote Notion database row page ID recorded by `mark-synced --target notion --remote-id <id>`. |
+| `notion_synced_sha256` | string or null | Content/metadata fingerprint recorded at last Notion sync to keep re-syncs idempotent. |
 | `notes` | string | Diagnostic note (for example assessment exclusion reason or manual action details). |
 
 ### Status Enum Semantics
@@ -197,17 +210,30 @@ python scripts/course_sync.py record-nlm-usage \
 
 ### `mark-synced`
 
-Updates `drive_synced_sha256` (`drive_file_id`) or `notebooklm_synced_sha256` (`notebooklm_source_id`) for a single `--topic-id` or a batch `--batch-json` list (`[{"topic_id", "remote_id", "removed"}]` or `-` for stdin), clears sync fields on `--removed`, or resets `sources_dirty_chat_reset_needed` with `--clear-chat-reset`.
+Updates `drive_synced_sha256` (`drive_file_id`), `notebooklm_synced_sha256` (`notebooklm_source_id`), or `notion_synced_sha256` (`notion_page_id`) for a single `--topic-id` or a batch `--batch-json` list (`[{"topic_id", "remote_id", "removed"}]` or `-` for stdin), persists `sync.notion.course_page_id` / `course_page_url` when passed for `--target notion`, clears sync fields on `--removed`, or resets `sources_dirty_chat_reset_needed` with `--clear-chat-reset`.
 
 ```bash
 python scripts/course_sync.py mark-synced \
   --course-dir <dir> \
-  --target <google_drive|notebooklm> \
+  --target <google_drive|notebooklm|notion> \
   [--topic-id <id>] \
   [--remote-id <id>] \
   [--batch-json <path|->] \
+  [--course-page-id <id>] \
+  [--course-page-url <url>] \
   [--removed] \
   [--clear-chat-reset]
+```
+
+### `notion-plan`
+
+Aggregates one course (`--course-dir`) or every synced course under `--courses-root` into a single JSON payload (`profile_notion`, `courses`, `modules`, `assessments`, `pending_assessment_count`) for `/notion-hub` Master Semester Hub sync.
+
+```bash
+python scripts/course_sync.py notion-plan \
+  [--course-dir <dir>] \
+  [--courses-root <root>] \
+  [--include-synced]
 ```
 
 ### `drive-upload`
@@ -246,11 +272,11 @@ python scripts/course_sync.py screen-toc \
 ### `bundle-nlm` & `export-deadlines`
 
 - `bundle-nlm --course-dir <dir> [--max-sources 45]` merges extracted Markdown pages by module under `pages/_bundled/` and toggles individual micro-pages inactive so NotebookLM stays under its 50-source cap.
-- `export-deadlines --course-dir <dir> [--toc <toc.json>] [--events <events.json>]` writes `DEADLINES.md` and `course.ics`.
+- `export-deadlines --course-dir <dir> [--toc <toc.json>] [--events <events.json>]` writes `DEADLINES.md` (including TOC-only quiz/exam titles tagged `[Assessment]` without downloading them) and `course.ics`.
 
 ### `profile-init` & `profile-show`
 
-Manage `~/.brightspace-study-sync/profile.json` outside any course or git repo so `init` inherits each student's root Google Drive study folder (`drive_folder_id`, `drive_folder_name`), local `courses_root`, study style, and default opt-in sync settings.
+Manage `~/.brightspace-study-sync/profile.json` outside any course or git repo so `init` inherits each student's root Google Drive study folder (`drive_folder_id`, `drive_folder_name`), local `courses_root`, study style, Master Notion Hub IDs/theme (`notion_hub_page_id`, `notion_courses_ds_id`, `notion_modules_ds_id`, `notion_deadlines_ds_id`, `notion_theme`, `notion_term`), and default opt-in sync settings.
 
 ---
 
