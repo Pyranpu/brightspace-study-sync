@@ -2,6 +2,14 @@
 
 Run **Brightspace Study Sync** directly inside **Claude Code** as a native Claude Code plugin (`.claude-plugin/plugin.json`, `hooks/hooks.json`, unified root `skills/`, plus 4 Claude-native workflow skills in `extensions/claude-code/skills/`) or via the standalone installer (`--target claude` or `--target both`). Both platforms share one Python 3.10+ stdlib core (`course_sync.py`, `strictness.py`, `instructions_builder.py`, `research_pipeline.py`, `claude_hooks.py`, `diff_docx.py`, `gemini_refine.py`).
 
+If you are new to Claude Code, you can use this guide to try the workflow in Claude Code first before moving over to **Antigravity**, where you get the visual study environment and can leave your PC on at home to prompt it remotely from a phone browser tab. Because both share the same core and workspace layout, switching later keeps your course setup intact.
+
+### Quick Start Walkthrough (First-Time Users)
+
+1. **Install:** Pick **Option A** inside an active `claude` session or **Option B** in your terminal (`--target claude`) below.
+2. **Initialize a course:** Run `/course-init` or `course_sync.py init` to scaffold your course workspace and rules.
+3. **Sync & study:** Run `/course-ingest` to pull course materials while skipping graded portals, then study and manage sources with `/course-qa` and `/course-sources`.
+
 ## 1. Install on a Fresh Machine
 
 ### Option A: Native Claude Code Marketplace Plugin (Recommended)
