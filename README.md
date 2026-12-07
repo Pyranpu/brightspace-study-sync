@@ -70,4 +70,5 @@ Everything runs on Python 3.10+ using the built-in standard library (no extra Py
 
 **Windows (PowerShell):**
 ```powershell
-irm [https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1](https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1) | iex
+irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex
+```
