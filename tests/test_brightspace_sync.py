@@ -908,7 +908,7 @@ class CourseSyncTests(unittest.TestCase):
         for cmd in ("course-ingest.md", "course-qa.md", "study-sets.md", "style-diff.md", "drive-split.md"):
             self.assertTrue((course_dir / ".claude" / "commands" / cmd).is_file(), f"Missing {cmd}")
 
-        # Verify Drive 2-bucket split names
+        # Verify single-folder Google Drive sync plan
         _, manifest = course_sync.load_course_state(course_dir)
         manifest["items"]["t_pdf"] = {
             "topic_id": "t_pdf", "category": "01-Lectures", "local_path": "sources/01-Lectures/L01_Intro.pdf",
@@ -927,13 +927,12 @@ class CourseSyncTests(unittest.TestCase):
         rc_drv, drv_out = self._run_cli(["sync-plan", "--course-dir", str(course_dir), "--target", "google_drive"])
         self.assertEqual(rc_drv, 0)
         drv = json.loads(drv_out)
-        self.assertEqual(drv["nlm_bucket_count"], 2)
-        self.assertEqual(drv["extra_bucket_count"], 1)
+        self.assertTrue(drv["single_folder"])
         by_id = {i["topic_id"]: i for i in drv["items"]}
-        self.assertEqual(by_id["t_md"]["drive_bucket"], "NotebookLM-Sources")
+        self.assertEqual(by_id["t_md"]["drive_bucket"], "single_folder")
         self.assertEqual(by_id["t_md"]["drive_upload_name"], "P_week-1_index.md")
-        self.assertEqual(by_id["t_xlsx"]["drive_bucket"], "Extra-Not-In-Notebook")
-        self.assertEqual(by_id["t_xlsx"]["drive_subpath"], "02-Tutorials-Labs")
+        self.assertEqual(by_id["t_xlsx"]["drive_bucket"], "single_folder")
+        self.assertEqual(by_id["t_xlsx"]["drive_subpath"], "")
 
         # Verify record-nlm-usage persists into compute_lock_status
         rc_u, _ = self._run_cli([

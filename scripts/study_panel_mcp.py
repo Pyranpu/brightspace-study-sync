@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
+import threading
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -14,18 +17,26 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from course_sync import (  # noqa: E402
-    NOTEBOOKLM_ALLOWED_EXTENSIONS,
+    NOTEBOOKLM_FORBIDDEN_PATHS,
     build_custom_instructions,
     compute_lock_status,
-    is_primary_local_path,
+    is_item_nlm_supported,
     load_course_state,
+    load_user_profile,
     save_json_atomic,
+    save_user_profile,
+    utc_now_iso,
 )
 
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
 PANEL_HTML_PATH = SCRIPTS_DIR.parent / "ui" / "dist" / "panel.html"
 VALID_LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
-SERVER_INFO = {"name": "brightspace-study-sync-panel", "version": "0.3.0"}
+SERVER_INFO = {"name": "brightspace-study-sync-panel", "version": "0.4.0"}
+VIEWABLE_STUDIO_EXTS = {".md", ".txt", ".csv", ".json", ".html"}
+MAX_VIEWER_BYTES = 120_000
+
+_DRIVE_SYNC_LOCK = threading.Lock()
+_DRIVE_SYNC_STATUS: dict[str, dict[str, Any]] = {}
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
@@ -85,6 +96,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "notebooklm_enabled": {"type": "boolean"},
                 "notebook_url": {"type": "string"},
                 "sources_dirty_chat_reset_needed": {"type": "boolean"},
+                "google_drive_enabled": {"type": "boolean"},
+                "google_drive_folder_id": {"type": "string"},
             },
         },
         "_meta": {"ui": {"visibility": ["app"]}},
@@ -133,6 +146,43 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         },
         "_meta": {"ui": {"visibility": ["app"]}},
     },
+    {
+        "name": "app_sync_drive_background",
+        "description": "Start a non-blocking background index of the course single Google Drive folder.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["course_dir"],
+            "properties": {
+                "course_dir": {"type": "string"},
+            },
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_list_studio_outputs",
+        "description": "List exported NotebookLM Studio outputs under notes/study-sets/.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["course_dir"],
+            "properties": {
+                "course_dir": {"type": "string"},
+            },
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_read_studio_output",
+        "description": "Read a text/Markdown/CSV/JSON Studio output for the in-AGY viewer.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["course_dir", "rel_path"],
+            "properties": {
+                "course_dir": {"type": "string"},
+                "rel_path": {"type": "string"},
+            },
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
 ]
 
 RESOURCE_DEFINITION: dict[str, Any] = {
@@ -155,16 +205,100 @@ def resolve_courses_root(courses_root: str | None = None) -> Path:
 
 
 def _can_enable_item(item: dict[str, Any]) -> tuple[bool, str]:
-    if item.get("status") == "excluded_assessment":
-        return False, "Refusing to enable excluded_assessment item."
-    if item.get("is_primary_source") is not True:
-        return False, "Refusing to enable item with is_primary_source=False."
-    lp = item.get("local_path")
-    if not is_primary_local_path(lp):
-        return False, "Refusing to enable item with local_path outside sources/ or pages/."
-    if Path(str(lp)).suffix.lower() not in NOTEBOOKLM_ALLOWED_EXTENSIONS:
-        return False, f"Extension {Path(str(lp)).suffix or '(none)'} is not supported by NotebookLM."
-    return True, ""
+    return is_item_nlm_supported(item)
+
+
+def _persist_last_course_dir(course_path: Path) -> None:
+    try:
+        profile = load_user_profile()
+        target = str(course_path)
+        if profile.get("last_course_dir") != target:
+            profile["last_course_dir"] = target
+            save_user_profile(profile)
+    except OSError:
+        pass
+
+
+def _get_drive_sync_status(course_dir: str) -> dict[str, Any]:
+    key = str(Path(course_dir).expanduser().resolve())
+    with _DRIVE_SYNC_LOCK:
+        st = _DRIVE_SYNC_STATUS.get(key)
+        if st:
+            return dict(st)
+    return {"status": "idle", "message": "", "updated_at": None}
+
+
+def _set_drive_sync_status(course_dir: str, status: str, message: str) -> None:
+    key = str(Path(course_dir).expanduser().resolve())
+    with _DRIVE_SYNC_LOCK:
+        _DRIVE_SYNC_STATUS[key] = {
+            "status": status,
+            "message": message,
+            "updated_at": utc_now_iso(),
+        }
+
+
+def _infer_studio_kind(rel_path: str) -> str:
+    low = rel_path.lower()
+    if "flashcard" in low or rel_path.lower().endswith(".csv"):
+        return "Flashcards / Table"
+    if "quiz" in low:
+        return "Practice Quiz"
+    if "mind" in low:
+        return "Mind Map"
+    if "audio" in low or low.endswith((".mp3", ".m4a", ".wav")):
+        return "Audio Overview"
+    if "video" in low or low.endswith((".mp4", ".mov")):
+        return "Video Summary"
+    if "slide" in low or "presentation" in low or low.endswith(".pptx"):
+        return "Slides"
+    if "infographic" in low or low.endswith((".png", ".jpg", ".svg")):
+        return "Infographic"
+    if "brief" in low or "report" in low:
+        return "Briefing Report"
+    return "Study Guide"
+
+
+def list_studio_outputs(course_dir: Path) -> list[dict[str, Any]]:
+    """Scan notes/study-sets/ for exported NotebookLM Studio outputs."""
+    base = Path(course_dir) / "notes" / "study-sets"
+    if not base.is_dir():
+        return []
+    entries: list[tuple[float, dict[str, Any]]] = []
+    for root_str, dirs, files in os.walk(base):
+        root_p = Path(root_str)
+        depth = len(root_p.relative_to(base).parts)
+        if depth >= 2:
+            dirs[:] = []
+        for fname in files:
+            fpath = root_p / fname
+            rel_sub = fpath.relative_to(base).as_posix()
+            rel_path = f"notes/study-sets/{rel_sub}"
+            ext = fpath.suffix.lower()
+            try:
+                st = fpath.stat()
+            except OSError:
+                continue
+            clean_title = fpath.stem.replace("_", " ").replace("-", " ").strip() or fname
+            modified_iso = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            )
+            entries.append((
+                st.st_mtime,
+                {
+                    "id": rel_path,
+                    "title": clean_title,
+                    "filename": fname,
+                    "rel_path": rel_path,
+                    "ext": ext,
+                    "kind": _infer_studio_kind(rel_sub),
+                    "size_bytes": st.st_size,
+                    "modified_at": modified_iso,
+                    "viewable": ext in VIEWABLE_STUDIO_EXTS,
+                },
+            ))
+    entries.sort(key=lambda pair: pair[0], reverse=True)
+    return [item for _, item in entries[:60]]
 
 
 def _read_course_summary(course_path: Path) -> dict[str, str]:
@@ -221,7 +355,12 @@ def build_state(
             raise FileNotFoundError(f"course_config.json not found in {requested}")
         selected = requested
     elif courses:
-        selected = Path(courses[0]["course_dir"])
+        discovered_by_resolved = {
+            str(Path(c["course_dir"]).resolve()): Path(c["course_dir"]) for c in courses
+        }
+        last_dir = str(load_user_profile().get("last_course_dir") or "").strip()
+        resolved_last = str(Path(last_dir).expanduser().resolve()) if last_dir else ""
+        selected = discovered_by_resolved.get(resolved_last, Path(courses[0]["course_dir"]))
     else:
         return {
             "courses_root": str(root),
@@ -231,8 +370,11 @@ def build_state(
             "manifest": None,
             "lock_status": None,
             "custom_instructions_length": 0,
+            "drive_sync": {"status": "idle", "message": "", "updated_at": None},
+            "studio_outputs": [],
         }
 
+    _persist_last_course_dir(selected)
     config, manifest = load_course_state(selected)
     lock_status = compute_lock_status(selected)
     instructions = build_custom_instructions(selected)
@@ -245,6 +387,8 @@ def build_state(
         "manifest": manifest,
         "lock_status": lock_status,
         "custom_instructions_length": len(instructions),
+        "drive_sync": _get_drive_sync_status(str(selected)),
+        "studio_outputs": list_studio_outputs(selected),
     }
 
 
@@ -314,6 +458,15 @@ def _tool_app_set_lock_mode(args: dict[str, Any]) -> dict[str, Any]:
         nlm_cfg["sources_dirty_chat_reset_needed"] = bool(
             args["sources_dirty_chat_reset_needed"]
         )
+
+    gdrive_cfg = sync_cfg.setdefault("google_drive", {})
+    if not isinstance(gdrive_cfg, dict):
+        gdrive_cfg = {}
+        sync_cfg["google_drive"] = gdrive_cfg
+    if args.get("google_drive_enabled") is not None:
+        gdrive_cfg["enabled"] = bool(args["google_drive_enabled"])
+    if args.get("google_drive_folder_id") is not None:
+        gdrive_cfg["folder_id"] = str(args["google_drive_folder_id"]).strip() or None
 
     save_json_atomic(cdir / "course_config.json", config)
     return _ok_result(build_state(str(cdir)))
@@ -408,6 +561,193 @@ def _tool_app_get_custom_instructions(args: dict[str, Any]) -> dict[str, Any]:
     return _ok_result(payload)
 
 
+def _classify_gdrive_error(err_text: str) -> tuple[str, str]:
+    low = err_text.lower()
+    if any(
+        tok in low
+        for tok in (
+            "401",
+            "403",
+            "unauthenticated",
+            "unauthorized",
+            "invalid_grant",
+            "token",
+            "login",
+            "reauth",
+            "credentials",
+        )
+    ):
+        return "auth_error", "Google Drive sign-in expired. Reconnect to sync."
+    return "offline", "Offline or Google Drive sync unavailable. Local toggles still work."
+
+
+def _parse_gdrive_ls_output(stdout: str) -> list[dict[str, str]]:
+    text = stdout.strip()
+    if not text:
+        return []
+    if text[0] in "[{":
+        try:
+            raw = json.loads(text)
+            rows = raw.get("files", []) if isinstance(raw, dict) else raw
+            if isinstance(rows, list):
+                parsed = []
+                for row in rows:
+                    if isinstance(row, dict) and row.get("id") and row.get("name"):
+                        parsed.append({
+                            "id": str(row["id"]).strip(),
+                            "name": str(row["name"]).strip(),
+                            "mimeType": str(row.get("mimeType") or ""),
+                        })
+                return parsed
+        except json.JSONDecodeError:
+            pass
+    files: list[dict[str, str]] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.lower().startswith(("id\t", "id ", "---")):
+            continue
+        parts = line.split("\t", 1) if "\t" in line else line.split(None, 1)
+        if len(parts) == 2 and parts[0] and parts[1]:
+            files.append({"id": parts[0].strip(), "name": parts[1].strip(), "mimeType": ""})
+    return files
+
+
+def _run_drive_sync_worker(course_dir_str: str, folder_id: str) -> None:
+    cdir = Path(course_dir_str)
+    try:
+        proc = subprocess.run(
+            ["gdrive", "readonly", "ls", folder_id],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+        _set_drive_sync_status(
+            course_dir_str,
+            "offline",
+            f"Offline or gdrive CLI unavailable ({exc.__class__.__name__}). Local toggles still work.",
+        )
+        return
+
+    if proc.returncode != 0:
+        status, msg = _classify_gdrive_error((proc.stderr or "") + "\n" + (proc.stdout or ""))
+        _set_drive_sync_status(course_dir_str, status, msg)
+        return
+
+    drive_files = _parse_gdrive_ls_output(proc.stdout or "")
+    try:
+        config, manifest = load_course_state(cdir)
+        items = manifest.setdefault("items", {})
+        by_drive_id = {
+            str(it.get("drive_file_id")): tid
+            for tid, it in items.items()
+            if it.get("drive_file_id")
+        }
+        added = 0
+        for df in drive_files:
+            fid = df["id"]
+            fname = df["name"]
+            mime = df.get("mimeType", "")
+            if mime == "application/vnd.google-apps.folder" or fname in NOTEBOOKLM_FORBIDDEN_PATHS:
+                continue
+            if fid in by_drive_id:
+                existing = items[by_drive_id[fid]]
+                if not existing.get("original_filename"):
+                    existing["original_filename"] = fname
+                continue
+            tid = f"drive_{fid}"
+            items[tid] = {
+                "topic_id": tid,
+                "title": Path(fname).stem.replace("_", " ").replace("-", " ").strip() or fname,
+                "status": "drive_indexed",
+                "category": "99-Unsorted",
+                "original_filename": fname,
+                "local_path": None,
+                "sha256": None,
+                "locked": False,
+                "active_for_query": False,
+                "is_primary_source": True,
+                "drive_file_id": fid,
+                "drive_synced_sha256": None,
+                "notebooklm_synced_sha256": None,
+            }
+            added += 1
+        config.setdefault("sync", {}).setdefault("google_drive", {})["last_indexed_at"] = utc_now_iso()
+        manifest["updated_at"] = utc_now_iso()
+        save_json_atomic(cdir / "course_config.json", config)
+        save_json_atomic(cdir / "manifest.json", manifest)
+        msg = f"Drive synced ({len(drive_files)} files, {added} new)"
+        _set_drive_sync_status(course_dir_str, "ok", msg)
+    except OSError as exc:
+        _set_drive_sync_status(course_dir_str, "offline", f"Failed saving Drive index: {exc}")
+
+
+def _tool_app_sync_drive_background(args: dict[str, Any]) -> dict[str, Any]:
+    course_dir = args.get("course_dir")
+    if not course_dir:
+        raise ValueError("course_dir is required.")
+    cdir = Path(course_dir).expanduser()
+    config, _ = load_course_state(cdir)
+    gdrive_cfg = config.get("sync", {}).get("google_drive", {})
+    if not gdrive_cfg.get("enabled"):
+        _set_drive_sync_status(str(cdir), "idle", "Google Drive sync is disabled.")
+        return _ok_result(build_state(str(cdir)))
+    folder_id = str(gdrive_cfg.get("folder_id") or "").strip()
+    if not folder_id:
+        _set_drive_sync_status(
+            str(cdir), "idle", "Set the single Google Drive folder ID in Settings to index."
+        )
+        return _ok_result(build_state(str(cdir)))
+
+    current = _get_drive_sync_status(str(cdir))
+    if current.get("status") != "syncing":
+        _set_drive_sync_status(str(cdir), "syncing", "Indexing Google Drive folder...")
+        worker = threading.Thread(
+            target=_run_drive_sync_worker,
+            args=(str(cdir), folder_id),
+            daemon=True,
+        )
+        worker.start()
+    return _ok_result(build_state(str(cdir)))
+
+
+def _tool_app_list_studio_outputs(args: dict[str, Any]) -> dict[str, Any]:
+    course_dir = args.get("course_dir")
+    if not course_dir:
+        raise ValueError("course_dir is required.")
+    cdir = Path(course_dir).expanduser()
+    if not (cdir / "course_config.json").is_file():
+        raise FileNotFoundError(f"course_config.json not found in {cdir}")
+    return _ok_result({"course_dir": str(cdir), "outputs": list_studio_outputs(cdir)})
+
+
+def _tool_app_read_studio_output(args: dict[str, Any]) -> dict[str, Any]:
+    course_dir = args.get("course_dir")
+    rel_path = args.get("rel_path")
+    if not course_dir or not rel_path:
+        raise ValueError("course_dir and rel_path are required.")
+    cdir = Path(course_dir).expanduser().resolve()
+    study_sets_root = (cdir / "notes" / "study-sets").resolve()
+    target = (cdir / str(rel_path)).resolve()
+    if not target.is_relative_to(study_sets_root):
+        raise ValueError("Refusing to read outside notes/study-sets/.")
+    if not target.is_file():
+        raise FileNotFoundError(f"Studio output not found: {rel_path}")
+    ext = target.suffix.lower()
+    if ext not in VIEWABLE_STUDIO_EXTS:
+        raise ValueError(f"File type {ext or '(none)'} must be opened externally.")
+    raw = target.read_bytes()
+    truncated = len(raw) > MAX_VIEWER_BYTES
+    content = raw[:MAX_VIEWER_BYTES].decode("utf-8", errors="replace")
+    return _ok_result({
+        "rel_path": str(rel_path),
+        "title": target.stem.replace("_", " ").replace("-", " ").strip() or target.name,
+        "ext": ext,
+        "content": content,
+        "truncated": truncated,
+    })
+
+
 TOOL_HANDLERS = {
     "open_study_sources": _tool_open_study_sources,
     "app_get_state": _tool_app_get_state,
@@ -415,6 +755,9 @@ TOOL_HANDLERS = {
     "app_toggle_source": _tool_app_toggle_source,
     "app_bulk_toggle_sources": _tool_app_bulk_toggle_sources,
     "app_get_custom_instructions": _tool_app_get_custom_instructions,
+    "app_sync_drive_background": _tool_app_sync_drive_background,
+    "app_list_studio_outputs": _tool_app_list_studio_outputs,
+    "app_read_studio_output": _tool_app_read_studio_output,
 }
 
 

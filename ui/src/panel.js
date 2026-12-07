@@ -11,14 +11,19 @@ const CATEGORY_ORDER = [
   "03-Assignments-Projects",
   "04-Readings-References",
   "05-Review",
-  "99-Unsorted",
   "pages",
+  "99-Unsorted",
 ];
 
-const PASSTHROUGH_SCHEMA = {
-  safeParse(data) {
-    return { success: true, data };
-  },
+const CATEGORY_LABELS = {
+  "00-Course-Info": "Course Info",
+  "01-Lectures": "Lectures",
+  "02-Tutorials-Labs": "Tutorials & Labs",
+  "03-Assignments-Projects": "Assignments & Projects",
+  "04-Readings-References": "Readings & References",
+  "05-Review": "Review",
+  pages: "Course Pages",
+  "99-Unsorted": "Other Sources",
 };
 
 const NLM_ALLOWED_EXTS = new Set([
@@ -33,66 +38,107 @@ const NLM_ALLOWED_EXTS = new Set([
   ".png",
 ]);
 
+const PASSTHROUGH_SCHEMA = {
+  safeParse(data) {
+    return { success: true, data };
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+
 const els = {
-  lockBadge: document.getElementById("lock-badge"),
-  poolBadge: document.getElementById("pool-badge"),
-  quotaBadge: document.getElementById("quota-badge"),
-  screensBadge: document.getElementById("screens-badge"),
-  activeCount: document.getElementById("active-count"),
-  controls: document.getElementById("controls"),
-  courseSelect: document.getElementById("course-select"),
-  lockModeSelect: document.getElementById("lock-mode-select"),
-  refreshBtn: document.getElementById("refresh-btn"),
-  nlmEnabled: document.getElementById("nlm-enabled"),
-  nlmUrl: document.getElementById("nlm-url"),
-  nlmSaveBtn: document.getElementById("nlm-save-btn"),
-  violationsBox: document.getElementById("violations-box"),
-  chatResetBanner: document.getElementById("chat-reset-banner"),
-  clearResetFlagBtn: document.getElementById("clear-reset-flag-btn"),
-  noticeBar: document.getElementById("notice-bar"),
-  sourcesContainer: document.getElementById("sources-container"),
-  emptyState: document.getElementById("empty-state"),
-  instructionsDrawer: document.getElementById("instructions-drawer"),
-  instructionsChars: document.getElementById("instructions-chars"),
-  instructionsText: document.getElementById("instructions-text"),
-  copyInstructionsBtn: document.getElementById("copy-instructions-btn"),
-  closeInstructionsBtn: document.getElementById("close-instructions-btn"),
-  pinContextBtn: document.getElementById("pin-context-btn"),
-  queryNlmBtn: document.getElementById("query-nlm-btn"),
-  syncNlmBtn: document.getElementById("sync-nlm-btn"),
-  openIndexBtn: document.getElementById("open-index-btn"),
-  instructionsBtn: document.getElementById("instructions-btn"),
-  customChatBar: document.getElementById("custom-chat-bar"),
-  customChatInput: document.getElementById("custom-chat-input"),
-  sendChatBtn: document.getElementById("send-chat-btn"),
-  studioBtn: document.getElementById("studio-btn"),
-  studioDrawer: document.getElementById("studio-drawer"),
-  closeStudioBtn: document.getElementById("close-studio-btn"),
-  studioType: document.getElementById("studio-type"),
-  studioLanguage: document.getElementById("studio-language"),
-  studioStyleRow: document.getElementById("studio-style-row"),
-  studioVideoStyle: document.getElementById("studio-video-style"),
-  studioFocus: document.getElementById("studio-focus"),
-  studioGenerateBtn: document.getElementById("studio-generate-btn"),
+  courseSelect: $("course-select"),
+  refreshStateBtn: $("refresh-state-btn"),
+  settingsToggleBtn: $("settings-toggle-btn"),
+  lockPill: $("lock-pill"),
+  drivePill: $("drive-pill"),
+  drivePillText: $("drive-pill-text"),
+  reconnectBtn: $("reconnect-btn"),
+  quotaPill: $("quota-pill"),
+  activeCount: $("active-count"),
+  refreshNotebookBtn: $("refresh-notebook-btn"),
+  studioBtn: $("studio-btn"),
+  chatResetBanner: $("chat-reset-banner"),
+  clearResetFlagBtn: $("clear-reset-flag-btn"),
+  violationsBox: $("violations-box"),
+  noticeBar: $("notice-bar"),
+  settingsDrawer: $("settings-drawer"),
+  closeSettingsBtn: $("close-settings-btn"),
+  lockModeSelect: $("lock-mode-select"),
+  gdriveFolderId: $("gdrive-folder-id"),
+  gdriveEnabled: $("gdrive-enabled"),
+  nlmEnabled: $("nlm-enabled"),
+  nlmUrl: $("nlm-url"),
+  saveSettingsBtn: $("save-settings-btn"),
+  openIndexBtn: $("open-index-btn"),
+  instructionsBtn: $("instructions-btn"),
+  pinContextBtn: $("pin-context-btn"),
+  instructionsDrawer: $("instructions-drawer"),
+  instructionsChars: $("instructions-chars"),
+  instructionsText: $("instructions-text"),
+  copyInstructionsBtn: $("copy-instructions-btn"),
+  closeInstructionsBtn: $("close-instructions-btn"),
+  studioDrawer: $("studio-drawer"),
+  closeStudioBtn: $("close-studio-btn"),
+  studioType: $("studio-type"),
+  studioLanguage: $("studio-language"),
+  studioStyleRow: $("studio-style-row"),
+  studioVideoStyle: $("studio-video-style"),
+  studioFocus: $("studio-focus"),
+  studioGenerateBtn: $("studio-generate-btn"),
+  viewerDrawer: $("viewer-drawer"),
+  viewerKind: $("viewer-kind"),
+  viewerTitle: $("viewer-title"),
+  viewerCopyBtn: $("viewer-copy-btn"),
+  viewerOpenPaneBtn: $("viewer-open-pane-btn"),
+  viewerCloseBtn: $("viewer-close-btn"),
+  viewerBody: $("viewer-body"),
+  sourceFilter: $("source-filter"),
+  sourcesContainer: $("sources-container"),
+  emptyState: $("empty-state"),
+  studioOutputsSection: $("studio-outputs-section"),
+  outputsCount: $("outputs-count"),
+  outputsList: $("outputs-list"),
+  customChatBar: $("custom-chat-bar"),
+  customChatInput: $("custom-chat-input"),
+  sendChatBtn: $("send-chat-btn"),
 };
 
 let currentState = null;
 let hostCaps = {};
 let noticeTimer = null;
+let drivePollTimer = null;
+let autoIndexedCourses = new Set();
+let collapsedGroups = new Set();
+let activeViewer = { relPath: "", rawContent: "" };
 
 function showNotice(text) {
   els.noticeBar.textContent = text;
   els.noticeBar.classList.remove("hidden");
   if (noticeTimer) clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => {
-    els.noticeBar.classList.add("hidden");
-  }, 5000);
+  noticeTimer = setTimeout(() => els.noticeBar.classList.add("hidden"), 4500);
 }
 
 function applyThemeContext(ctx) {
   if (!ctx) return;
   if (ctx.theme) applyDocumentTheme(ctx.theme);
   if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+}
+
+function normalizePath(p) {
+  return String(p || "").replace(/\\/g, "/").replace(/^\.\//, "");
+}
+
+function basename(p) {
+  const norm = normalizePath(p);
+  const parts = norm.split("/").filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : "";
+}
+
+function fileExt(p) {
+  const b = basename(p);
+  const idx = b.lastIndexOf(".");
+  return idx >= 0 ? b.slice(idx).toLowerCase() : "";
 }
 
 function toFileUri(courseDir, localPath) {
@@ -106,26 +152,22 @@ function toFileUri(courseDir, localPath) {
   return encoded.startsWith("/") ? `file://${encoded}` : `file:///${encoded}`;
 }
 
-function normalizePath(p) {
-  return String(p || "").replace(/\\/g, "/").replace(/^\.\//, "");
-}
-
-function fileExt(p) {
-  const b = basename(p);
-  const idx = b.lastIndexOf(".");
-  return idx >= 0 ? b.slice(idx).toLowerCase() : "";
-}
-
 function isEligiblePrimary(item) {
   if (!item || item.status === "excluded_assessment") return false;
   if (item.is_primary_source !== true) return false;
   const norm = normalizePath(item.local_path);
-  return (
-    norm.length > 0 &&
-    !norm.split("/").includes("..") &&
-    (norm.startsWith("sources/") || norm.startsWith("pages/")) &&
-    NLM_ALLOWED_EXTS.has(fileExt(norm))
-  );
+  if (norm) {
+    return (
+      !norm.split("/").includes("..") &&
+      (norm.startsWith("sources/") || norm.startsWith("pages/")) &&
+      NLM_ALLOWED_EXTS.has(fileExt(norm))
+    );
+  }
+  if (item.drive_file_id) {
+    const ext = fileExt(item.original_filename || item.title || "");
+    return !ext || NLM_ALLOWED_EXTS.has(ext);
+  }
+  return false;
 }
 
 function itemCategory(item) {
@@ -134,26 +176,113 @@ function itemCategory(item) {
   return item.category || "99-Unsorted";
 }
 
-function basename(p) {
-  const norm = normalizePath(p);
-  const parts = norm.split("/").filter(Boolean);
-  return parts.length ? parts[parts.length - 1] : "";
+function categoryDisplayName(cat) {
+  if (CATEGORY_LABELS[cat]) return CATEGORY_LABELS[cat];
+  return String(cat || "Other Sources")
+    .replace(/^\d+-/, "")
+    .replace(/[-_]+/g, " ")
+    .trim();
 }
 
-function quotaPoolFallback(lockMode) {
-  if (lockMode === "strict_notebooklm") return "NotebookLM API Pool";
-  if (lockMode === "local_and_notebooklm") return "Hybrid Pool";
-  return "Antigravity Local";
+function humanizeSourceTitle(item, tid) {
+  const rawTitle = String(item.title || "").trim();
+  const fileHint = basename(item.local_path) || String(item.original_filename || "").trim();
+  const candidate = rawTitle && !/^(works|docs)[._-]/i.test(rawTitle) ? rawTitle : fileHint || tid;
+  return candidate
+    .replace(/^(works|docs)[._-]+/i, "")
+    .replace(/^(INFO|L|T|A|R|REV|U)\d+_/i, "")
+    .replace(/\.[A-Za-z0-9]{1,5}$/, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim() || "Untitled Source";
 }
 
-function renderStatusStrip(state) {
-  if (!state || !state.course_dir || !state.lock_status) {
-    els.lockBadge.className = "badge badge-neutral";
-    els.lockBadge.textContent = "UNLOCKED · No Course";
-    els.poolBadge.textContent = "Antigravity Local";
-    els.quotaBadge.classList.add("hidden");
-    els.screensBadge.classList.add("hidden");
-    els.activeCount.textContent = "0 / 0 sources";
+function fileTypeBadge(item) {
+  const ext = fileExt(item.local_path || item.original_filename || item.title || "");
+  if (ext) return ext.slice(1).toUpperCase().slice(0, 5);
+  if (item.status === "external_link_logged") return "LINK";
+  if (item.drive_file_id) return "GDOC";
+  return "FILE";
+}
+
+function makeToggleSwitch(checked, disabled, ariaLabel, onChange) {
+  const wrap = document.createElement("label");
+  wrap.className = "switch";
+  wrap.addEventListener("click", (e) => e.stopPropagation());
+
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.checked = Boolean(checked);
+  input.disabled = Boolean(disabled);
+  input.setAttribute("aria-label", ariaLabel);
+  input.addEventListener("change", () => onChange(input.checked, input));
+
+  const track = document.createElement("span");
+  track.className = "switch-track";
+  wrap.append(input, track);
+  return wrap;
+}
+
+function syncStatusTag(item, nlmEnabled, canToggle) {
+  if (item.status === "excluded_assessment") return { text: "Excluded", cls: "danger" };
+  if (item.status === "needs_manual_action") return { text: "Manual", cls: "warn" };
+  if (item.status === "external_link_logged") return { text: "Link", cls: "" };
+
+  const sha = item.sha256;
+  const nlmSynced =
+    (sha && item.notebooklm_synced_sha256 === sha) ||
+    (!sha && Boolean(item.notebooklm_source_id));
+
+  if (nlmEnabled && canToggle && item.active_for_query) {
+    return nlmSynced ? { text: "Synced", cls: "ok" } : { text: "Pending", cls: "warn" };
+  }
+  if (nlmEnabled && (item.notebooklm_synced_sha256 || item.notebooklm_source_id) && !item.active_for_query) {
+    return { text: "Will Remove", cls: "warn" };
+  }
+  if (item.drive_file_id) return { text: "Drive", cls: "ok" };
+  if (item.local_path) return { text: "Local", cls: "" };
+  return { text: "Indexed", cls: "" };
+}
+
+function setPill(el, cls, text) {
+  el.className = `status-pill ${cls}`;
+  const spans = el.querySelectorAll("span");
+  if (spans.length >= 2) {
+    spans[1].textContent = text;
+  } else {
+    el.textContent = text;
+  }
+}
+
+function renderHeader(state) {
+  const hasCourse = Boolean(state && state.course_dir && state.config);
+  els.courseSelect.innerHTML = "";
+  const courses = state?.courses || [];
+
+  if (!courses.length) {
+    const opt = document.createElement("option");
+    opt.textContent = "No courses found";
+    els.courseSelect.appendChild(opt);
+    els.courseSelect.disabled = true;
+  } else {
+    els.courseSelect.disabled = false;
+    for (const c of courses) {
+      const opt = document.createElement("option");
+      opt.value = c.course_dir;
+      opt.textContent = c.course_title ? `${c.course_code} · ${c.course_title}` : c.course_code;
+      if (c.course_dir === state.course_dir) opt.selected = true;
+      els.courseSelect.appendChild(opt);
+    }
+  }
+
+  if (!hasCourse || !state.lock_status) {
+    setPill(els.lockPill, "pill-neutral", "No Course");
+    els.drivePill.classList.add("hidden");
+    els.reconnectBtn.classList.add("hidden");
+    els.quotaPill.classList.add("hidden");
+    els.activeCount.textContent = "0 / 0 active";
+    els.refreshNotebookBtn.disabled = true;
+    els.studioBtn.disabled = true;
     return;
   }
 
@@ -161,95 +290,80 @@ function renderStatusStrip(state) {
   const pending = Number(lock.pending_nlm_sync_count || 0);
   if (lock.is_securely_locked) {
     if (pending > 0) {
-      els.lockBadge.className = "badge badge-warning";
-      els.lockBadge.textContent = `LOCKED · Sync Pending (${pending})`;
+      setPill(els.lockPill, "pill-warn", `${pending} Pending Sync`);
     } else {
-      els.lockBadge.className = "badge badge-success";
-      els.lockBadge.textContent = "LOCKED · NotebookLM Primary Sources";
+      setPill(els.lockPill, "pill-ok", "Notebook Locked");
     }
   } else {
-    els.lockBadge.className = "badge badge-warning";
-    els.lockBadge.textContent = "UNLOCKED · Local / Mixed";
+    setPill(els.lockPill, "pill-neutral", "Local Draft");
   }
 
-  const mode = state.config?.source_lock_mode || lock.lock_mode || "local_only";
-  els.poolBadge.textContent = lock.quota_pool_label || quotaPoolFallback(mode);
+  const driveEnabled = Boolean(state.config?.sync?.google_drive?.enabled);
+  const driveSync = state.drive_sync || { status: "idle", message: "" };
+  if (driveEnabled || driveSync.status !== "idle") {
+    els.drivePill.classList.remove("hidden");
+    if (driveSync.status === "syncing") {
+      els.drivePill.className = "status-pill pill-info";
+      els.drivePillText.textContent = "Drive Syncing...";
+      els.reconnectBtn.classList.add("hidden");
+    } else if (driveSync.status === "auth_error") {
+      els.drivePill.className = "status-pill pill-danger";
+      els.drivePillText.textContent = "Drive Auth Expired";
+      els.reconnectBtn.classList.remove("hidden");
+    } else if (driveSync.status === "offline") {
+      els.drivePill.className = "status-pill pill-warn";
+      els.drivePillText.textContent = "Offline Mode";
+      els.reconnectBtn.classList.remove("hidden");
+    } else if (driveSync.status === "ok") {
+      els.drivePill.className = "status-pill pill-ok";
+      els.drivePillText.textContent = "Drive Connected";
+      els.reconnectBtn.classList.add("hidden");
+    } else {
+      els.drivePill.className = "status-pill pill-neutral";
+      els.drivePillText.textContent = state.config?.sync?.google_drive?.folder_id
+        ? "Drive Ready"
+        : "Set Drive Folder";
+      els.reconnectBtn.classList.add("hidden");
+    }
+  } else {
+    els.drivePill.classList.add("hidden");
+    els.reconnectBtn.classList.add("hidden");
+  }
 
   const usage = lock.last_usage;
   if (usage && (usage.five_hour_used_pct != null || usage.weekly_used_pct != null)) {
     const fh = Math.round(Number(usage.five_hour_used_pct || 0));
-    const wk = Math.round(Number(usage.weekly_used_pct || 0));
-    els.quotaBadge.classList.remove("hidden");
-    els.quotaBadge.className = `badge ${fh >= 80 || wk >= 80 ? "badge-warning" : "badge-neutral"}`;
-    els.quotaBadge.textContent = `NLM 5h: ${fh}% · Wk: ${wk}%`;
+    els.quotaPill.classList.remove("hidden");
+    els.quotaPill.className = `status-pill ${fh >= 80 ? "pill-warn" : "pill-neutral"}`;
+    els.quotaPill.textContent = `5h ${fh}%`;
   } else {
-    els.quotaBadge.classList.add("hidden");
+    els.quotaPill.classList.add("hidden");
   }
 
-  const screen = lock.screen_summary || state.manifest?.screen_summary || {};
-  if (Object.keys(screen).length > 0) {
-    els.screensBadge.classList.remove("hidden");
-    const fails = Number(screen.screen2_integrity_failures || 0);
-    if (fails > 0) {
-      els.screensBadge.className = "badge badge-warning";
-      els.screensBadge.textContent = `Screens: ${fails} rejected`;
-    } else if (screen.screen3_over_nlm_cap || lock.over_nlm_cap) {
-      els.screensBadge.className = "badge badge-warning";
-      els.screensBadge.textContent = "3/3 Screens · Over 45 Cap";
-    } else {
-      els.screensBadge.className = "badge badge-success";
-      els.screensBadge.textContent = "3/3 Screens OK";
-    }
-  } else {
-    els.screensBadge.classList.add("hidden");
-  }
+  els.activeCount.textContent = `${lock.active_count || 0} / ${lock.total_primary_count || 0} active`;
+  els.refreshNotebookBtn.disabled = false;
+  els.studioBtn.disabled = !hostCaps?.message;
 
-  els.activeCount.textContent = `${lock.active_count || 0} / ${lock.total_primary_count || 0} sources`;
-}
-
-function renderControls(state) {
-  if (!state || !state.course_dir || !state.config) {
-    els.controls.classList.add("hidden");
-    return;
-  }
-  els.controls.classList.remove("hidden");
-
-  els.courseSelect.innerHTML = "";
-  const courses = state.courses || [];
-  for (const c of courses) {
-    const opt = document.createElement("option");
-    opt.value = c.course_dir;
-    opt.textContent = c.course_title ? `${c.course_code} - ${c.course_title}` : c.course_code;
-    if (c.course_dir === state.course_dir) opt.selected = true;
-    els.courseSelect.appendChild(opt);
-  }
-
-  const cfg = state.config;
-  const nlm = cfg.sync?.notebooklm || {};
-  els.lockModeSelect.value = cfg.source_lock_mode || "local_only";
+  const nlm = state.config.sync?.notebooklm || {};
+  const gdrive = state.config.sync?.google_drive || {};
+  els.lockModeSelect.value = state.config.source_lock_mode || "local_only";
+  els.gdriveEnabled.checked = Boolean(gdrive.enabled);
+  els.gdriveFolderId.value = gdrive.folder_id || "";
   els.nlmEnabled.checked = Boolean(nlm.enabled);
   els.nlmUrl.value = nlm.notebook_url || "";
 
-  const violations = state.lock_status?.violations || [];
-  if (!state.lock_status?.is_securely_locked && violations.length > 0) {
-    els.violationsBox.textContent = `Lock status: ${violations.join("; ")}`;
+  els.chatResetBanner.classList.toggle("hidden", !nlm.sources_dirty_chat_reset_needed);
+  const violations = lock.violations || [];
+  if (!lock.is_securely_locked && violations.length > 0 && state.config.source_lock_mode === "strict_notebooklm") {
+    els.violationsBox.textContent = violations.join(" ");
     els.violationsBox.classList.remove("hidden");
   } else {
     els.violationsBox.classList.add("hidden");
   }
 
-  if (nlm.sources_dirty_chat_reset_needed) {
-    els.chatResetBanner.classList.remove("hidden");
-  } else {
-    els.chatResetBanner.classList.add("hidden");
-  }
-}
-
-function makePill(text, tone) {
-  const span = document.createElement("span");
-  span.className = `pill${tone ? ` pill-${tone}` : ""}`;
-  span.textContent = text;
-  return span;
+  const canMessage = Boolean(hostCaps?.message);
+  els.customChatBar.classList.toggle("hidden", !canMessage);
+  els.pinContextBtn.classList.toggle("hidden", !hostCaps?.updateModelContext);
 }
 
 function renderSources(state) {
@@ -260,12 +374,13 @@ function renderSources(state) {
     return;
   }
 
+  const filterQ = els.sourceFilter.value.trim().toLowerCase();
   const items = Object.entries(state.manifest.items || {});
   if (items.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
     empty.innerHTML =
-      '<p class="empty-title">No manifest items yet.</p><p class="empty-sub">Run ingest to populate course sources.</p>';
+      '<p class="empty-title">No sources indexed yet</p><p class="empty-sub">Connect a Google Drive folder or sync Brightspace files to populate this hub.</p>';
     els.sourcesContainer.appendChild(empty);
     return;
   }
@@ -273,173 +388,233 @@ function renderSources(state) {
   const grouped = new Map();
   for (const cat of CATEGORY_ORDER) grouped.set(cat, []);
   for (const [tid, item] of items) {
+    const titleText = humanizeSourceTitle(item, tid);
+    if (filterQ && !titleText.toLowerCase().includes(filterQ) && !categoryDisplayName(itemCategory(item)).toLowerCase().includes(filterQ)) {
+      continue;
+    }
     const cat = itemCategory(item);
     if (!grouped.has(cat)) grouped.set(cat, []);
-    grouped.get(cat).push([tid, item]);
+    grouped.get(cat).push([tid, item, titleText]);
   }
 
   const nlmEnabled = Boolean(state.config?.sync?.notebooklm?.enabled);
+  let renderedGroups = 0;
 
   for (const [cat, entries] of grouped.entries()) {
     if (entries.length === 0) continue;
-    entries.sort((a, b) => {
-      const na = basename(a[1].local_path) || a[1].title || a[0];
-      const nb = basename(b[1].local_path) || b[1].title || b[0];
-      return na.localeCompare(nb);
-    });
+    renderedGroups++;
+    entries.sort((a, b) => a[2].localeCompare(b[2]));
 
     const eligible = entries.filter(([, it]) => isEligiblePrimary(it));
     const activeInCat = eligible.filter(([, it]) => Boolean(it.active_for_query)).length;
+    const allGroupActive = eligible.length > 0 && activeInCat === eligible.length;
 
     const section = document.createElement("section");
-    section.className = "category-group";
+    section.className = `group-block${collapsedGroups.has(cat) ? " is-collapsed" : ""}`;
 
     const head = document.createElement("div");
-    head.className = "category-head";
+    head.className = "group-head";
+    head.addEventListener("click", () => {
+      if (collapsedGroups.has(cat)) collapsedGroups.delete(cat);
+      else collapsedGroups.add(cat);
+      section.classList.toggle("is-collapsed");
+    });
 
+    const headLeft = document.createElement("div");
+    headLeft.className = "group-head-left";
+    const chev = document.createElement("span");
+    chev.className = "chevron";
+    chev.textContent = "▾";
     const title = document.createElement("span");
-    title.className = "category-title";
-    title.textContent = cat;
+    title.className = "group-title";
+    title.textContent = categoryDisplayName(cat);
+    headLeft.append(chev, title);
 
-    const meta = document.createElement("div");
-    meta.className = "category-meta";
-
+    const headRight = document.createElement("div");
+    headRight.className = "group-head-right";
     const count = document.createElement("span");
-    count.className = "category-count";
-    count.textContent = `${activeInCat}/${eligible.length} active`;
-    meta.appendChild(count);
+    count.className = "group-count";
+    count.textContent = `${activeInCat}/${eligible.length}`;
+    headRight.appendChild(count);
 
     if (eligible.length > 0) {
-      const selAll = document.createElement("button");
-      selAll.type = "button";
-      selAll.className = "btn btn-ghost btn-sm";
-      selAll.textContent = "Select All";
-      selAll.addEventListener("click", () => bulkToggleCategory(cat, true));
-
-      const clearBtn = document.createElement("button");
-      clearBtn.type = "button";
-      clearBtn.className = "btn btn-ghost btn-sm";
-      clearBtn.textContent = "Clear";
-      clearBtn.addEventListener("click", () => bulkToggleCategory(cat, false));
-
-      meta.append(selAll, clearBtn);
+      headRight.appendChild(
+        makeToggleSwitch(
+          allGroupActive,
+          false,
+          `Toggle all in ${categoryDisplayName(cat)}`,
+          (checked) => bulkToggleCategory(cat, checked),
+        ),
+      );
     }
 
-    head.append(title, meta);
+    head.append(headLeft, headRight);
     section.appendChild(head);
 
     const list = document.createElement("div");
     list.className = "source-list";
 
-    for (const [tid, item] of entries) {
-      const row = document.createElement("div");
+    for (const [tid, item, cleanTitle] of entries) {
       const canToggle = isEligiblePrimary(item);
+      const row = document.createElement("div");
       row.className = `source-row${canToggle ? "" : " is-disabled"}`;
 
-      const main = document.createElement("div");
-      main.className = "source-main";
+      const info = document.createElement("div");
+      info.className = "source-info";
 
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.checked = Boolean(item.active_for_query);
-      checkbox.disabled = !canToggle;
-      checkbox.setAttribute("aria-label", `Toggle ${item.title || tid}`);
-      checkbox.addEventListener("change", () => toggleSource(tid, checkbox.checked));
+      const badge = document.createElement("span");
+      badge.className = "type-badge";
+      badge.textContent = fileTypeBadge(item);
+      info.appendChild(badge);
 
-      const names = document.createElement("div");
-      names.className = "source-names";
-
-      const cleanName = basename(item.local_path) || item.title || tid;
       if (item.local_path && item.status !== "excluded_assessment") {
-        const fileBtn = document.createElement("button");
-        fileBtn.type = "button";
-        fileBtn.className = "file-link";
-        fileBtn.textContent = cleanName;
-        fileBtn.title = item.local_path;
-        fileBtn.addEventListener("click", () => openCourseFile(state.course_dir, item.local_path));
-        names.appendChild(fileBtn);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "source-title-btn";
+        btn.textContent = cleanTitle;
+        btn.title = cleanTitle;
+        btn.addEventListener("click", () => openCourseFile(state.course_dir, item.local_path));
+        info.appendChild(btn);
       } else {
-        const plain = document.createElement("span");
-        plain.className = "file-plain";
-        plain.textContent = cleanName;
-        names.appendChild(plain);
+        const span = document.createElement("span");
+        span.className = "source-title-text";
+        span.textContent = cleanTitle;
+        span.title = cleanTitle;
+        info.appendChild(span);
       }
 
-      const orig = item.original_filename || item.title || "";
-      if (orig && orig !== cleanName) {
-        const sub = document.createElement("span");
-        sub.className = "orig-name";
-        sub.textContent = orig;
-        names.appendChild(sub);
-      }
+      const right = document.createElement("div");
+      right.className = "source-right";
+      const tag = syncStatusTag(item, nlmEnabled, canToggle);
+      const tagEl = document.createElement("span");
+      tagEl.className = `sync-tag ${tag.cls}`;
+      tagEl.textContent = tag.text;
+      right.appendChild(tagEl);
 
-      main.append(checkbox, names);
+      right.appendChild(
+        makeToggleSwitch(
+          Boolean(item.active_for_query),
+          !canToggle,
+          `Toggle ${cleanTitle}`,
+          (checked, inputEl) => toggleSource(tid, checked, inputEl),
+        ),
+      );
 
-      const pills = document.createElement("div");
-      pills.className = "source-pills";
-
-      if (item.status === "excluded_assessment") {
-        pills.appendChild(makePill("Excluded", "danger"));
-      } else if (item.status === "needs_manual_action") {
-        pills.appendChild(makePill("Manual", "warn"));
-      } else if (item.status === "external_link_logged") {
-        pills.appendChild(makePill("Link", ""));
-      } else if (item.local_path) {
-        pills.appendChild(makePill("Local", "ok"));
-        if (item.is_primary_source && !NLM_ALLOWED_EXTS.has(fileExt(item.local_path))) {
-          pills.appendChild(makePill("Non-NLM", ""));
-        }
-      }
-
-      if (item.drive_file_id) {
-        const synced = item.sha256 && item.drive_synced_sha256 === item.sha256;
-        pills.appendChild(makePill(synced ? "Drive" : "Drive Pending", synced ? "ok" : "warn"));
-      }
-
-      if (nlmEnabled && canToggle && item.active_for_query) {
-        const nlmSynced = item.sha256 && item.notebooklm_synced_sha256 === item.sha256;
-        pills.appendChild(makePill(nlmSynced ? "NLM" : "NLM Pending", nlmSynced ? "ok" : "warn"));
-      } else if (nlmEnabled && item.notebooklm_synced_sha256 && !item.active_for_query) {
-        pills.appendChild(makePill("NLM Remove", "warn"));
-      }
-
-      row.append(main, pills);
+      row.append(info, right);
       list.appendChild(row);
     }
 
     section.appendChild(list);
     els.sourcesContainer.appendChild(section);
   }
+
+  if (renderedGroups === 0 && filterQ) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.innerHTML = '<p class="empty-title">No matching sources</p>';
+    els.sourcesContainer.appendChild(empty);
+  }
 }
 
-function renderFooter(state) {
-  const hasCourse = Boolean(state && state.course_dir && state.config);
-  const canMessage = Boolean(hostCaps?.message);
-  const canContext = Boolean(hostCaps?.updateModelContext);
-  const pending = Number(state?.lock_status?.pending_nlm_sync_count || 0);
-  const nlmEnabled = Boolean(state?.config?.sync?.notebooklm?.enabled);
+function renderStudioOutputs(state) {
+  const outputs = state?.studio_outputs || [];
+  els.outputsList.innerHTML = "";
+  if (!state?.course_dir || outputs.length === 0) {
+    els.studioOutputsSection.classList.add("hidden");
+    return;
+  }
+  els.studioOutputsSection.classList.remove("hidden");
+  els.outputsCount.textContent = `${outputs.length} ready`;
 
-  els.pinContextBtn.classList.toggle("hidden", !canContext);
-  els.queryNlmBtn.classList.toggle("hidden", !canMessage);
-  els.syncNlmBtn.classList.toggle("hidden", !(canMessage && (nlmEnabled || pending > 0)));
-  els.studioBtn.classList.toggle("hidden", !canMessage);
-  els.customChatBar.classList.toggle("hidden", !(canMessage && hasCourse));
+  for (const out of outputs) {
+    const row = document.createElement("div");
+    row.className = "output-row";
 
-  els.pinContextBtn.disabled = !hasCourse;
-  els.queryNlmBtn.disabled = !hasCourse;
-  els.syncNlmBtn.disabled = !hasCourse;
-  els.studioBtn.disabled = !hasCourse;
-  els.sendChatBtn.disabled = !hasCourse;
-  els.openIndexBtn.disabled = !hasCourse;
-  els.instructionsBtn.disabled = !hasCourse;
+    const meta = document.createElement("div");
+    meta.className = "output-meta";
+    const badge = document.createElement("span");
+    badge.className = "type-badge";
+    badge.textContent = (out.ext || ".md").slice(1).toUpperCase();
+    const title = document.createElement("span");
+    title.className = "output-title";
+    title.textContent = `${out.title} · ${out.kind}`;
+    meta.append(badge, title);
+
+    const viewBtn = document.createElement("button");
+    viewBtn.type = "button";
+    viewBtn.className = "btn btn-secondary btn-sm";
+    viewBtn.textContent = out.viewable ? "View" : "Open";
+    viewBtn.addEventListener("click", () => {
+      if (out.viewable) openStudioViewer(out);
+      else openCourseFile(state.course_dir, out.rel_path);
+    });
+
+    row.append(meta, viewBtn);
+    els.outputsList.appendChild(row);
+  }
+}
+
+function renderMarkdownSafe(container, text) {
+  container.innerHTML = "";
+  const lines = String(text || "").split(/\r?\n/);
+  let ul = null;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      ul = null;
+      continue;
+    }
+    const heading = trimmed.match(/^(#{1,3})\s+(.*)$/);
+    if (heading) {
+      ul = null;
+      const h = document.createElement(`h${heading[1].length}`);
+      h.textContent = heading[2];
+      container.appendChild(h);
+      continue;
+    }
+    if (/^[-*]\s+/.test(trimmed)) {
+      if (!ul) {
+        ul = document.createElement("ul");
+        container.appendChild(ul);
+      }
+      const li = document.createElement("li");
+      li.textContent = trimmed.replace(/^[-*]\s+/, "");
+      ul.appendChild(li);
+      continue;
+    }
+    ul = null;
+    const p = document.createElement("p");
+    p.textContent = line;
+    container.appendChild(p);
+  }
+}
+
+function scheduleDrivePollIfSyncing(state) {
+  if (drivePollTimer) {
+    clearTimeout(drivePollTimer);
+    drivePollTimer = null;
+  }
+  if (state?.drive_sync?.status === "syncing" && state.course_dir) {
+    drivePollTimer = setTimeout(() => refreshState(state.course_dir), 1800);
+  }
 }
 
 function renderState(state) {
   currentState = state;
-  renderStatusStrip(state);
-  renderControls(state);
+  renderHeader(state);
   renderSources(state);
-  renderFooter(state);
+  renderStudioOutputs(state);
+  scheduleDrivePollIfSyncing(state);
+
+  if (
+    state?.course_dir &&
+    state?.config?.sync?.google_drive?.enabled &&
+    state?.config?.sync?.google_drive?.folder_id &&
+    !autoIndexedCourses.has(state.course_dir)
+  ) {
+    autoIndexedCourses.add(state.course_dir);
+    triggerBackgroundDriveSync(state.course_dir);
+  }
 }
 
 async function callAppTool(name, args) {
@@ -449,9 +624,7 @@ async function callAppTool(name, args) {
     showNotice(msg);
     return null;
   }
-  if (res.structuredContent) {
-    return res.structuredContent;
-  }
+  if (res.structuredContent) return res.structuredContent;
   const txt = res.content?.[0]?.text;
   if (txt) {
     try {
@@ -468,11 +641,19 @@ async function refreshState(courseDir) {
   if (next) renderState(next);
 }
 
-async function saveLockSettings(overrides = {}) {
+async function triggerBackgroundDriveSync(courseDir) {
+  if (!courseDir) return;
+  const next = await callAppTool("app_sync_drive_background", { course_dir: courseDir });
+  if (next) renderState(next);
+}
+
+async function saveSettings(overrides = {}) {
   if (!currentState?.course_dir) return;
   const payload = {
     course_dir: currentState.course_dir,
     lock_mode: overrides.lock_mode ?? els.lockModeSelect.value,
+    google_drive_enabled: overrides.google_drive_enabled ?? els.gdriveEnabled.checked,
+    google_drive_folder_id: overrides.google_drive_folder_id ?? els.gdriveFolderId.value.trim(),
     notebooklm_enabled: overrides.notebooklm_enabled ?? els.nlmEnabled.checked,
     notebook_url: overrides.notebook_url ?? els.nlmUrl.value.trim(),
   };
@@ -480,10 +661,13 @@ async function saveLockSettings(overrides = {}) {
     payload.sources_dirty_chat_reset_needed = overrides.sources_dirty_chat_reset_needed;
   }
   const next = await callAppTool("app_set_lock_mode", payload);
-  if (next) renderState(next);
+  if (next) {
+    renderState(next);
+    showNotice("Settings saved.");
+  }
 }
 
-async function toggleSource(topicId, active) {
+async function toggleSource(topicId, active, inputEl) {
   if (!currentState?.course_dir) return;
   const next = await callAppTool("app_toggle_source", {
     course_dir: currentState.course_dir,
@@ -493,6 +677,7 @@ async function toggleSource(topicId, active) {
   if (next) {
     renderState(next);
   } else {
+    if (inputEl) inputEl.checked = !active;
     await refreshState(currentState.course_dir);
   }
 }
@@ -507,96 +692,90 @@ async function bulkToggleCategory(category, active) {
   if (next) renderState(next);
 }
 
+async function refreshNotebookFlow() {
+  if (!currentState?.course_dir || !currentState?.config) return;
+  if (currentState.config.sync?.google_drive?.enabled) {
+    await triggerBackgroundDriveSync(currentState.course_dir);
+  }
+  const nlm = currentState.config.sync?.notebooklm || {};
+  if (!nlm.enabled) {
+    showNotice("Drive refresh queued. Enable NotebookLM Sync in Settings to push sources.");
+    return;
+  }
+  if (!hostCaps?.message) {
+    showNotice("Drive refresh queued locally.");
+    return;
+  }
+  const code = currentState.config.course_code || "course";
+  const prompt = `Run course-cloud-sync for ${code} at "${currentState.course_dir}" using NotebookLM's Upload source from Google Drive flow for enabled sources, remove unchecked sources, and clear stale chat history.`;
+  const res = await app.sendMessage({
+    role: "user",
+    content: [{ type: "text", text: prompt }],
+  });
+  if (res?.isError) showNotice("Host rejected Notebook refresh request.");
+  else showNotice("Refreshing NotebookLM from enabled Drive sources...");
+}
+
+async function reconnectAuth() {
+  if (!hostCaps?.message) {
+    showNotice("Run gdrive / notebooklm auth setup in Antigravity to reconnect.");
+    return;
+  }
+  const res = await app.sendMessage({
+    role: "user",
+    content: [
+      {
+        type: "text",
+        text: "Check Google Drive and NotebookLM authentication status and guide me to reconnect if needed, then refresh Study Sources.",
+      },
+    ],
+  });
+  if (res?.isError) showNotice("Host rejected reconnect request.");
+}
+
+async function openStudioViewer(out) {
+  if (!currentState?.course_dir) return;
+  const res = await callAppTool("app_read_studio_output", {
+    course_dir: currentState.course_dir,
+    rel_path: out.rel_path,
+  });
+  if (!res) return;
+  activeViewer = { relPath: out.rel_path, rawContent: res.content || "" };
+  els.viewerKind.textContent = (out.ext || ".md").slice(1).toUpperCase();
+  els.viewerTitle.textContent = res.title || out.title;
+  if (out.ext === ".md") {
+    renderMarkdownSafe(els.viewerBody, res.content || "");
+  } else {
+    els.viewerBody.textContent = res.content || "";
+  }
+  if (res.truncated) {
+    showNotice("Showing preview (truncated at 120 KB). Click Open File for full view.");
+  }
+  els.viewerDrawer.classList.remove("hidden");
+}
+
 async function openCourseFile(courseDir, localPath) {
   const uri = toFileUri(courseDir, localPath);
   try {
     const res = await app.request(
-      {
-        method: "com.google.antigravity/toggle-aux-pane",
-        params: { tabType: "fileView", uri },
-      },
+      { method: "com.google.antigravity/toggle-aux-pane", params: { tabType: "fileView", uri } },
       PASSTHROUGH_SCHEMA,
     );
-    if (res?.isError) {
-      showNotice(`Cannot open ${localPath} in side pane on this view.`);
-    }
+    if (res?.isError) showNotice(`Cannot open ${localPath} in side pane.`);
   } catch (err) {
-    const code = err?.code;
-    if (code === -32601) {
-      showNotice(`File path: ${courseDir}/${localPath}`);
-    } else {
-      showNotice(`Unable to open file: ${err?.message || "host rejected request"}`);
-    }
+    showNotice(err?.code === -32601 ? `Path: ${courseDir}/${localPath}` : `Unable to open file.`);
   }
 }
 
-async function pinLockToChat() {
-  if (!currentState?.course_dir || !currentState?.config) return;
-  const cfg = currentState.config;
-  const lock = currentState.lock_status || {};
-  const activeItems = Object.values(currentState.manifest?.items || {})
-    .filter((it) => it.active_for_query && isEligiblePrimary(it))
-    .map((it) => `- ${it.local_path} (${it.title || basename(it.local_path)})`);
-
-  const summary = [
-    `Course: ${cfg.course_code} (${cfg.course_title || ""})`,
-    `Course Dir: ${currentState.course_dir}`,
-    `Source Lock Mode: ${cfg.source_lock_mode}`,
-    `Lock Status: ${lock.status_label || "UNKNOWN"}`,
-    `NotebookLM URL: ${cfg.sync?.notebooklm?.notebook_url || "(not set)"}`,
-    `Active Primary Sources (${activeItems.length}):`,
-    ...activeItems.slice(0, 60),
-  ].join("\n");
-
-  await app.updateModelContext({
-    content: [{ type: "text", text: summary }],
+async function openInstructionsDrawer() {
+  if (!currentState?.course_dir) return;
+  const res = await callAppTool("app_get_custom_instructions", {
+    course_dir: currentState.course_dir,
   });
-  showNotice("Pinned current source lock context to chat.");
-}
-
-async function queryLockedNotebookLM() {
-  if (!currentState?.config) return;
-  const code = currentState.config.course_code || "course";
-  const url = currentState.config.sync?.notebooklm?.notebook_url || "";
-  const prompt = url
-    ? `Using the locked NotebookLM notebook (${url}) for ${code}, answer my next question strictly from its primary course sources via notebook_ask.`
-    : `Check the NotebookLM lock status for ${code} and help me connect or query its primary sources.`;
-  const res = await app.sendMessage({
-    role: "user",
-    content: [{ type: "text", text: prompt }],
-  });
-  if (res?.isError) showNotice("Host rejected chat message.");
-}
-
-async function syncPendingToNotebookLM() {
-  if (!currentState?.course_dir || !currentState?.config) return;
-  const code = currentState.config.course_code || "course";
-  const prompt = `Run course-cloud-sync for ${code} at "${currentState.course_dir}" to sync NotebookLM additions and removals, refresh custom instructions, and clear stale chat history.`;
-  const res = await app.sendMessage({
-    role: "user",
-    content: [{ type: "text", text: prompt }],
-  });
-  if (res?.isError) showNotice("Host rejected sync message.");
-}
-
-async function sendCustomNotebookPrompt() {
-  if (!currentState?.config) return;
-  const q = els.customChatInput.value.trim();
-  if (!q) return;
-  const code = currentState.config.course_code || "course";
-  const url = currentState.config.sync?.notebooklm?.notebook_url || "";
-  const prompt = url
-    ? `Using the locked NotebookLM notebook (${url}) for ${code}, answer this strictly from primary sources via notebook_ask: ${q}`
-    : `Answer this for ${code} using COURSE_INDEX.md and primary sources: ${q}`;
-  const res = await app.sendMessage({
-    role: "user",
-    content: [{ type: "text", text: prompt }],
-  });
-  if (res?.isError) {
-    showNotice("Host rejected chat message.");
-  } else {
-    els.customChatInput.value = "";
-  }
+  if (!res) return;
+  els.instructionsText.value = res.instructions || "";
+  els.instructionsChars.textContent = String(res.char_count || 0);
+  els.instructionsDrawer.classList.remove("hidden");
 }
 
 async function generateStudioArtifact() {
@@ -612,77 +791,107 @@ async function generateStudioArtifact() {
     `language=${lang}`,
     kind === "video" ? `video_style=${style}` : "",
     focus ? `focus="${focus}"` : "",
-  ].filter(Boolean).join(", ");
-  const prompt = `Run notebook-studio for ${code} at "${currentState.course_dir}" using notebook ${url} with options: ${extras}. Save outputs under notes/study-sets/ and refresh record-nlm-usage.`;
-  const res = await app.sendMessage({
-    role: "user",
-    content: [{ type: "text", text: prompt }],
-  });
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const prompt = `Run notebook-studio for ${code} at "${currentState.course_dir}" using notebook ${url} with options: ${extras}. Save outputs under notes/study-sets/ and refresh Study Sources so I can view them in the sidebar.`;
+  const res = await app.sendMessage({ role: "user", content: [{ type: "text", text: prompt }] });
   if (res?.isError) {
     showNotice("Host rejected Studio command.");
   } else {
     els.studioDrawer.classList.add("hidden");
+    showNotice("Studio output queued in NotebookLM.");
   }
 }
 
-async function openInstructionsDrawer() {
-  if (!currentState?.course_dir) return;
-  const res = await callAppTool("app_get_custom_instructions", {
-    course_dir: currentState.course_dir,
-  });
-  if (!res) return;
-  els.instructionsText.value = res.instructions || "";
-  els.instructionsChars.textContent = String(res.char_count || 0);
-  els.instructionsDrawer.classList.remove("hidden");
+async function sendCustomNotebookPrompt() {
+  if (!currentState?.config) return;
+  const q = els.customChatInput.value.trim();
+  if (!q) return;
+  const code = currentState.config.course_code || "course";
+  const url = currentState.config.sync?.notebooklm?.notebook_url || "";
+  const prompt = url
+    ? `Using the locked NotebookLM notebook (${url}) for ${code}, answer strictly from primary sources via notebook_ask: ${q}`
+    : `Answer for ${code} using COURSE_INDEX.md and primary sources: ${q}`;
+  const res = await app.sendMessage({ role: "user", content: [{ type: "text", text: prompt }] });
+  if (res?.isError) showNotice("Host rejected chat message.");
+  else els.customChatInput.value = "";
+}
+
+async function pinLockToChat() {
+  if (!currentState?.course_dir || !currentState?.config) return;
+  const cfg = currentState.config;
+  const activeItems = Object.entries(currentState.manifest?.items || {})
+    .filter(([, it]) => it.active_for_query && isEligiblePrimary(it))
+    .map(([tid, it]) => `- ${humanizeSourceTitle(it, tid)}`);
+  const summary = [
+    `Course: ${cfg.course_code} (${cfg.course_title || ""})`,
+    `Mode: ${cfg.source_lock_mode}`,
+    `Active Primary Sources (${activeItems.length}):`,
+    ...activeItems.slice(0, 60),
+  ].join("\n");
+  await app.updateModelContext({ content: [{ type: "text", text: summary }] });
+  showNotice("Pinned active source lock to chat.");
 }
 
 els.courseSelect.addEventListener("change", () => refreshState(els.courseSelect.value));
-els.refreshBtn.addEventListener("click", () => refreshState(currentState?.course_dir));
-els.lockModeSelect.addEventListener("change", () => saveLockSettings());
-els.nlmEnabled.addEventListener("change", () => saveLockSettings());
-els.nlmSaveBtn.addEventListener("click", () => saveLockSettings());
-els.nlmUrl.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") saveLockSettings();
-});
+els.refreshStateBtn.addEventListener("click", () => refreshState(currentState?.course_dir));
+els.settingsToggleBtn.addEventListener("click", () => els.settingsDrawer.classList.toggle("hidden"));
+els.closeSettingsBtn.addEventListener("click", () => els.settingsDrawer.classList.add("hidden"));
+els.saveSettingsBtn.addEventListener("click", () => saveSettings());
+els.lockModeSelect.addEventListener("change", () => saveSettings());
+els.gdriveEnabled.addEventListener("change", () => saveSettings());
+els.nlmEnabled.addEventListener("change", () => saveSettings());
 els.clearResetFlagBtn.addEventListener("click", () =>
-  saveLockSettings({ sources_dirty_chat_reset_needed: false }),
+  saveSettings({ sources_dirty_chat_reset_needed: false }),
 );
-els.pinContextBtn.addEventListener("click", pinLockToChat);
-els.queryNlmBtn.addEventListener("click", queryLockedNotebookLM);
-els.syncNlmBtn.addEventListener("click", syncPendingToNotebookLM);
+els.refreshNotebookBtn.addEventListener("click", refreshNotebookFlow);
+els.reconnectBtn.addEventListener("click", reconnectAuth);
+els.studioBtn.addEventListener("click", () => els.studioDrawer.classList.toggle("hidden"));
+els.closeStudioBtn.addEventListener("click", () => els.studioDrawer.classList.add("hidden"));
+els.studioType.addEventListener("change", () =>
+  els.studioStyleRow.classList.toggle("hidden", els.studioType.value !== "video"),
+);
+els.studioGenerateBtn.addEventListener("click", generateStudioArtifact);
 els.openIndexBtn.addEventListener("click", () => {
-  if (currentState?.course_dir) {
-    openCourseFile(currentState.course_dir, "COURSE_INDEX.md");
-  }
+  if (currentState?.course_dir) openCourseFile(currentState.course_dir, "COURSE_INDEX.md");
 });
 els.instructionsBtn.addEventListener("click", openInstructionsDrawer);
+els.pinContextBtn.addEventListener("click", pinLockToChat);
+els.closeInstructionsBtn.addEventListener("click", () => els.instructionsDrawer.classList.add("hidden"));
+els.copyInstructionsBtn.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(els.instructionsText.value);
+    showNotice("Copied custom instructions.");
+  } catch {
+    els.instructionsText.select();
+    showNotice("Select all and copy from the box.");
+  }
+});
+els.viewerCloseBtn.addEventListener("click", () => els.viewerDrawer.classList.add("hidden"));
+els.viewerCopyBtn.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(activeViewer.rawContent);
+    showNotice("Copied Studio output.");
+  } catch {
+    showNotice("Unable to copy to clipboard.");
+  }
+});
+els.viewerOpenPaneBtn.addEventListener("click", () => {
+  if (currentState?.course_dir && activeViewer.relPath) {
+    openCourseFile(currentState.course_dir, activeViewer.relPath);
+  }
+});
+els.sourceFilter.addEventListener("input", () => renderSources(currentState));
 els.sendChatBtn.addEventListener("click", sendCustomNotebookPrompt);
 els.customChatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") sendCustomNotebookPrompt();
 });
-els.studioBtn.addEventListener("click", () => els.studioDrawer.classList.toggle("hidden"));
-els.closeStudioBtn.addEventListener("click", () => els.studioDrawer.classList.add("hidden"));
-els.studioType.addEventListener("change", () => {
-  els.studioStyleRow.classList.toggle("hidden", els.studioType.value !== "video");
-});
-els.studioGenerateBtn.addEventListener("click", generateStudioArtifact);
-els.closeInstructionsBtn.addEventListener("click", () =>
-  els.instructionsDrawer.classList.add("hidden"),
-);
-els.copyInstructionsBtn.addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(els.instructionsText.value);
-    showNotice("Copied custom instructions to clipboard.");
-  } catch {
-    els.instructionsText.select();
-    showNotice("Select all and copy from the text box.");
-  }
-});
 
-const app = new App({ name: "Study Sources", version: "0.3.0" }, {});
+const app = new App({ name: "Notebook Hub", version: "0.4.0" }, {});
 
 app.ontoolinput = () => {
-  els.lockBadge.textContent = "Loading course...";
+  setPill(els.lockPill, "pill-neutral", "Loading...");
 };
 
 app.ontoolresult = (result) => {
@@ -691,23 +900,15 @@ app.ontoolresult = (result) => {
   }
 };
 
-app.ontoolcancelled = () => {
-  showNotice("Tool call cancelled.");
-};
-
-app.onhostcontextchanged = (ctx) => {
-  applyThemeContext(ctx);
-};
+app.ontoolcancelled = () => showNotice("Tool call cancelled.");
+app.onhostcontextchanged = (ctx) => applyThemeContext(ctx);
 
 async function init() {
   try {
     await app.connect();
     hostCaps = app.getHostCapabilities() || {};
     applyThemeContext(app.getHostContext());
-    renderFooter(currentState);
-    if (!currentState) {
-      await refreshState();
-    }
+    if (!currentState) await refreshState();
   } catch (err) {
     showNotice(`Connection error: ${err?.message || String(err)}`);
   }

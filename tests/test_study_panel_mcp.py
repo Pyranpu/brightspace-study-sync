@@ -425,6 +425,109 @@ class StudyPanelMcpTests(unittest.TestCase):
             )["result"]
             self.assertTrue(bad_zip.get("isError"))
 
+    def test_last_course_persists_across_reloads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile_path = root / "profile.json"
+            c1 = _make_course_fixture(root, "AAA101")
+            c2 = _make_course_fixture(root, "BBB202")
+            with mock.patch.dict(os.environ, {"BRIGHTSPACE_PROFILE_PATH": str(profile_path)}):
+                spm.build_state(course_dir=str(c2), courses_root=str(root))
+                reloaded = spm.build_state(courses_root=str(root))
+                self.assertEqual(Path(reloaded["course_dir"]).resolve(), c2.resolve())
+                self.assertNotEqual(Path(reloaded["course_dir"]).resolve(), c1.resolve())
+
+    def test_drive_only_source_toggle_and_background_worker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile_path = root / "profile.json"
+            cdir = _make_course_fixture(root, "DRV101")
+            with mock.patch.dict(os.environ, {"BRIGHTSPACE_PROFILE_PATH": str(profile_path)}):
+                # Success: merges Drive-indexed file while keeping existing selections
+                fake_ls = json.dumps([
+                    {"id": "fid_1", "name": "Week 2 Notes.pdf", "mimeType": "application/pdf"},
+                    {"id": "fid_skip", "name": "manifest.json", "mimeType": "application/json"},
+                ])
+                with mock.patch("subprocess.run") as mrun:
+                    mrun.return_value = mock.Mock(returncode=0, stdout=fake_ls, stderr="")
+                    spm._run_drive_sync_worker(str(cdir), "folder_abc")
+                state = spm.build_state(course_dir=str(cdir), courses_root=str(root))
+                self.assertEqual(state["drive_sync"]["status"], "ok")
+                self.assertIn("drive_fid_1", state["manifest"]["items"])
+                self.assertNotIn("drive_fid_skip", state["manifest"]["items"])
+                self.assertTrue(state["manifest"]["items"]["t1"]["active_for_query"])
+
+                # Drive-only primary source (local_path=None) can be toggled on
+                toggled = spm.handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 101,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "app_toggle_source",
+                            "arguments": {"course_dir": str(cdir), "topic_id": "drive_fid_1", "active": True},
+                        },
+                    }
+                )["result"]["structuredContent"]
+                self.assertTrue(toggled["manifest"]["items"]["drive_fid_1"]["active_for_query"])
+
+                # Auth error degrades cleanly
+                with mock.patch("subprocess.run") as mrun:
+                    mrun.return_value = mock.Mock(returncode=1, stdout="", stderr="401 unauthorized token")
+                    spm._run_drive_sync_worker(str(cdir), "folder_abc")
+                self.assertEqual(spm._get_drive_sync_status(str(cdir))["status"], "auth_error")
+
+                # Offline / missing CLI degrades cleanly
+                with mock.patch("subprocess.run", side_effect=FileNotFoundError("gdrive not found")):
+                    spm._run_drive_sync_worker(str(cdir), "folder_abc")
+                self.assertEqual(spm._get_drive_sync_status(str(cdir))["status"], "offline")
+
+    def test_studio_outputs_list_and_read_with_traversal_guard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile_path = root / "profile.json"
+            cdir = _make_course_fixture(root, "STU101")
+            out_dir = cdir / "notes" / "study-sets"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / "midterm_briefing.md").write_text("# Midterm Guide\n- Key idea", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"BRIGHTSPACE_PROFILE_PATH": str(profile_path)}):
+                listed = spm.handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 201,
+                        "method": "tools/call",
+                        "params": {"name": "app_list_studio_outputs", "arguments": {"course_dir": str(cdir)}},
+                    }
+                )["result"]["structuredContent"]
+                self.assertEqual(len(listed["outputs"]), 1)
+                self.assertEqual(listed["outputs"][0]["rel_path"], "notes/study-sets/midterm_briefing.md")
+
+                read_ok = spm.handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 202,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "app_read_studio_output",
+                            "arguments": {"course_dir": str(cdir), "rel_path": "notes/study-sets/midterm_briefing.md"},
+                        },
+                    }
+                )["result"]["structuredContent"]
+                self.assertIn("Midterm Guide", read_ok["content"])
+
+                read_bad = spm.handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 203,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "app_read_studio_output",
+                            "arguments": {"course_dir": str(cdir), "rel_path": "../../course_config.json"},
+                        },
+                    }
+                )["result"]
+                self.assertTrue(read_bad.get("isError"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,27 +3,50 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Study Sources</title>
+  <title>Notebook Hub</title>
   <style>/*__INLINE_CSS__*/</style>
 </head>
 <body>
-  <div id="app" class="shell">
-    <header class="status-strip" aria-live="polite">
-      <div class="status-badges">
-        <span id="lock-badge" class="badge badge-neutral">Loading...</span>
-        <span id="pool-badge" class="badge badge-pool">-</span>
-        <span id="quota-badge" class="badge badge-neutral hidden">NLM Quota</span>
-        <span id="screens-badge" class="badge badge-neutral hidden">Screens</span>
+  <div id="app" class="hub-shell">
+    <header class="hub-header">
+      <div class="hub-title-row">
+        <div class="course-picker-wrap">
+          <select id="course-select" class="course-select" aria-label="Active Course"></select>
+        </div>
+        <div class="header-actions">
+          <button id="refresh-state-btn" class="icon-btn" type="button" title="Reload workspace state" aria-label="Reload state">↻</button>
+          <button id="settings-toggle-btn" class="icon-btn" type="button" title="Notebook &amp; Drive Settings" aria-label="Settings">⚙</button>
+        </div>
       </div>
-      <span id="active-count" class="active-count">0 / 0 sources</span>
+
+      <div class="status-row" aria-live="polite">
+        <span id="lock-pill" class="status-pill pill-neutral"><span class="dot"></span><span>Loading...</span></span>
+        <span id="drive-pill" class="status-pill pill-neutral hidden"><span class="dot"></span><span id="drive-pill-text">Drive</span></span>
+        <button id="reconnect-btn" class="pill-action hidden" type="button">Reconnect</button>
+        <span id="quota-pill" class="status-pill pill-neutral hidden"></span>
+        <span id="active-count" class="count-readout">0 / 0 active</span>
+      </div>
+
+      <div class="cta-row">
+        <button id="refresh-notebook-btn" class="btn btn-primary cta-main" type="button">Refresh Notebook</button>
+        <button id="studio-btn" class="btn btn-secondary" type="button">Queue Studio</button>
+      </div>
     </header>
 
-    <section id="controls" class="controls-card hidden">
-      <div class="control-row">
-        <label class="field">
-          <span class="field-label">Course</span>
-          <select id="course-select"></select>
-        </label>
+    <div id="chat-reset-banner" class="banner banner-warn hidden">
+      <span>Sources updated. Clear stale NotebookLM chat history before asking.</span>
+      <button id="clear-reset-flag-btn" class="btn btn-ghost btn-sm" type="button">Mark Cleared</button>
+    </div>
+
+    <div id="violations-box" class="banner banner-info hidden"></div>
+    <div id="notice-bar" class="banner banner-info hidden" role="status"></div>
+
+    <section id="settings-drawer" class="drawer hidden">
+      <div class="drawer-head">
+        <span class="drawer-title">Workspace &amp; Sync Settings</span>
+        <button id="close-settings-btn" class="btn btn-ghost btn-sm" type="button">Done</button>
+      </div>
+      <div class="settings-grid">
         <label class="field">
           <span class="field-label">Lock Mode</span>
           <select id="lock-mode-select">
@@ -32,70 +55,66 @@
             <option value="local_only">Local Only</option>
           </select>
         </label>
-        <button id="refresh-btn" class="btn btn-ghost" type="button" title="Refresh state">Refresh</button>
+        <label class="field">
+          <span class="field-label">Single Google Drive Folder ID</span>
+          <input id="gdrive-folder-id" type="text" placeholder="Drive folder ID for this course">
+        </label>
       </div>
-
-      <div class="control-row nlm-row">
-        <label class="toggle-label">
+      <div class="settings-toggles">
+        <label class="inline-check">
+          <input id="gdrive-enabled" type="checkbox">
+          <span>Google Drive Sync</span>
+        </label>
+        <label class="inline-check">
           <input id="nlm-enabled" type="checkbox">
           <span>NotebookLM Sync</span>
         </label>
-        <div class="url-group">
-          <input id="nlm-url" type="url" placeholder="https://notebooklm.google.com/notebook/..." aria-label="NotebookLM URL">
-          <button id="nlm-save-btn" class="btn btn-secondary" type="button">Save</button>
-        </div>
       </div>
-
-      <div id="violations-box" class="banner banner-info hidden"></div>
-      <div id="chat-reset-banner" class="banner banner-warn hidden">
-        <span>NotebookLM sources changed. Clear stale NotebookLM chat history before querying so old passage numbers do not leak.</span>
-        <button id="clear-reset-flag-btn" class="btn btn-ghost btn-sm" type="button">Mark Cleared</button>
+      <div class="url-row">
+        <input id="nlm-url" type="url" placeholder="https://notebooklm.google.com/notebook/..." aria-label="NotebookLM URL">
+        <button id="save-settings-btn" class="btn btn-secondary btn-sm" type="button">Save</button>
+      </div>
+      <div class="settings-links">
+        <button id="open-index-btn" class="btn btn-ghost btn-sm" type="button">Course Index</button>
+        <button id="instructions-btn" class="btn btn-ghost btn-sm" type="button">Custom Instructions</button>
+        <button id="pin-context-btn" class="btn btn-ghost btn-sm hidden" type="button">Pin Lock</button>
       </div>
     </section>
 
-    <div id="notice-bar" class="banner banner-info hidden" role="status"></div>
-
-    <main id="sources-container" class="sources-container">
-      <div id="empty-state" class="empty-state">
-        <p class="empty-title">No synced course workspace found.</p>
-        <p class="empty-sub">Run the brightspace-sync skill to initialize and ingest a course first.</p>
-      </div>
-    </main>
-
     <section id="instructions-drawer" class="drawer hidden">
       <div class="drawer-head">
-        <strong>NotebookLM Custom Instructions (<span id="instructions-chars">0</span> / 10000 chars)</strong>
+        <span class="drawer-title">Custom Instructions (<span id="instructions-chars">0</span> / 10000)</span>
         <div class="drawer-actions">
           <button id="copy-instructions-btn" class="btn btn-secondary btn-sm" type="button">Copy</button>
           <button id="close-instructions-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
         </div>
       </div>
-      <textarea id="instructions-text" readonly rows="8"></textarea>
+      <textarea id="instructions-text" readonly rows="6"></textarea>
     </section>
 
     <section id="studio-drawer" class="drawer hidden">
       <div class="drawer-head">
-        <strong>NotebookLM Studio Generator (NotebookLM Pool)</strong>
+        <span class="drawer-title">Queue Studio Output</span>
         <button id="close-studio-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
       </div>
       <div class="studio-grid">
         <label class="field">
-          <span class="field-label">Output Type</span>
+          <span class="field-label">Output Format</span>
           <select id="studio-type">
-            <option value="flashcards">Flashcards (RPC)</option>
-            <option value="quiz">Practice Quiz (RPC)</option>
-            <option value="mind_map">Mind Map (RPC)</option>
-            <option value="audio_overview">Audio Overview (Podcast)</option>
+            <option value="report">Briefing Report / Study Guide</option>
+            <option value="flashcards">Flashcards</option>
+            <option value="quiz">Practice Quiz</option>
+            <option value="mind_map">Mind Map</option>
+            <option value="audio_overview">Audio Overview</option>
+            <option value="presentation">Slides / Deck</option>
             <option value="video">Video Summary</option>
-            <option value="presentation">Slides / Presentation</option>
-            <option value="report">Briefing Report</option>
             <option value="infographic">Infographic</option>
-            <option value="data_table">Data Table (CSV/Sheets)</option>
+            <option value="data_table">Data Table</option>
           </select>
         </label>
         <label class="field">
           <span class="field-label">Language</span>
-          <input id="studio-language" type="text" value="English" placeholder="English, fr, es...">
+          <input id="studio-language" type="text" value="English" placeholder="English">
         </label>
         <label id="studio-style-row" class="field hidden">
           <span class="field-label">Video Style</span>
@@ -103,33 +122,57 @@
             <option value="classroom">Classroom</option>
             <option value="documentary">Documentary</option>
             <option value="animated">Animated</option>
-            <option value="corporate">Corporate</option>
-            <option value="cinematic">Cinematic</option>
             <option value="minimalist">Minimalist</option>
           </select>
         </label>
       </div>
       <label class="field">
-        <span class="field-label">Optional Focus / Custom Instructions</span>
-        <textarea id="studio-focus" rows="2" placeholder="e.g. Focus on Lectures 2-3 and Tutorial 5 search methods for exam prep"></textarea>
+        <span class="field-label">Focus Topic (optional)</span>
+        <textarea id="studio-focus" rows="2" placeholder="e.g. Focus on Lectures 2-4 and exam problems"></textarea>
       </label>
       <div class="drawer-actions">
-        <button id="studio-generate-btn" class="btn btn-primary btn-sm" type="button">Generate in NotebookLM</button>
+        <button id="studio-generate-btn" class="btn btn-primary btn-sm" type="button">Queue in NotebookLM</button>
       </div>
     </section>
 
-    <div id="custom-chat-bar" class="custom-chat-bar hidden">
-      <input id="custom-chat-input" type="text" placeholder="Ask locked NotebookLM anything..." aria-label="Custom NotebookLM chat prompt">
-      <button id="send-chat-btn" class="btn btn-primary btn-sm" type="button">Ask</button>
+    <section id="viewer-drawer" class="drawer viewer-drawer hidden">
+      <div class="drawer-head">
+        <div class="viewer-title-wrap">
+          <span id="viewer-kind" class="type-badge">GUIDE</span>
+          <span id="viewer-title" class="drawer-title">Studio Output</span>
+        </div>
+        <div class="drawer-actions">
+          <button id="viewer-copy-btn" class="btn btn-ghost btn-sm" type="button">Copy</button>
+          <button id="viewer-open-pane-btn" class="btn btn-ghost btn-sm" type="button">Open File</button>
+          <button id="viewer-close-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+        </div>
+      </div>
+      <div id="viewer-body" class="viewer-body"></div>
+    </section>
+
+    <div class="directory-toolbar">
+      <span class="section-eyebrow">SOURCE DIRECTORY</span>
+      <input id="source-filter" class="filter-input" type="search" placeholder="Filter sources..." aria-label="Filter sources">
     </div>
 
-    <footer id="footer-actions" class="footer-actions">
-      <button id="pin-context-btn" class="btn btn-secondary hidden" type="button">Pin Lock to Chat</button>
-      <button id="query-nlm-btn" class="btn btn-primary hidden" type="button">Query Locked NotebookLM</button>
-      <button id="sync-nlm-btn" class="btn btn-secondary hidden" type="button">Sync Pending to NotebookLM</button>
-      <button id="studio-btn" class="btn btn-secondary hidden" type="button">Studio Generate</button>
-      <button id="open-index-btn" class="btn btn-ghost" type="button">Course Index</button>
-      <button id="instructions-btn" class="btn btn-ghost" type="button">Custom Instructions</button>
+    <main id="sources-container" class="sources-container">
+      <div id="empty-state" class="empty-state">
+        <p class="empty-title">No course workspace connected</p>
+        <p class="empty-sub">Sync a Brightspace course or connect a Drive folder to manage sources here.</p>
+      </div>
+    </main>
+
+    <section id="studio-outputs-section" class="outputs-section hidden">
+      <div class="section-head">
+        <span class="section-eyebrow">STUDIO OUTPUTS</span>
+        <span id="outputs-count" class="count-readout">0 ready</span>
+      </div>
+      <div id="outputs-list" class="outputs-list"></div>
+    </section>
+
+    <footer id="custom-chat-bar" class="ask-bar hidden">
+      <input id="custom-chat-input" type="text" placeholder="Ask locked NotebookLM..." aria-label="Ask locked NotebookLM">
+      <button id="send-chat-btn" class="btn btn-primary btn-sm" type="button">Ask</button>
     </footer>
   </div>
   <script>/*__INLINE_JS__*/</script>

@@ -1488,8 +1488,7 @@ def _default_config(
                 "enabled": bool(prof.get("default_google_drive_enabled", False)),
                 "folder_id": None,
                 "folder_name": course_code,
-                "nlm_folder_id": None,
-                "extra_folder_id": None,
+                "last_indexed_at": None,
             },
             "notebooklm": {
                 "enabled": bool(prof.get("default_notebooklm_enabled", False)),
@@ -1735,17 +1734,50 @@ def build_custom_instructions(course_dir: Path, max_chars: int = 10000) -> str:
     return text[:max_chars]
 
 
+def is_item_nlm_supported(item: dict[str, Any]) -> tuple[bool, str]:
+    """Validate whether an item is an eligible primary source for NotebookLM."""
+    if item.get("status") == "excluded_assessment":
+        return False, "Refusing to enable excluded_assessment item."
+    if item.get("is_primary_source") is not True:
+        return False, "Refusing to enable item with is_primary_source=False."
+    lp = item.get("local_path")
+    if lp:
+        if not is_primary_local_path(lp):
+            return False, "Refusing to enable item with local_path outside sources/ or pages/."
+        ext = Path(str(lp)).suffix.lower()
+        if ext not in NOTEBOOKLM_ALLOWED_EXTENSIONS:
+            return False, f"Extension {ext or '(none)'} is not supported by NotebookLM."
+        return True, ""
+    if item.get("drive_file_id"):
+        name_hint = str(item.get("original_filename") or item.get("title") or "").strip()
+        ext = Path(name_hint).suffix.lower() if name_hint else ""
+        if ext and ext not in NOTEBOOKLM_ALLOWED_EXTENSIONS:
+            return False, f"Extension {ext} is not supported by NotebookLM."
+        return True, ""
+    return False, "Refusing to enable item without local_path or drive_file_id."
+
+
 def _is_notebooklm_eligible(item: dict[str, Any]) -> bool:
     if item.get("active_for_query") is not True:
         return False
-    if item.get("is_primary_source") is not True:
+    ok, _ = is_item_nlm_supported(item)
+    return ok
+
+
+def _item_needs_nlm_add(item: dict[str, Any]) -> bool:
+    if not _is_notebooklm_eligible(item):
         return False
-    local_path = str(item.get("local_path") or "")
-    if not is_primary_local_path(local_path):
-        return False
-    if Path(local_path).suffix.lower() not in NOTEBOOKLM_ALLOWED_EXTENSIONS:
-        return False
-    return True
+    sha = item.get("sha256")
+    if sha:
+        return item.get("notebooklm_synced_sha256") != sha
+    return bool(item.get("drive_file_id")) and not item.get("notebooklm_source_id")
+
+
+def _item_needs_nlm_remove(item: dict[str, Any]) -> bool:
+    return bool(
+        (item.get("notebooklm_synced_sha256") or item.get("notebooklm_source_id"))
+        and not _is_notebooklm_eligible(item)
+    )
 
 
 def compute_lock_status(course_dir: Path) -> dict[str, Any]:
@@ -1765,18 +1797,8 @@ def compute_lock_status(course_dir: Path) -> dict[str, Any]:
     active_count = len(active_items)
     total_primary_count = len(primary_items)
 
-    pending_nlm_add_count = sum(
-        1
-        for i in items
-        if _is_notebooklm_eligible(i)
-        and i.get("sha256")
-        and i.get("notebooklm_synced_sha256") != i.get("sha256")
-    )
-    pending_nlm_remove_count = sum(
-        1
-        for i in items
-        if i.get("notebooklm_synced_sha256") and not _is_notebooklm_eligible(i)
-    )
+    pending_nlm_add_count = sum(1 for i in items if _item_needs_nlm_add(i))
+    pending_nlm_remove_count = sum(1 for i in items if _item_needs_nlm_remove(i))
     pending_nlm_sync_count = pending_nlm_add_count + pending_nlm_remove_count
 
     violations: list[str] = []
@@ -1791,13 +1813,9 @@ def compute_lock_status(course_dir: Path) -> dict[str, Any]:
 
     for item in active_items:
         tid = item.get("topic_id", "unknown")
-        lp = str(item.get("local_path") or "")
-        if item.get("is_primary_source") is not True:
-            violations.append(f"Active item '{tid}' is not marked is_primary_source.")
-        if not is_primary_local_path(lp):
-            violations.append(f"Active item '{tid}' has non-primary local_path '{lp}'.")
-        elif Path(lp).suffix.lower() not in NOTEBOOKLM_ALLOWED_EXTENSIONS:
-            violations.append(f"Active item '{tid}' uses unsupported NotebookLM extension '{Path(lp).suffix}'.")
+        ok, reason = is_item_nlm_supported(item)
+        if not ok:
+            violations.append(f"Active item '{tid}': {reason}")
 
     is_securely_locked = len(violations) == 0
 
@@ -1860,23 +1878,21 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
                 continue
             if item.get("drive_synced_sha256") != sha or not item.get("drive_file_id"):
                 enriched = dict(item)
-                in_nlm = _is_notebooklm_eligible(item)
-                enriched["drive_bucket"] = "NotebookLM-Sources" if in_nlm else "Extra-Not-In-Notebook"
-                enriched["drive_subpath"] = "" if in_nlm else str(item.get("category") or "99-Unsorted")
                 p_lp = Path(lp)
+                enriched["drive_bucket"] = "single_folder"
+                enriched["drive_subpath"] = ""
                 enriched["drive_upload_name"] = (
-                    f"P_{p_lp.parent.name}_{p_lp.name}" if (in_nlm and lp.startswith("pages/")) else p_lp.name
+                    f"P_{p_lp.parent.name}_{p_lp.name}" if lp.startswith("pages/") else p_lp.name
                 )
                 pending.append(enriched)
     elif target == "notebooklm":
         for item in items:
-            sha = str(item.get("sha256") or "")
-            if sha and _is_notebooklm_eligible(item) and item.get("notebooklm_synced_sha256") != sha:
+            if _item_needs_nlm_add(item):
                 enriched = dict(item)
                 did = item.get("drive_file_id") or ""
                 enriched["drive_url"] = f"https://drive.google.com/file/d/{did}/view" if did else ""
                 pending.append(enriched)
-            elif item.get("notebooklm_synced_sha256") and not _is_notebooklm_eligible(item):
+            elif _item_needs_nlm_remove(item):
                 to_remove.append(item)
         instructions = build_custom_instructions(course_dir, max_chars=10000)
         (course_dir / "notebooklm_custom_instructions.txt").write_text(
@@ -1890,8 +1906,8 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
         "items": pending,
     }
     if target == "google_drive":
-        payload["nlm_bucket_count"] = sum(1 for i in pending if i.get("drive_bucket") == "NotebookLM-Sources")
-        payload["extra_bucket_count"] = sum(1 for i in pending if i.get("drive_bucket") == "Extra-Not-In-Notebook")
+        payload["single_folder"] = True
+        payload["folder_id"] = sync_cfg.get("folder_id")
     elif target == "notebooklm":
         total_eligible = sum(1 for i in items if _is_notebooklm_eligible(i))
         max_sources = int(sync_cfg.get("max_sources") or RECOMMENDED_MAX_NLM_SOURCES)

@@ -21,7 +21,7 @@ Read `<course_dir>/course_config.json`. Check:
 
 If the requested target (`google_drive` or `notebooklm`) has `enabled: false`, ask the user to confirm enabling it (and confirm the Drive folder name or NotebookLM notebook name/URL), then update `course_config.json`.
 
-## Step 2: Google Drive 2-Bucket Sync (`gdrive` CLI)
+## Step 2: Single-Folder Google Drive Sync (`gdrive` CLI)
 
 1. Generate the pending Drive sync list:
    ```bash
@@ -29,12 +29,10 @@ If the requested target (`google_drive` or `notebooklm`) has `enabled: false`, a
      --course-dir "<course_dir>" \
      --target google_drive
    ```
-   *(Each item includes `drive_bucket` (`"NotebookLM-Sources"` flat for instant `Ctrl+A` NotebookLM import vs `"Extra-Not-In-Notebook"` categorized by `drive_subpath`) and `drive_upload_name`.)*
-   *(If exit code is `2`, cloud sync for Google Drive is not enabled; stop and confirm opt-in first.)*
-2. Inspect existing Drive folders with `gdrive readonly ls` to locate `<COURSE_CODE>`, `NotebookLM-Sources`, and `Extra-Not-In-Notebook`.
-3. Create the course root folder plus `NotebookLM-Sources` (flat, no subfolders) and `Extra-Not-In-Notebook/<drive_subpath>` folders using `gdrive mutate mkdir`. Save `folder_id`, `nlm_folder_id`, and `extra_folder_id` in `course_config.json`.
-4. For each planned item in `items`:
-   - Upload the local file as `drive_upload_name` into its bucket folder (`NotebookLM-Sources` when `drive_bucket == "NotebookLM-Sources"`, or `Extra-Not-In-Notebook/<drive_subpath>`).
+   *(All course sources live inside one `<COURSE_CODE>` Google Drive folder instead of splitting into separate in-use/out-of-use buckets. If exit code is `2`, cloud sync for Google Drive is not enabled; stop and confirm opt-in first.)*
+2. Inspect existing Drive folders with `gdrive readonly ls` to locate or create the single `<COURSE_CODE>` folder using `gdrive mutate mkdir`. Save `folder_id` in `course_config.json` under `sync.google_drive.folder_id`.
+3. For each planned item in `items`:
+   - Upload the local file as `drive_upload_name` into the single `<COURSE_CODE>` folder.
    - Record the sync in `manifest.json` using the returned Drive file ID:
      ```bash
      python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py mark-synced \
