@@ -419,3 +419,32 @@ textarea:focus {
   padding: 2px 7px;
   font-size: 11px;
 }
+
+.studio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+}
+
+.custom-chat-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.custom-chat-bar input {
+  flex: 1 1 auto;
+}
+
+.drawer input,
+.drawer select,
+.drawer textarea,
+.custom-chat-bar input {
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border-primary, rgba(128, 138, 154, 0.3));
+  background: var(--color-background-primary, #121417);
+  color: var(--color-text-primary, #e6e9ef);
+  font-family: inherit;
+  font-size: 12px;
+}

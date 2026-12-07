@@ -12,6 +12,7 @@
       <div class="status-badges">
         <span id="lock-badge" class="badge badge-neutral">Loading...</span>
         <span id="pool-badge" class="badge badge-pool">-</span>
+        <span id="quota-badge" class="badge badge-neutral hidden">NLM Quota</span>
         <span id="screens-badge" class="badge badge-neutral hidden">Screens</span>
       </div>
       <span id="active-count" class="active-count">0 / 0 sources</span>
@@ -72,10 +73,61 @@
       <textarea id="instructions-text" readonly rows="8"></textarea>
     </section>
 
+    <section id="studio-drawer" class="drawer hidden">
+      <div class="drawer-head">
+        <strong>NotebookLM Studio Generator (NotebookLM Pool)</strong>
+        <button id="close-studio-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+      </div>
+      <div class="studio-grid">
+        <label class="field">
+          <span class="field-label">Output Type</span>
+          <select id="studio-type">
+            <option value="flashcards">Flashcards (RPC)</option>
+            <option value="quiz">Practice Quiz (RPC)</option>
+            <option value="mind_map">Mind Map (RPC)</option>
+            <option value="audio_overview">Audio Overview (Podcast)</option>
+            <option value="video">Video Summary</option>
+            <option value="presentation">Slides / Presentation</option>
+            <option value="report">Briefing Report</option>
+            <option value="infographic">Infographic</option>
+            <option value="data_table">Data Table (CSV/Sheets)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Language</span>
+          <input id="studio-language" type="text" value="English" placeholder="English, fr, es...">
+        </label>
+        <label id="studio-style-row" class="field hidden">
+          <span class="field-label">Video Style</span>
+          <select id="studio-video-style">
+            <option value="classroom">Classroom</option>
+            <option value="documentary">Documentary</option>
+            <option value="animated">Animated</option>
+            <option value="corporate">Corporate</option>
+            <option value="cinematic">Cinematic</option>
+            <option value="minimalist">Minimalist</option>
+          </select>
+        </label>
+      </div>
+      <label class="field">
+        <span class="field-label">Optional Focus / Custom Instructions</span>
+        <textarea id="studio-focus" rows="2" placeholder="e.g. Focus on Lectures 2-3 and Tutorial 5 search methods for exam prep"></textarea>
+      </label>
+      <div class="drawer-actions">
+        <button id="studio-generate-btn" class="btn btn-primary btn-sm" type="button">Generate in NotebookLM</button>
+      </div>
+    </section>
+
+    <div id="custom-chat-bar" class="custom-chat-bar hidden">
+      <input id="custom-chat-input" type="text" placeholder="Ask locked NotebookLM anything..." aria-label="Custom NotebookLM chat prompt">
+      <button id="send-chat-btn" class="btn btn-primary btn-sm" type="button">Ask</button>
+    </div>
+
     <footer id="footer-actions" class="footer-actions">
       <button id="pin-context-btn" class="btn btn-secondary hidden" type="button">Pin Lock to Chat</button>
       <button id="query-nlm-btn" class="btn btn-primary hidden" type="button">Query Locked NotebookLM</button>
       <button id="sync-nlm-btn" class="btn btn-secondary hidden" type="button">Sync Pending to NotebookLM</button>
+      <button id="studio-btn" class="btn btn-secondary hidden" type="button">Studio Generate</button>
       <button id="open-index-btn" class="btn btn-ghost" type="button">Course Index</button>
       <button id="instructions-btn" class="btn btn-ghost" type="button">Custom Instructions</button>
     </footer>

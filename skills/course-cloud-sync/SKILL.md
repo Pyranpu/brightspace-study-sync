@@ -21,7 +21,7 @@ Read `<course_dir>/course_config.json`. Check:
 
 If the requested target (`google_drive` or `notebooklm`) has `enabled: false`, ask the user to confirm enabling it (and confirm the Drive folder name or NotebookLM notebook name/URL), then update `course_config.json`.
 
-## Step 2: Google Drive Sync (`gdrive` CLI)
+## Step 2: Google Drive 2-Bucket Sync (`gdrive` CLI)
 
 1. Generate the pending Drive sync list:
    ```bash
@@ -29,11 +29,12 @@ If the requested target (`google_drive` or `notebooklm`) has `enabled: false`, a
      --course-dir "<course_dir>" \
      --target google_drive
    ```
+   *(Each item includes `drive_bucket` (`"NotebookLM-Sources"` flat for instant `Ctrl+A` NotebookLM import vs `"Extra-Not-In-Notebook"` categorized by `drive_subpath`) and `drive_upload_name`.)*
    *(If exit code is `2`, cloud sync for Google Drive is not enabled; stop and confirm opt-in first.)*
-2. Inspect existing Drive folders with `gdrive readonly ls` to locate or verify the target course root folder.
-3. Create the course root folder and any needed category subfolders (`00-Course-Info`, `01-Lectures`, `02-Tutorials-Labs`, `03-Assignments-Projects`, `04-Readings-References`, `05-Review`, `99-Unsorted`, `pages`) using `gdrive mutate mkdir`. Save the root `folder_id` in `course_config.json`.
-4. For each planned item in the `sync-plan` JSON output:
-   - Upload the local file to its matching category subfolder using `gdrive mutate upload`.
+2. Inspect existing Drive folders with `gdrive readonly ls` to locate `<COURSE_CODE>`, `NotebookLM-Sources`, and `Extra-Not-In-Notebook`.
+3. Create the course root folder plus `NotebookLM-Sources` (flat, no subfolders) and `Extra-Not-In-Notebook/<drive_subpath>` folders using `gdrive mutate mkdir`. Save `folder_id`, `nlm_folder_id`, and `extra_folder_id` in `course_config.json`.
+4. For each planned item in `items`:
+   - Upload the local file as `drive_upload_name` into its bucket folder (`NotebookLM-Sources` when `drive_bucket == "NotebookLM-Sources"`, or `Extra-Not-In-Notebook/<drive_subpath>`).
    - Record the sync in `manifest.json` using the returned Drive file ID:
      ```bash
      python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py mark-synced \
@@ -45,25 +46,43 @@ If the requested target (`google_drive` or `notebooklm`) has `enabled: false`, a
 
 ## Step 3: NotebookLM Sync (`notebooklm` MCP)
 
-1. Generate the pending NotebookLM sync list and refresh `notebooklm_custom_instructions.txt`:
+1. Check `notebooklm` MCP authentication via `server_health`. If `authenticated` is `false`, call `auth_setup(show_browser=true)` so the user can sign in cleanly, then stop and wait for confirmation. Optionally run `get_usage` and persist it via `course_sync.py record-nlm-usage` so Study Sources shows live headroom.
+2. Generate the pending NotebookLM sync plan (`items` with `drive_url`, plus `to_remove`) and refresh `notebooklm_custom_instructions.txt`:
    ```bash
    python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py sync-plan \
      --course-dir "<course_dir>" \
      --target notebooklm
    ```
-   *(If `over_source_cap` is `true` (> 45 sources), run `bundle-nlm --course-dir "<course_dir>"` first to consolidate Markdown lesson pages per module before uploading to NotebookLM.)*
-   *(If exit code is `2`, NotebookLM sync is not enabled; stop and confirm opt-in first.)*
-2. If `sync.notebooklm.notebook_url` is empty, create a new notebook with `notebook_create` (e.g., `<COURSE_CODE> - Primary Course Sources`) and store the resulting `notebook_url` (or notebook ID) in `<course_dir>/course_config.json`.
-3. Upload **strictly and only** the files listed in the `sync-plan --target notebooklm` JSON output using `source_add` against the course notebook.
-4. Immediately mark each uploaded item as synced:
+   *(If `over_source_cap` is `true`, run `bundle-nlm --course-dir "<course_dir>"` first or raise `sync.notebooklm.max_sources` up to `300` on Pro accounts.)*
+3. If `sync.notebooklm.notebook_url` is empty, try `notebook_create` (`<COURSE_CODE> - Primary Course Sources`). If `notebook_create` fails on an updated NotebookLM homepage selector, either ask the user to paste a fresh empty notebook URL or clone an owned notebook via RPC `notebook_copy` and wipe copied sources from the copy with `source_delete` until `source_list` returns `count == 0`. Store `notebook_url` and `notebook_id` in `course_config.json`.
+4. Link/upload **strictly sequentially** (one `source_add` call at a time, never parallel on the shared Add Sources dialog) for the files in `items`:
+   - Prefer `source_add(source_type="google_drive", url=item["drive_url"], title=item["drive_upload_name"])` when `drive_url` is present (avoids MCP local-path allowlist errors).
+   - For `.md` lesson pages (or if Drive link is unavailable), use `source_add(source_type="text", title=..., text=<markdown body>)`.
+   - Call `source_list` to resolve each uploaded `source_id`, then mark each synced:
+     ```bash
+     python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py mark-synced \
+       --course-dir "<course_dir>" \
+       --target notebooklm \
+       --topic-id "<topic_id>" \
+       --remote-id "<source_id>"
+     ```
+   *(Tip: for 30+ sources, you can also open the flat `NotebookLM-Sources/` folder inside NotebookLM's Add Sources -> Drive dialog and press `Ctrl+A` in 1 click, then match IDs from `source_list`.)*
+5. For any items listed in `to_remove` (unchecked or no longer eligible while still indexed in NotebookLM), remove them remotely using `source_delete` (by `source_id` = `notebooklm_source_id` or `source_name` fallback) and record removal:
    ```bash
    python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py mark-synced \
      --course-dir "<course_dir>" \
      --target notebooklm \
-     --topic-id "<topic_id>"
+     --topic-id "<topic_id>" \
+     --removed
    ```
-5. Read `<course_dir>/notebooklm_custom_instructions.txt` (strictly capped at 10,000 characters) and show it to the user so they can paste it into NotebookLM **Notebook configuration > Configure Chat > Custom**.
-6. If any Sources were added, removed, or toggled (`sources_dirty_chat_reset_needed == true` or items were uploaded in this run), remind the user to **clear stale NotebookLM chat history** before asking new grounded questions, and clear `sources_dirty_chat_reset_needed` once confirmed.
+6. Read `<course_dir>/notebooklm_custom_instructions.txt` (strictly capped at 10,000 characters) and show it to the user so they can paste it into NotebookLM **Notebook configuration > Configure Chat > Custom**.
+7. If any Sources were added, removed, or toggled (`sources_dirty_chat_reset_needed == true` or items were changed in this run), automatically call `delete_chat_history` (RPC-backed) on the course notebook URL so prior turns never leak stale bracketed passage numbers, and clear the dirty flag:
+   ```bash
+   python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py mark-synced \
+     --course-dir "<course_dir>" \
+     --target notebooklm \
+     --clear-chat-reset
+   ```
 
 ## Step 4: Refresh Study Sources Panel
 

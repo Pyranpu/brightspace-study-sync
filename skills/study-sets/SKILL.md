@@ -9,7 +9,7 @@ Use this skill right after `brightspace-sync` (or anytime on an existing course 
 
 ## Guardrails
 
-- **Source-Lock Respect:** Check `<course_dir>/course_config.json`. If `source_lock_mode == "strict_notebooklm"` and `sync.notebooklm.enabled == true` with a valid `notebook_url`, route conceptual explanations and citations through `notebooklm` MCP (`notebook_ask`) against the locked notebook rather than guessing from model memory.
+- **Source-Lock Respect:** Check `<course_dir>/course_config.json`. If `source_lock_mode == "strict_notebooklm"` and `sync.notebooklm.enabled == true` with a valid `notebook_url`, route conceptual explanations through `notebook_ask` and route flashcards/quizzes/mind maps through `/notebook-studio` (`generate_study_aid` / `generate_mind_map`) on NotebookLM's separate quota pool (switching back to **Antigravity Local** if NotebookLM usage hits `>= 80%`).
 - **No Graded Assessments:** Never generate materials from `excluded_assessment` topics or ask the browser to scrape active quizzes.
 - **Keep Study Sets Out of NotebookLM Sources:** Save generated study sets under `<course_dir>/notes/study-sets/` (never inside `sources/` or `pages/`).
 - **Respect Personal Profile:** Read `~/.brightspace-study-sync/profile.json` if present to match the student's preferred `study_style` (`exam_cram`, `deep_conceptual`, `flashcards`, or `balanced`).

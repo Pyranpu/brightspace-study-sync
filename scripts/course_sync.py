@@ -721,6 +721,8 @@ def _resolve_target_path(
 
 
 def _is_video_topic(topic: dict[str, Any]) -> bool:
+    if str(topic.get("type_identifier") or "").strip().lower() == "contentservice":
+        return True
     for candidate in (topic.get("filename", ""), urlparse(topic.get("url", "")).path):
         if candidate and Path(unquote(candidate)).suffix.lower() in VIDEO_EXTENSIONS:
             return True
@@ -964,6 +966,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "drive_file_id": None,
                 "drive_synced_sha256": None,
                 "notebooklm_synced_sha256": None,
+                "notebooklm_source_id": None,
                 "notes": "Excluded graded or timed assessment.",
             }
             actions_preview.append((tid, "excluded_assessment", "-", "-"))
@@ -1028,6 +1031,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "drive_file_id": prev.get("drive_file_id"),
                 "drive_synced_sha256": prev.get("drive_synced_sha256"),
                 "notebooklm_synced_sha256": prev.get("notebooklm_synced_sha256"),
+                "notebooklm_source_id": prev.get("notebooklm_source_id"),
                 "notes": "",
             }
             actions_preview.append((tid, "extracted_html", orig_html_name, rel_path))
@@ -1059,6 +1063,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                     "drive_file_id": None,
                     "drive_synced_sha256": None,
                     "notebooklm_synced_sha256": None,
+                    "notebooklm_source_id": None,
                     "notes": f"Screen 2 integrity failed: {valid_msg}",
                 }
                 actions_preview.append((tid, "screen2_rejected", matched_dl.name, valid_msg))
@@ -1102,6 +1107,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "drive_file_id": prev.get("drive_file_id"),
                 "drive_synced_sha256": prev.get("drive_synced_sha256"),
                 "notebooklm_synced_sha256": prev.get("notebooklm_synced_sha256"),
+                "notebooklm_source_id": prev.get("notebooklm_source_id"),
                 "notes": f"Embedded title: {doc_title}" if doc_title else "",
             }
             actions_preview.append((tid, "downloaded", matched_dl.name, rel_path))
@@ -1169,6 +1175,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "drive_file_id": prev.get("drive_file_id"),
                 "drive_synced_sha256": prev.get("drive_synced_sha256"),
                 "notebooklm_synced_sha256": None,
+                "notebooklm_source_id": None,
                 "notes": stub_note,
             }
             actions_preview.append((tid, "external_link_logged", "-", rel_path))
@@ -1195,6 +1202,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
             "drive_file_id": None,
             "drive_synced_sha256": None,
             "notebooklm_synced_sha256": None,
+            "notebooklm_source_id": None,
             "notes": note,
         }
         actions_preview.append((tid, "needs_manual_action", topic.get("filename", "") or "-", "-"))
@@ -1205,6 +1213,14 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         for tid, st, orig, dest in actions_preview:
             print(f"{tid:<14} {st:<22} {orig[:30]:<32} {dest}")
         return 0
+
+    for old_tid, old_item in existing_items.items():
+        if old_item.get("type_identifier") == "ModuleBundle":
+            lp = str(old_item.get("local_path") or "")
+            if lp and (course_dir / lp).is_file():
+                new_items[old_tid] = dict(old_item)
+            else:
+                new_items.pop(old_tid, None)
 
     # Screen 3 audit summary
     unsorted_cnt = sum(1 for i in new_items.values() if i.get("status") == "downloaded" and i.get("category") == "99-Unsorted")
@@ -1472,11 +1488,15 @@ def _default_config(
                 "enabled": bool(prof.get("default_google_drive_enabled", False)),
                 "folder_id": None,
                 "folder_name": course_code,
+                "nlm_folder_id": None,
+                "extra_folder_id": None,
             },
             "notebooklm": {
                 "enabled": bool(prof.get("default_notebooklm_enabled", False)),
                 "notebook_id": None,
                 "notebook_url": "",
+                "max_sources": RECOMMENDED_MAX_NLM_SOURCES,
+                "last_usage": None,
                 "sources_dirty_chat_reset_needed": False,
             },
         },
@@ -1503,7 +1523,26 @@ def _render_course_agents_md(course_code: str, title: str) -> str:
         "- Keep `notes/`, `style-guides/`, `manifest.json`, `course_config.json`, `sync_report.md`, "
         "`AGENTS.md`, and `CLAUDE.md` out of NotebookLM Sources; pass rules via `notebooklm_custom_instructions.txt`.\n"
         "- When `source_lock_mode` is `strict_notebooklm` in `course_config.json`, answer course questions "
-        "by querying the locked NotebookLM notebook instead of relying on ungrounded model memory.\n"
+        "by querying the locked NotebookLM notebook instead of relying on ungrounded model memory.\n\n"
+        "## 3-Pool Quota Router (Antigravity as Hub)\n"
+        "| Task / Stage | Recommended Pool | Why |\n"
+        "| :--- | :--- | :--- |\n"
+        "| Brightspace sync, Drive 2-bucket split, `.docx` diffs, local scripts, LaTeX/Excel | **Antigravity Local** | Local file access and verification tools |\n"
+        "| Grounded course Q&A, citations, flashcards, quizzes, mind maps, Studio audio/video/slides | **NotebookLM API Pool** | Separate free/Pro quota and source-grounded RAG |\n"
+        "| Open-web literature brainstorming and broad drafting outside course files | **Gemini Web** | Preserves Antigravity and NotebookLM study pools |\n"
+    )
+
+
+def _render_course_claude_md(course_code: str, title: str) -> str:
+    return (
+        f"# {course_code} Claude Code Workspace Instructions\n\n"
+        f"Course: {title or course_code}\n\n"
+        "## Grounding & Environment Boundaries\n"
+        "- Claude Code operates in `local_only` mode on this workspace (no NotebookLM or Gemini quota pools are available here).\n"
+        "- Always read `COURSE_INDEX.md` and `notes/summaries/` first for fast orientation, then verify details in `sources/` and `pages/`.\n"
+        "- Graded quizzes, exams, and timed assessments are excluded and must never be scraped.\n"
+        "- Keep `sources/` and `pages/` clean; write study outputs into `notes/study-sets/` and rubrics into `style-guides/`.\n"
+        "- Available project slash commands in `.claude/commands/`: `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split`.\n"
     )
 
 
@@ -1549,11 +1588,22 @@ def cmd_init(args: argparse.Namespace) -> int:
     if not manifest_path.exists():
         save_json_atomic(manifest_path, _default_manifest(course_code))
 
-    agents_text = _render_course_agents_md(course_code, args.title or "")
-    for md_name in ("AGENTS.md", "CLAUDE.md"):
-        md_path = course_dir / md_name
-        if not md_path.exists():
-            md_path.write_text(agents_text, encoding="utf-8")
+    agents_path = course_dir / "AGENTS.md"
+    if not agents_path.exists():
+        agents_path.write_text(_render_course_agents_md(course_code, args.title or ""), encoding="utf-8")
+
+    claude_path = course_dir / "CLAUDE.md"
+    if not claude_path.exists():
+        claude_path.write_text(_render_course_claude_md(course_code, args.title or ""), encoding="utf-8")
+
+    claude_cmds_src = Path(__file__).resolve().parent.parent / "extensions" / "claude-code" / ".claude" / "commands"
+    if claude_cmds_src.is_dir():
+        claude_cmds_dst = course_dir / ".claude" / "commands"
+        claude_cmds_dst.mkdir(parents=True, exist_ok=True)
+        for tmpl in claude_cmds_src.glob("*.md"):
+            dst_file = claude_cmds_dst / tmpl.name
+            if not dst_file.exists():
+                shutil.copy2(tmpl, dst_file)
 
     gitignore_path = course_dir / ".gitignore"
     if not gitignore_path.exists():
@@ -1715,13 +1765,19 @@ def compute_lock_status(course_dir: Path) -> dict[str, Any]:
     active_count = len(active_items)
     total_primary_count = len(primary_items)
 
-    pending_nlm_sync_count = sum(
+    pending_nlm_add_count = sum(
         1
         for i in items
         if _is_notebooklm_eligible(i)
         and i.get("sha256")
         and i.get("notebooklm_synced_sha256") != i.get("sha256")
     )
+    pending_nlm_remove_count = sum(
+        1
+        for i in items
+        if i.get("notebooklm_synced_sha256") and not _is_notebooklm_eligible(i)
+    )
+    pending_nlm_sync_count = pending_nlm_add_count + pending_nlm_remove_count
 
     violations: list[str] = []
     if lock_mode != "strict_notebooklm":
@@ -1755,6 +1811,8 @@ def compute_lock_status(course_dir: Path) -> dict[str, Any]:
         quota_pool_label = "Hybrid Pool" if lock_mode == "local_and_notebooklm" else "Antigravity Local"
         status_label = "UNLOCKED \u00b7 Local / Mixed"
 
+    max_sources = int(nlm_cfg.get("max_sources") or RECOMMENDED_MAX_NLM_SOURCES)
+
     return {
         "is_securely_locked": is_securely_locked,
         "lock_mode": lock_mode,
@@ -1764,7 +1822,10 @@ def compute_lock_status(course_dir: Path) -> dict[str, Any]:
         "active_count": active_count,
         "total_primary_count": total_primary_count,
         "pending_nlm_sync_count": pending_nlm_sync_count,
-        "over_nlm_cap": active_count > RECOMMENDED_MAX_NLM_SOURCES,
+        "pending_nlm_remove_count": pending_nlm_remove_count,
+        "over_nlm_cap": active_count > max_sources,
+        "max_sources": max_sources,
+        "last_usage": nlm_cfg.get("last_usage"),
         "screen_summary": manifest.get("screen_summary") or {},
         "quota_pool_label": quota_pool_label,
         "status_label": status_label,
@@ -1789,21 +1850,34 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
     items = list(manifest.get("items", {}).values())
     pending: list[dict[str, Any]] = []
 
+    to_remove: list[dict[str, Any]] = []
+
     if target == "google_drive":
         for item in items:
             lp = str(item.get("local_path") or "")
             sha = str(item.get("sha256") or "")
-            if not lp.startswith(("sources/", "pages/")) or not sha:
+            if not is_primary_local_path(lp) or not sha:
                 continue
             if item.get("drive_synced_sha256") != sha or not item.get("drive_file_id"):
-                pending.append(item)
+                enriched = dict(item)
+                in_nlm = _is_notebooklm_eligible(item)
+                enriched["drive_bucket"] = "NotebookLM-Sources" if in_nlm else "Extra-Not-In-Notebook"
+                enriched["drive_subpath"] = "" if in_nlm else str(item.get("category") or "99-Unsorted")
+                p_lp = Path(lp)
+                enriched["drive_upload_name"] = (
+                    f"P_{p_lp.parent.name}_{p_lp.name}" if (in_nlm and lp.startswith("pages/")) else p_lp.name
+                )
+                pending.append(enriched)
     elif target == "notebooklm":
         for item in items:
             sha = str(item.get("sha256") or "")
-            if not sha:
-                continue
-            if _is_notebooklm_eligible(item) and item.get("notebooklm_synced_sha256") != sha:
-                pending.append(item)
+            if sha and _is_notebooklm_eligible(item) and item.get("notebooklm_synced_sha256") != sha:
+                enriched = dict(item)
+                did = item.get("drive_file_id") or ""
+                enriched["drive_url"] = f"https://drive.google.com/file/d/{did}/view" if did else ""
+                pending.append(enriched)
+            elif item.get("notebooklm_synced_sha256") and not _is_notebooklm_eligible(item):
+                to_remove.append(item)
         instructions = build_custom_instructions(course_dir, max_chars=10000)
         (course_dir / "notebooklm_custom_instructions.txt").write_text(
             instructions, encoding="utf-8"
@@ -1815,37 +1889,67 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
         "count": len(pending),
         "items": pending,
     }
-    if target == "notebooklm":
+    if target == "google_drive":
+        payload["nlm_bucket_count"] = sum(1 for i in pending if i.get("drive_bucket") == "NotebookLM-Sources")
+        payload["extra_bucket_count"] = sum(1 for i in pending if i.get("drive_bucket") == "Extra-Not-In-Notebook")
+    elif target == "notebooklm":
         total_eligible = sum(1 for i in items if _is_notebooklm_eligible(i))
+        max_sources = int(sync_cfg.get("max_sources") or RECOMMENDED_MAX_NLM_SOURCES)
+        payload["remove_count"] = len(to_remove)
+        payload["to_remove"] = to_remove
         payload["total_eligible_active"] = total_eligible
-        payload["recommended_max_sources"] = RECOMMENDED_MAX_NLM_SOURCES
-        payload["over_source_cap"] = total_eligible > RECOMMENDED_MAX_NLM_SOURCES
+        payload["recommended_max_sources"] = max_sources
+        payload["over_source_cap"] = total_eligible > max_sources
     print(json.dumps(payload, indent=2, ensure_ascii=False))
     return 0
 
 
 def cmd_mark_synced(args: argparse.Namespace) -> int:
-    """Record remote sync completion for a topic in manifest.json."""
+    """Record remote sync completion or removal for a topic in manifest.json."""
     course_dir = Path(args.course_dir)
-    _, manifest = load_course_state(course_dir)
-    items = manifest.get("items", {})
-    tid = str(args.topic_id)
-    if tid not in items:
-        print(f"Topic ID not found in manifest: {tid}", file=sys.stderr)
+    config, manifest = load_course_state(course_dir)
+    tid = str(args.topic_id or "").strip()
+    clear_chat = bool(getattr(args, "clear_chat_reset", False))
+    removed = bool(getattr(args, "removed", False))
+
+    if not tid and not clear_chat:
+        print("Provide --topic-id or --clear-chat-reset.", file=sys.stderr)
         return 1
 
-    item = items[tid]
-    sha = item.get("sha256") or ""
-    if args.target == "google_drive":
-        item["drive_synced_sha256"] = sha
-        if args.remote_id:
-            item["drive_file_id"] = args.remote_id
-    elif args.target == "notebooklm":
-        item["notebooklm_synced_sha256"] = sha
+    if tid:
+        items = manifest.get("items", {})
+        if tid not in items:
+            print(f"Topic ID not found in manifest: {tid}", file=sys.stderr)
+            return 1
+        item = items[tid]
+        sha = item.get("sha256") or ""
+        if args.target == "google_drive":
+            if removed:
+                item["drive_synced_sha256"] = None
+                item["drive_file_id"] = None
+            else:
+                item["drive_synced_sha256"] = sha
+                if args.remote_id:
+                    item["drive_file_id"] = args.remote_id
+        elif args.target == "notebooklm":
+            if removed:
+                item["notebooklm_synced_sha256"] = None
+                item["notebooklm_source_id"] = None
+            else:
+                item["notebooklm_synced_sha256"] = sha
+                if args.remote_id:
+                    item["notebooklm_source_id"] = args.remote_id
+            if config.get("sync", {}).get("notebooklm", {}).get("enabled") and not clear_chat:
+                config.setdefault("sync", {}).setdefault("notebooklm", {})["sources_dirty_chat_reset_needed"] = True
+                save_json_atomic(course_dir / "course_config.json", config)
+        manifest["updated_at"] = utc_now_iso()
+        save_json_atomic(course_dir / "manifest.json", manifest)
+        print(f"Marked {tid} {'removed' if removed else 'synced'} for {args.target}.")
 
-    manifest["updated_at"] = utc_now_iso()
-    save_json_atomic(course_dir / "manifest.json", manifest)
-    print(f"Marked {tid} synced for {args.target}.")
+    if clear_chat:
+        config.setdefault("sync", {}).setdefault("notebooklm", {})["sources_dirty_chat_reset_needed"] = False
+        save_json_atomic(course_dir / "course_config.json", config)
+        print("Cleared sources_dirty_chat_reset_needed flag.")
     return 0
 
 
@@ -1996,6 +2100,7 @@ def cmd_bundle_nlm(args: argparse.Namespace) -> int:
             "drive_file_id": None,
             "drive_synced_sha256": None,
             "notebooklm_synced_sha256": None,
+            "notebooklm_source_id": None,
             "notes": f"Consolidated {len(entries)} extracted pages for NotebookLM 50-source limit.",
         }
         created += 1
@@ -2004,6 +2109,33 @@ def cmd_bundle_nlm(args: argparse.Namespace) -> int:
     save_json_atomic(course_dir / "manifest.json", manifest)
     active_nlm = sum(1 for i in items.values() if _is_notebooklm_eligible(i))
     print(f"Created {created} module bundle(s). Active NotebookLM-eligible sources: {active_nlm}/{args.max_sources}")
+    if created == 0 and active_nlm > args.max_sources:
+        print("Remaining active sources are binary documents; toggle optional categories off in Study Sources or split into two notebooks.")
+    return 0
+
+
+def cmd_record_nlm_usage(args: argparse.Namespace) -> int:
+    """Save a cached NotebookLM get_usage snapshot into course_config.json."""
+    course_dir = Path(args.course_dir)
+    snapshot = {
+        "five_hour_used_pct": round(float(args.five_hour), 2),
+        "weekly_used_pct": round(float(args.weekly), 2),
+        "resets_at": str(args.resets_at or ""),
+        "updated_at": utc_now_iso(),
+    }
+    targets = [course_dir]
+    if getattr(args, "all_courses", False):
+        targets = [
+            p for p in sorted(course_dir.parent.iterdir())
+            if p.is_dir() and (p / "course_config.json").is_file() and (p / "manifest.json").is_file()
+        ] or [course_dir]
+    updated = 0
+    for target_dir in targets:
+        config, _ = load_course_state(target_dir)
+        config.setdefault("sync", {}).setdefault("notebooklm", {})["last_usage"] = snapshot
+        save_json_atomic(target_dir / "course_config.json", config)
+        updated += 1
+    print(json.dumps({"updated_courses": updated, "last_usage": snapshot}, indent=2))
     return 0
 
 
@@ -2053,13 +2185,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--target", required=True, choices=["google_drive", "notebooklm"], help="Sync target."
     )
 
-    p_mark = sub.add_parser("mark-synced", help="Mark a topic synced for a target.")
+    p_mark = sub.add_parser("mark-synced", help="Mark a topic synced or removed for a target.")
     p_mark.add_argument("--course-dir", required=True, help="Path to course workspace.")
     p_mark.add_argument(
         "--target", required=True, choices=["google_drive", "notebooklm"], help="Sync target."
     )
-    p_mark.add_argument("--topic-id", required=True, help="Manifest topic_id.")
-    p_mark.add_argument("--remote-id", default="", help="Remote file ID (Google Drive).")
+    p_mark.add_argument("--topic-id", default="", help="Manifest topic_id.")
+    p_mark.add_argument("--remote-id", default="", help="Remote file/source ID (Google Drive or NotebookLM).")
+    p_mark.add_argument("--removed", action="store_true", help="Clear synced state after deleting remote source.")
+    p_mark.add_argument("--clear-chat-reset", action="store_true", help="Clear sources_dirty_chat_reset_needed flag.")
 
     p_report = sub.add_parser("report", help="Regenerate sync_report.md, COURSE_INDEX.md, and summaries.")
     p_report.add_argument("--course-dir", required=True, help="Path to course workspace.")
@@ -2085,6 +2219,13 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("profile-show", help="Show saved user profile.")
     sub.add_parser("setup", help="Run interactive terminal onboarding wizard.")
 
+    p_usage = sub.add_parser("record-nlm-usage", help="Cache NotebookLM get_usage percentages.")
+    p_usage.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    p_usage.add_argument("--five-hour", type=float, required=True, help="5-hour used percent (0-100).")
+    p_usage.add_argument("--weekly", type=float, required=True, help="Weekly used percent (0-100).")
+    p_usage.add_argument("--resets-at", default="", help="Optional ISO reset timestamp.")
+    p_usage.add_argument("--all-courses", action="store_true", help="Apply to sibling course workspaces too.")
+
     return parser
 
 
@@ -2100,6 +2241,7 @@ def main(argv: list[str] | None = None) -> int:
         "report": cmd_report,
         "bundle-nlm": cmd_bundle_nlm,
         "export-deadlines": cmd_export_deadlines,
+        "record-nlm-usage": cmd_record_nlm_usage,
         "profile-init": cmd_profile_init,
         "profile-show": cmd_profile_show,
         "setup": cmd_setup,

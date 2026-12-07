@@ -1,8 +1,8 @@
 {
   "name": "brightspace-study-sync",
   "displayName": "Brightspace Study Sync",
-  "version": "0.2.0",
-  "description": "Scrape Brightspace courses through a 3-gate screening pipeline into clean local study workspaces with personalized onboarding, auto-summaries, opt-in Drive and NotebookLM sync, Study Sources panel, and instant study sets.",
+  "version": "0.3.0",
+  "description": "Scrape Brightspace courses through a 3-gate screening pipeline into clean local study workspaces with Drive 2-bucket splitting, NotebookLM Studio generation, 3-pool quota routing, Study Sources panel, and Claude Code parity.",
   "author": {
     "name": "Pyranpu",
     "url": "https://github.com/Pyranpu"

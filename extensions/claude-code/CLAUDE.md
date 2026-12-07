@@ -1,76 +1,31 @@
 # Claude Code Adapter for Brightspace Study Sync
 
-Use this guide to manage and study from the exact same `~/Documents/Brightspace-Courses/<COURSE_CODE>/` workspace in Claude Code that Antigravity creates and reads.
+Use this guide to run and test **Brightspace Study Sync** inside **Claude Code** on any `~/Documents/Brightspace-Courses/<COURSE_CODE>/` workspace.
 
-## 1. Pointing Claude Code at a Course Workspace
+Claude Code shares the exact same Python 3 stdlib CLI, 3-gate screening, Drive 2-bucket split, study-set generation, and `.docx` diff verification as Antigravity, while staying honestly within Claude Code's native local capabilities (no NotebookLM or Gemini quota pools exist here).
 
-Open your course workspace directly in Claude Code:
+## 1. Capability Parity Matrix
+
+| Capability | Antigravity | Claude Code | Notes |
+| :--- | :--- | :--- | :--- |
+| 3-Gate Screening (`screen-toc`, `ingest`, `report`, `bundle-nlm`) | Yes | Yes | Identical `course_sync.py` CLI |
+| Fast-Recall Digests (`COURSE_INDEX.md`, `notes/summaries/`, `DEADLINES.md`, `course.ics`) | Yes | Yes | Read in `.claude/commands/course-qa.md` |
+| Google Drive 2-Bucket Split (`NotebookLM-Sources/` vs `Extra-Not-In-Notebook/`) | Yes | Yes (via `gdrive` CLI / `sync-plan`) | Upload or drag-and-drop `NotebookLM-Sources/` into NotebookLM web |
+| Study Sets (Anki CSV, drills, cheat sheets under `notes/study-sets/`) | Yes (or via NotebookLM Studio) | Yes (`local_only`) | Grounded directly in `sources/` & `pages/` |
+| Format-Only `.docx` Diff (`diff_docx.py`) | Yes | Yes | Exact paragraph diff & HTML report |
+| Study Sources Interactive Side Panel + `notebooklm` MCP + 3-Pool Quota Router | Yes | No | Antigravity-only MCP App & NotebookLM/Gemini pools |
+
+## 2. Quickstart & Scaffolded Slash Commands
+
+`course_sync.py init` automatically writes a Claude-native `CLAUDE.md` and copies 5 ready-to-use commands into `<course_dir>/.claude/commands/`:
+
+- `/course-ingest`: Run Screen 1 (`screen-toc`), `ingest`, `export-deadlines`, and `report`.
+- `/course-qa`: Answer course questions strictly from `COURSE_INDEX.md`, `notes/summaries/`, `sources/`, and `pages/` (`local_only` mode).
+- `/study-sets`: Build Anki CSV flashcards, practice drills, and cheat sheets under `notes/study-sets/`.
+- `/style-diff`: Audit `.docx` formatting edits with `scripts/diff_docx.py` so teammate wording stays untouched.
+- `/drive-split`: Inspect `sync-plan --target google_drive` (`NotebookLM-Sources` flat bucket vs `Extra-Not-In-Notebook`) and sync via `gdrive` CLI.
 
 ```bash
 cd ~/Documents/Brightspace-Courses/<COURSE_CODE>
 claude
 ```
-
-Keep `<PLUGIN_ROOT>` pointed at your cloned `brightspace-study-sync` directory (for example `~/.gemini/config/plugins/brightspace-study-sync` or your local clone path).
-
-## 2. Scaffolding and Syncing via `course_sync.py`
-
-All state updates use the zero-dependency Python 3 CLI:
-
-```bash
-# 1. Initialize a new course workspace
-python "<PLUGIN_ROOT>/scripts/course_sync.py" init \
-  --course "COURSE101" \
-  --title "Course Title" \
-  --url "https://example.brightspace.com/d2l/home/12345" \
-  --org-unit-id "12345"
-
-# 2. Preview deterministic renaming and classification before moving files
-python "<PLUGIN_ROOT>/scripts/course_sync.py" ingest \
-  --course-dir "~/Documents/Brightspace-Courses/COURSE101" \
-  --toc "/path/to/toc.json" \
-  --downloads-dir "/path/to/downloads" \
-  --html-dir "/path/to/html" \
-  --dry-run
-
-# 3. Apply ingestion, compute SHA-256 hashes, and generate sync_report.md
-python "<PLUGIN_ROOT>/scripts/course_sync.py" ingest \
-  --course-dir "~/Documents/Brightspace-Courses/COURSE101" \
-  --toc "/path/to/toc.json" \
-  --downloads-dir "/path/to/downloads" \
-  --html-dir "/path/to/html"
-
-# 4. Regenerate or inspect the sync audit ledger
-python "<PLUGIN_ROOT>/scripts/course_sync.py" report \
-  --course-dir "~/Documents/Brightspace-Courses/COURSE101"
-```
-
-## 3. Cloud Sync Plans (Opt-In)
-
-Check which files need uploading to Google Drive or NotebookLM (requires `sync.<target>.enabled: true` in `course_config.json`):
-
-```bash
-python "<PLUGIN_ROOT>/scripts/course_sync.py" sync-plan \
-  --course-dir "~/Documents/Brightspace-Courses/COURSE101" \
-  --target notebooklm
-```
-
-After uploading a topic externally, record its synced hash:
-
-```bash
-python "<PLUGIN_ROOT>/scripts/course_sync.py" mark-synced \
-  --course-dir "~/Documents/Brightspace-Courses/COURSE101" \
-  --target notebooklm \
-  --topic-id "1001" \
-  --remote-id "source-id-if-applicable"
-```
-
-## 4. Workspace Rules for Claude Code
-
-When working inside `~/Documents/Brightspace-Courses/<COURSE_CODE>/`:
-
-1. **Inspect `sync_report.md` and `manifest.json` first**: Check which items succeeded (`downloaded`, `extracted_html`) and which need manual download (`needs_manual_action`).
-2. **Never scrape assessments**: Items marked `excluded_assessment` (quizzes, exams, surveys) must remain excluded from study automation and queries.
-3. **Preserve `locked: true` paths**: Do not rename or relocate files whose manifest entry has `locked: true`.
-4. **Keep primary sources isolated**: Only `sources/` and `pages/` contain primary course files. Write generated summaries, drills, or flashcards into `notes/`, and formatting Style Cards into `style-guides/`.
-5. **Verify `.docx` formatting edits**: Run `python "<PLUGIN_ROOT>/scripts/diff_docx.py" original.docx revised.docx` after formatting edits so teammate wording stays intact.

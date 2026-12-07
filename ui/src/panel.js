@@ -36,6 +36,7 @@ const NLM_ALLOWED_EXTS = new Set([
 const els = {
   lockBadge: document.getElementById("lock-badge"),
   poolBadge: document.getElementById("pool-badge"),
+  quotaBadge: document.getElementById("quota-badge"),
   screensBadge: document.getElementById("screens-badge"),
   activeCount: document.getElementById("active-count"),
   controls: document.getElementById("controls"),
@@ -61,6 +62,18 @@ const els = {
   syncNlmBtn: document.getElementById("sync-nlm-btn"),
   openIndexBtn: document.getElementById("open-index-btn"),
   instructionsBtn: document.getElementById("instructions-btn"),
+  customChatBar: document.getElementById("custom-chat-bar"),
+  customChatInput: document.getElementById("custom-chat-input"),
+  sendChatBtn: document.getElementById("send-chat-btn"),
+  studioBtn: document.getElementById("studio-btn"),
+  studioDrawer: document.getElementById("studio-drawer"),
+  closeStudioBtn: document.getElementById("close-studio-btn"),
+  studioType: document.getElementById("studio-type"),
+  studioLanguage: document.getElementById("studio-language"),
+  studioStyleRow: document.getElementById("studio-style-row"),
+  studioVideoStyle: document.getElementById("studio-video-style"),
+  studioFocus: document.getElementById("studio-focus"),
+  studioGenerateBtn: document.getElementById("studio-generate-btn"),
 };
 
 let currentState = null;
@@ -138,6 +151,7 @@ function renderStatusStrip(state) {
     els.lockBadge.className = "badge badge-neutral";
     els.lockBadge.textContent = "UNLOCKED · No Course";
     els.poolBadge.textContent = "Antigravity Local";
+    els.quotaBadge.classList.add("hidden");
     els.screensBadge.classList.add("hidden");
     els.activeCount.textContent = "0 / 0 sources";
     return;
@@ -160,6 +174,17 @@ function renderStatusStrip(state) {
 
   const mode = state.config?.source_lock_mode || lock.lock_mode || "local_only";
   els.poolBadge.textContent = lock.quota_pool_label || quotaPoolFallback(mode);
+
+  const usage = lock.last_usage;
+  if (usage && (usage.five_hour_used_pct != null || usage.weekly_used_pct != null)) {
+    const fh = Math.round(Number(usage.five_hour_used_pct || 0));
+    const wk = Math.round(Number(usage.weekly_used_pct || 0));
+    els.quotaBadge.classList.remove("hidden");
+    els.quotaBadge.className = `badge ${fh >= 80 || wk >= 80 ? "badge-warning" : "badge-neutral"}`;
+    els.quotaBadge.textContent = `NLM 5h: ${fh}% · Wk: ${wk}%`;
+  } else {
+    els.quotaBadge.classList.add("hidden");
+  }
 
   const screen = lock.screen_summary || state.manifest?.screen_summary || {};
   if (Object.keys(screen).length > 0) {
@@ -374,6 +399,8 @@ function renderSources(state) {
       if (nlmEnabled && canToggle && item.active_for_query) {
         const nlmSynced = item.sha256 && item.notebooklm_synced_sha256 === item.sha256;
         pills.appendChild(makePill(nlmSynced ? "NLM" : "NLM Pending", nlmSynced ? "ok" : "warn"));
+      } else if (nlmEnabled && item.notebooklm_synced_sha256 && !item.active_for_query) {
+        pills.appendChild(makePill("NLM Remove", "warn"));
       }
 
       row.append(main, pills);
@@ -395,10 +422,14 @@ function renderFooter(state) {
   els.pinContextBtn.classList.toggle("hidden", !canContext);
   els.queryNlmBtn.classList.toggle("hidden", !canMessage);
   els.syncNlmBtn.classList.toggle("hidden", !(canMessage && (nlmEnabled || pending > 0)));
+  els.studioBtn.classList.toggle("hidden", !canMessage);
+  els.customChatBar.classList.toggle("hidden", !(canMessage && hasCourse));
 
   els.pinContextBtn.disabled = !hasCourse;
   els.queryNlmBtn.disabled = !hasCourse;
   els.syncNlmBtn.disabled = !hasCourse;
+  els.studioBtn.disabled = !hasCourse;
+  els.sendChatBtn.disabled = !hasCourse;
   els.openIndexBtn.disabled = !hasCourse;
   els.instructionsBtn.disabled = !hasCourse;
 }
@@ -540,12 +571,58 @@ async function queryLockedNotebookLM() {
 async function syncPendingToNotebookLM() {
   if (!currentState?.course_dir || !currentState?.config) return;
   const code = currentState.config.course_code || "course";
-  const prompt = `Run course-cloud-sync for ${code} at "${currentState.course_dir}" to upload pending primary sources to NotebookLM and update manifest sync state.`;
+  const prompt = `Run course-cloud-sync for ${code} at "${currentState.course_dir}" to sync NotebookLM additions and removals, refresh custom instructions, and clear stale chat history.`;
   const res = await app.sendMessage({
     role: "user",
     content: [{ type: "text", text: prompt }],
   });
   if (res?.isError) showNotice("Host rejected sync message.");
+}
+
+async function sendCustomNotebookPrompt() {
+  if (!currentState?.config) return;
+  const q = els.customChatInput.value.trim();
+  if (!q) return;
+  const code = currentState.config.course_code || "course";
+  const url = currentState.config.sync?.notebooklm?.notebook_url || "";
+  const prompt = url
+    ? `Using the locked NotebookLM notebook (${url}) for ${code}, answer this strictly from primary sources via notebook_ask: ${q}`
+    : `Answer this for ${code} using COURSE_INDEX.md and primary sources: ${q}`;
+  const res = await app.sendMessage({
+    role: "user",
+    content: [{ type: "text", text: prompt }],
+  });
+  if (res?.isError) {
+    showNotice("Host rejected chat message.");
+  } else {
+    els.customChatInput.value = "";
+  }
+}
+
+async function generateStudioArtifact() {
+  if (!currentState?.course_dir || !currentState?.config) return;
+  const code = currentState.config.course_code || "course";
+  const url = currentState.config.sync?.notebooklm?.notebook_url || "(create or configure notebook first)";
+  const kind = els.studioType.value;
+  const lang = els.studioLanguage.value.trim() || "English";
+  const style = els.studioVideoStyle.value;
+  const focus = els.studioFocus.value.trim();
+  const extras = [
+    `content_type=${kind}`,
+    `language=${lang}`,
+    kind === "video" ? `video_style=${style}` : "",
+    focus ? `focus="${focus}"` : "",
+  ].filter(Boolean).join(", ");
+  const prompt = `Run notebook-studio for ${code} at "${currentState.course_dir}" using notebook ${url} with options: ${extras}. Save outputs under notes/study-sets/ and refresh record-nlm-usage.`;
+  const res = await app.sendMessage({
+    role: "user",
+    content: [{ type: "text", text: prompt }],
+  });
+  if (res?.isError) {
+    showNotice("Host rejected Studio command.");
+  } else {
+    els.studioDrawer.classList.add("hidden");
+  }
 }
 
 async function openInstructionsDrawer() {
@@ -579,6 +656,16 @@ els.openIndexBtn.addEventListener("click", () => {
   }
 });
 els.instructionsBtn.addEventListener("click", openInstructionsDrawer);
+els.sendChatBtn.addEventListener("click", sendCustomNotebookPrompt);
+els.customChatInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") sendCustomNotebookPrompt();
+});
+els.studioBtn.addEventListener("click", () => els.studioDrawer.classList.toggle("hidden"));
+els.closeStudioBtn.addEventListener("click", () => els.studioDrawer.classList.add("hidden"));
+els.studioType.addEventListener("change", () => {
+  els.studioStyleRow.classList.toggle("hidden", els.studioType.value !== "video");
+});
+els.studioGenerateBtn.addEventListener("click", generateStudioArtifact);
 els.closeInstructionsBtn.addEventListener("click", () =>
   els.instructionsDrawer.classList.add("hidden"),
 );
@@ -592,7 +679,7 @@ els.copyInstructionsBtn.addEventListener("click", async () => {
   }
 });
 
-const app = new App({ name: "Study Sources", version: "0.1.0" }, {});
+const app = new App({ name: "Study Sources", version: "0.3.0" }, {});
 
 app.ontoolinput = () => {
   els.lockBadge.textContent = "Loading course...";

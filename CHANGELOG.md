@@ -2,6 +2,23 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.3.0] - 2026-12-06
+
+### Added
+- **Google Drive 2-Bucket Split (`sync-plan --target google_drive`):** Splits Drive uploads into a flat `NotebookLM-Sources/` bucket (with collision-free `P_<module>_<file>.md` page names ready for 1-click `Ctrl+A` NotebookLM Drive import or sequential Drive-ID linking) and categorized `Extra-Not-In-Notebook/` subfolders (`drive_bucket`, `drive_subpath`, `drive_upload_name`).
+- **NotebookLM Studio Generator & Custom Chat Bar (`skills/notebook-studio/SKILL.md`, `ui/`):** Added a collapsible Studio Generate drawer in the Study Sources side panel covering all 9 NotebookLM outputs (`flashcards`, `quiz`, `mind_map`, `audio_overview`, `video`, `presentation`, `report`, `infographic`, `data_table`) with optional `focus`, `language`, and `video_style` fields, plus an inline Custom Chat bar dispatching grounded `notebook_ask` prompts.
+- **3-Pool Quota Router & Cached `get_usage` Badge (`record-nlm-usage`):** Embedded Antigravity/NotebookLM/Gemini stage routing guidance in course `AGENTS.md`, skills, and `README.md`, and surfaced live cached NotebookLM `5h` / `Wk` quota percentages in the Study Sources status strip.
+- **Claude Code Slash-Command Parity (`extensions/claude-code/`):** Auto-scaffolds a Claude-native `CLAUDE.md` (`local_only` grounding) plus five `.claude/commands/*.md` slash commands (`/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split`) during `course_sync.py init`.
+- **Two-Way NotebookLM Sync & Remove Tracking:** Added `to_remove` / `remove_count`, `notebooklm_source_id` tracking, `--removed` and `--clear-chat-reset` flags on `mark-synced`, and an `NLM Remove` pill in Study Sources.
+
+### Fixed
+- **Installer Resilience (`install.ps1`, `install.sh`):** Upgraded non-git and locked Windows plugin directories in place, removed junctions safely, added GitHub ZIP/tarball fallback when `git` is missing or blocked, skipped Windows Store `python.exe` stubs, and wrote BOM-less UTF-8 `mcp_config.json`.
+- **Brightspace `ContentService` Video Screening:** Classified Brightspace Media Library (`TypeIdentifier: "ContentService"`) recordings in Screen 1 `_is_video_topic` (live verified on `MAT2384`: `21` videos bookmarked, `0` manual-action flags).
+- **Drive Path-Traversal & Bundle Persistence:** Enforced `is_primary_local_path()` in Google Drive `sync-plan`, preserved valid `ModuleBundle` items across subsequent `ingest` runs, and sequentially avoided shared NotebookLM Add Sources modal races.
+
+### Verified
+- Full `unittest` suite (`18/18` passing), clean `MAT2384` re-ingest (`64` PDFs + `21` bookmarked videos), live Study Sources lock verification, and live NotebookLM RPC `notebook_copy` + wipe, Drive-linked `source_add`, `generate_study_aid` flashcards, `notebook_ask`, `delete_chat_history`, and `get_usage` on `GNG5301-609656`.
+
 ## [0.2.0] - 2026-12-06
 
 ### Added

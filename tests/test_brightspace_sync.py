@@ -766,6 +766,184 @@ class CourseSyncTests(unittest.TestCase):
             "INFO_Mid-Term-Guidelines-Instructions.docx",
         )
 
+    def test_v030_contentservice_bundle_preservation_drive_guard_and_two_way_nlm(self) -> None:
+        course_dir = self._init_course("NLM300")
+        cfg_path = course_dir / "course_config.json"
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg["source_lock_mode"] = "strict_notebooklm"
+        cfg["sync"]["notebooklm"]["enabled"] = True
+        cfg["sync"]["notebooklm"]["notebook_url"] = "https://notebooklm.google.com/notebook/test-300"
+        cfg["sync"]["google_drive"]["enabled"] = True
+        cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+        dl_dir = self.tmp / "dl300"
+        dl_dir.mkdir(parents=True, exist_ok=True)
+        make_minimal_pdf(dl_dir / "L01.pdf", title="Lecture 1")
+        html_dir = self.tmp / "html300"
+        html_dir.mkdir(parents=True, exist_ok=True)
+        (html_dir / "p1.html").write_text("<p>Alpha</p>", encoding="utf-8")
+        (html_dir / "p2.html").write_text("<p>Beta</p>", encoding="utf-8")
+
+        toc = {
+            "Modules": [
+                {
+                    "ModuleId": 100,
+                    "Title": "Week 1",
+                    "Description": {"Html": ""},
+                    "Modules": [],
+                    "Topics": [
+                        {
+                            "TopicId": "doc-1",
+                            "Title": "Lecture 1",
+                            "TypeIdentifier": "File",
+                            "Url": "/content/L01.pdf",
+                        },
+                        {
+                            "TopicId": "vid-1",
+                            "Title": "Recorded Lecture",
+                            "TypeIdentifier": "ContentService",
+                            "Url": "/d2l/le/content/300/topics/1",
+                        },
+                        {
+                            "TopicId": "p1",
+                            "Title": "Note 1",
+                            "TypeIdentifier": "File",
+                            "Url": "/content/p1.html",
+                        },
+                        {
+                            "TopicId": "p2",
+                            "Title": "Note 2",
+                            "TypeIdentifier": "File",
+                            "Url": "/content/p2.html",
+                        },
+                    ],
+                }
+            ]
+        }
+        toc_path = self.tmp / "toc300.json"
+        toc_path.write_text(json.dumps(toc), encoding="utf-8")
+
+        rc_scr, scr_out = self._run_cli(["screen-toc", "--course-dir", str(course_dir), "--toc", str(toc_path)])
+        self.assertEqual(rc_scr, 0)
+        self.assertEqual(json.loads(scr_out)["counts"]["video_bookmarked"], 1)
+
+        rc_ing, _ = self._run_cli(["ingest", "--course-dir", str(course_dir), "--toc", str(toc_path), "--downloads-dir", str(dl_dir), "--html-dir", str(html_dir)])
+        self.assertEqual(rc_ing, 0)
+        _, manifest = course_sync.load_course_state(course_dir)
+        self.assertEqual(manifest["screen_summary"]["screen1_videos_bookmarked"], 1)
+        self.assertEqual(manifest["items"]["vid-1"]["status"], "external_link_logged")
+
+        # Bundle p1+p2, then re-ingest cleanly and confirm ModuleBundle survives
+        rc_b, _ = self._run_cli(["bundle-nlm", "--course-dir", str(course_dir), "--max-sources", "45"])
+        self.assertEqual(rc_b, 0)
+        empty_dl = self.tmp / "empty300"
+        empty_dl.mkdir(exist_ok=True)
+        rc_ing2, _ = self._run_cli(["ingest", "--course-dir", str(course_dir), "--toc", str(toc_path), "--downloads-dir", str(empty_dl)])
+        self.assertEqual(rc_ing2, 0)
+        _, m2 = course_sync.load_course_state(course_dir)
+        bundles = [tid for tid, it in m2["items"].items() if it.get("type_identifier") == "ModuleBundle"]
+        self.assertEqual(len(bundles), 1)
+
+        # Two-way NLM sync + Drive traversal guard
+        rc_ms, _ = self._run_cli([
+            "mark-synced", "--course-dir", str(course_dir), "--target", "notebooklm",
+            "--topic-id", "doc-1", "--remote-id", "nlm_src_1",
+        ])
+        self.assertEqual(rc_ms, 0)
+        _, m3 = course_sync.load_course_state(course_dir)
+        self.assertEqual(m3["items"]["doc-1"]["notebooklm_source_id"], "nlm_src_1")
+
+        # Uncheck doc-1 -> pending removal & Sync Pending lock label
+        m3["items"]["doc-1"]["active_for_query"] = False
+        m3["items"]["evil"] = {
+            "topic_id": "evil",
+            "local_path": "sources/../course_config.json",
+            "sha256": "abc123",
+            "active_for_query": False,
+            "is_primary_source": False,
+        }
+        course_sync.save_json_atomic(course_dir / "manifest.json", m3)
+
+        lock_st = course_sync.compute_lock_status(course_dir)
+        self.assertEqual(lock_st["pending_nlm_remove_count"], 1)
+        self.assertIn("Sync Pending", lock_st["status_label"])
+
+        rc_pl, pl_out = self._run_cli(["sync-plan", "--course-dir", str(course_dir), "--target", "notebooklm"])
+        self.assertEqual(rc_pl, 0)
+        nlm_pl = json.loads(pl_out)
+        self.assertEqual(nlm_pl["remove_count"], 1)
+        self.assertEqual(nlm_pl["to_remove"][0]["topic_id"], "doc-1")
+
+        rc_drv, drv_out = self._run_cli(["sync-plan", "--course-dir", str(course_dir), "--target", "google_drive"])
+        self.assertEqual(rc_drv, 0)
+        self.assertNotIn("evil", [i["topic_id"] for i in json.loads(drv_out)["items"]])
+
+        rc_rm, _ = self._run_cli([
+            "mark-synced", "--course-dir", str(course_dir), "--target", "notebooklm",
+            "--topic-id", "doc-1", "--removed",
+        ])
+        self.assertEqual(rc_rm, 0)
+        _, m4 = course_sync.load_course_state(course_dir)
+        self.assertIsNone(m4["items"]["doc-1"]["notebooklm_synced_sha256"])
+        self.assertIsNone(m4["items"]["doc-1"]["notebooklm_source_id"])
+
+        rc_clr, _ = self._run_cli([
+            "mark-synced", "--course-dir", str(course_dir), "--target", "notebooklm", "--clear-chat-reset",
+        ])
+        self.assertEqual(rc_clr, 0)
+        cfg_after, _ = course_sync.load_course_state(course_dir)
+        self.assertFalse(cfg_after["sync"]["notebooklm"]["sources_dirty_chat_reset_needed"])
+
+    def test_v030_drive_two_bucket_split_quota_telemetry_and_claude_scaffolding(self) -> None:
+        course_dir = self._init_course("CLS300")
+        cfg_path = course_dir / "course_config.json"
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg["sync"]["google_drive"]["enabled"] = True
+        cfg["sync"]["notebooklm"]["enabled"] = True
+        cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+        # Verify distinct CLAUDE.md and .claude/commands/*.md scaffolded
+        self.assertIn("3-Pool Quota Router", (course_dir / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn("local_only", (course_dir / "CLAUDE.md").read_text(encoding="utf-8"))
+        for cmd in ("course-ingest.md", "course-qa.md", "study-sets.md", "style-diff.md", "drive-split.md"):
+            self.assertTrue((course_dir / ".claude" / "commands" / cmd).is_file(), f"Missing {cmd}")
+
+        # Verify Drive 2-bucket split names
+        _, manifest = course_sync.load_course_state(course_dir)
+        manifest["items"]["t_pdf"] = {
+            "topic_id": "t_pdf", "category": "01-Lectures", "local_path": "sources/01-Lectures/L01_Intro.pdf",
+            "sha256": "aaa", "active_for_query": True, "is_primary_source": True, "drive_file_id": None, "drive_synced_sha256": None,
+        }
+        manifest["items"]["t_md"] = {
+            "topic_id": "t_md", "category": "pages", "local_path": "pages/week-1/index.md",
+            "sha256": "bbb", "active_for_query": True, "is_primary_source": True, "drive_file_id": None, "drive_synced_sha256": None,
+        }
+        manifest["items"]["t_xlsx"] = {
+            "topic_id": "t_xlsx", "category": "02-Tutorials-Labs", "local_path": "sources/02-Tutorials-Labs/T01_Sheet.xlsx",
+            "sha256": "ccc", "active_for_query": False, "is_primary_source": True, "drive_file_id": None, "drive_synced_sha256": None,
+        }
+        course_sync.save_json_atomic(course_dir / "manifest.json", manifest)
+
+        rc_drv, drv_out = self._run_cli(["sync-plan", "--course-dir", str(course_dir), "--target", "google_drive"])
+        self.assertEqual(rc_drv, 0)
+        drv = json.loads(drv_out)
+        self.assertEqual(drv["nlm_bucket_count"], 2)
+        self.assertEqual(drv["extra_bucket_count"], 1)
+        by_id = {i["topic_id"]: i for i in drv["items"]}
+        self.assertEqual(by_id["t_md"]["drive_bucket"], "NotebookLM-Sources")
+        self.assertEqual(by_id["t_md"]["drive_upload_name"], "P_week-1_index.md")
+        self.assertEqual(by_id["t_xlsx"]["drive_bucket"], "Extra-Not-In-Notebook")
+        self.assertEqual(by_id["t_xlsx"]["drive_subpath"], "02-Tutorials-Labs")
+
+        # Verify record-nlm-usage persists into compute_lock_status
+        rc_u, _ = self._run_cli([
+            "record-nlm-usage", "--course-dir", str(course_dir), "--five-hour", "12.5", "--weekly", "25.0",
+        ])
+        self.assertEqual(rc_u, 0)
+        lock = course_sync.compute_lock_status(course_dir)
+        self.assertEqual(lock["last_usage"]["five_hour_used_pct"], 12.5)
+        self.assertEqual(lock["last_usage"]["weekly_used_pct"], 25.0)
+
 
 if __name__ == "__main__":
     unittest.main()

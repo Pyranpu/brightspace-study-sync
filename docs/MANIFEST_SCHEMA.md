@@ -18,10 +18,14 @@ Stored at `<course_dir>/course_config.json`. Controls course metadata, source lo
 | `source_lock_mode` | string | Enum: `"strict_notebooklm"`, `"local_and_notebooklm"`, `"local_only"`. |
 | `sync.google_drive.enabled` | boolean | Opt-in flag for Google Drive sync (default `false`). |
 | `sync.google_drive.folder_id` | string or null | Target Google Drive root folder ID. |
+| `sync.google_drive.nlm_folder_id` | string or null | Flat `NotebookLM-Sources/` Drive folder ID for 1-click import or sequential linking. |
+| `sync.google_drive.extra_folder_id` | string or null | Categorized `Extra-Not-In-Notebook/` Drive folder ID. |
 | `sync.google_drive.folder_name` | string | Target Google Drive folder name. |
 | `sync.notebooklm.enabled` | boolean | Opt-in flag for NotebookLM sync (default `false`). |
 | `sync.notebooklm.notebook_id` | string or null | NotebookLM notebook ID. |
 | `sync.notebooklm.notebook_url` | string or null | NotebookLM notebook URL. |
+| `sync.notebooklm.max_sources` | integer | Active source warning threshold (default `45`, up to `300` on Pro accounts). |
+| `sync.notebooklm.last_usage` | object or null | Cached `get_usage` snapshot (`five_hour_used_pct`, `weekly_used_pct`, `resets_at`, `updated_at`). |
 | `sync.notebooklm.sources_dirty_chat_reset_needed` | boolean | Set to `true` when active sources change while NotebookLM is enabled; reminds the user to clear stale NotebookLM chat history. |
 
 ### Example `course_config.json`
@@ -88,6 +92,7 @@ Stored at `<course_dir>/manifest.json`. Tracks every discovered Brightspace topi
 | `drive_file_id` | string or null | Google Drive file ID recorded by `mark-synced --target google_drive`. |
 | `drive_synced_sha256` | string or null | `sha256` value at last Google Drive upload. |
 | `notebooklm_synced_sha256` | string or null | `sha256` value at last NotebookLM upload. |
+| `notebooklm_source_id` | string or null | Remote NotebookLM source ID recorded by `mark-synced --target notebooklm --remote-id <id>`. |
 | `notes` | string | Diagnostic note (for example assessment exclusion reason or manual action details). |
 
 ### Status Enum Semantics
@@ -169,7 +174,7 @@ Category prefixes used by deterministic renaming:
 
 ### `sync-plan`
 
-Outputs a JSON object `{"target": ..., "course_code": ..., "count": ..., "items": [...]}` of pending items for the requested target. If `sync.<target>.enabled` is `false`, prints an opt-in message and exits with status code `2`. For `notebooklm`, also writes `<course_dir>/notebooklm_custom_instructions.txt` (<= 10,000 characters).
+Outputs a JSON object `{"target": ..., "course_code": ..., "count": ..., "items": [...]}` of pending items for the requested target. When `target` is `"google_drive"`, includes `nlm_bucket_count`, `extra_bucket_count`, and per-item `drive_bucket`, `drive_subpath`, and collision-free `drive_upload_name`. When `target` is `"notebooklm"`, includes `remove_count`, `to_remove`, per-item `drive_url`, `total_eligible_active`, `recommended_max_sources`, and `over_source_cap`, and writes `<course_dir>/notebooklm_custom_instructions.txt` (<= 10,000 characters). If `sync.<target>.enabled` is `false`, prints an opt-in message and exits with status code `2`.
 
 ```bash
 python scripts/course_sync.py sync-plan \
@@ -177,16 +182,31 @@ python scripts/course_sync.py sync-plan \
   --target <google_drive|notebooklm>
 ```
 
+### `record-nlm-usage`
+
+Saves a cached `get_usage` snapshot (`five_hour_used_pct`, `weekly_used_pct`, `resets_at`) into `course_config.json` (and optionally sibling course workspaces via `--all-courses`) so the Study Sources panel displays current NotebookLM quota headroom.
+
+```bash
+python scripts/course_sync.py record-nlm-usage \
+  --course-dir <dir> \
+  --five-hour <pct> \
+  --weekly <pct> \
+  [--resets-at <iso>] \
+  [--all-courses]
+```
+
 ### `mark-synced`
 
-Updates `drive_synced_sha256` (and optional `drive_file_id`) or `notebooklm_synced_sha256` for a `topic_id` in `manifest.json`.
+Updates `drive_synced_sha256` (`drive_file_id`) or `notebooklm_synced_sha256` (`notebooklm_source_id`) for a `topic_id`, clears sync fields on `--removed`, or resets `sources_dirty_chat_reset_needed` with `--clear-chat-reset`.
 
 ```bash
 python scripts/course_sync.py mark-synced \
   --course-dir <dir> \
   --target <google_drive|notebooklm> \
-  --topic-id <id> \
-  [--remote-id <id>]
+  [--topic-id <id>] \
+  [--remote-id <id>] \
+  [--removed] \
+  [--clear-chat-reset]
 ```
 
 ### `report`

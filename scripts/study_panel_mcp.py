@@ -25,7 +25,7 @@ from course_sync import (  # noqa: E402
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
 PANEL_HTML_PATH = SCRIPTS_DIR.parent / "ui" / "dist" / "panel.html"
 VALID_LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
-SERVER_INFO = {"name": "brightspace-study-sync-panel", "version": "0.1.0"}
+SERVER_INFO = {"name": "brightspace-study-sync-panel", "version": "0.3.0"}
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
