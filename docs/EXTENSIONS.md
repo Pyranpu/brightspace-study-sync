@@ -45,3 +45,8 @@ Every extension must read `<course_dir>/course_config.json` and `<course_dir>/ma
   ```bash
   python "<PLUGIN_ROOT>/scripts/diff_docx.py" original.docx revised.docx
   ```
+
+### 5. Gemini Prompt-Refinement State (`sync.gemini_web` & `.brightspace-sync/gemini_refinements/`)
+
+- Course workspaces store Gemini web bridge state (`thread_url`, `session_mode`, `status`, `last_refined_at`, `last_entry_id`, `last_prompt`, `default_triggers`) under `sync.gemini_web` inside `course_config.json` (non-course folders fall back to `.brightspace-sync/gemini_state.json`).
+- Handoff bundles (`*.handoff.md`) and logged responses (`*.json`) live under `.brightspace-sync/gemini_refinements/`, which is gitignored and excluded from `NOTEBOOKLM_FORBIDDEN_PATHS` so internal refinement logs never leak into NotebookLM Sources.

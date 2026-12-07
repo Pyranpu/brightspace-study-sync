@@ -528,6 +528,54 @@ class StudyPanelMcpTests(unittest.TestCase):
                 )["result"]
                 self.assertTrue(read_bad.get("isError"))
 
+    def test_gemini_state_and_prefs_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile_path = root / "profile.json"
+            cdir = _make_course_fixture(root, "GEM201")
+            with mock.patch.dict(os.environ, {"BRIGHTSPACE_PROFILE_PATH": str(profile_path)}):
+                init_state = spm.build_state(str(cdir), str(root))
+                self.assertIn("gemini", init_state)
+                self.assertIn("gemini_history", init_state)
+                self.assertEqual(init_state["gemini"]["session_mode"], "continue")
+
+                updated = spm.handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 301,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "app_set_gemini_prefs",
+                            "arguments": {
+                                "course_dir": str(cdir),
+                                "session_mode": "new",
+                                "thread_url": "https://gemini.google.com/app/xyz",
+                                "default_triggers": ["`/plan`", "@match-my-writing-style"],
+                            },
+                        },
+                    }
+                )["result"]["structuredContent"]
+                self.assertEqual(updated["gemini"]["session_mode"], "new")
+                self.assertEqual(updated["gemini"]["thread_url"], "https://gemini.google.com/app/xyz")
+                self.assertEqual(updated["gemini"]["default_triggers"], ["/plan", "@match-my-writing-style"])
+
+                cleared = spm.handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 302,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "app_set_gemini_prefs",
+                            "arguments": {
+                                "course_dir": str(cdir),
+                                "clear_prompt": True,
+                            },
+                        },
+                    }
+                )["result"]["structuredContent"]
+                self.assertEqual(cleared["gemini"]["last_prompt"], "")
+                self.assertEqual(cleared["gemini"]["status"], "connected")
+
 
 if __name__ == "__main__":
     unittest.main()

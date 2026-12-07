@@ -1,7 +1,7 @@
 {
   "name": "brightspace-study-sync",
   "displayName": "Brightspace Study Sync",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Sync Brightspace courses and Google Drive folders into clean study workspaces with 3-gate screening, optional Notion Course Hubs, NotebookLM source locking, and personal Style Cards.",
   "author": {
     "name": "Pyranpu",

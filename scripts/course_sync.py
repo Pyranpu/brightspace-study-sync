@@ -81,6 +81,7 @@ NOTEBOOKLM_FORBIDDEN_PATHS = (
     "DEADLINES.md",
     "course.ics",
     "notebooklm_custom_instructions.txt",
+    ".brightspace-sync",
 )
 
 LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
@@ -1573,6 +1574,21 @@ def _default_config(
                 "last_usage": None,
                 "sources_dirty_chat_reset_needed": False,
             },
+            "gemini_web": {
+                "thread_url": "",
+                "session_mode": "continue",
+                "status": "idle",
+                "status_message": "",
+                "last_refined_at": None,
+                "last_entry_id": None,
+                "last_prompt": "",
+                "default_triggers": [
+                    "/plan",
+                    "/ponytail-review",
+                    "/grill-me",
+                    "@match-my-writing-style",
+                ],
+            },
         },
     }
 
@@ -1616,7 +1632,7 @@ def _render_course_claude_md(course_code: str, title: str) -> str:
         "- Always read `COURSE_INDEX.md` and `notes/summaries/` first for fast orientation, then verify details in `sources/` and `pages/`.\n"
         "- Graded quizzes, exams, and timed assessments are excluded and must never be scraped.\n"
         "- Keep `sources/` and `pages/` clean; write study outputs into `notes/study-sets/` and rubrics into `style-guides/`.\n"
-        "- Available project slash commands in `.claude/commands/`: `/course-init`, `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split` (plus subagents in `.claude/agents/`).\n"
+        "- Available project slash commands in `.claude/commands/`: `/course-init`, `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split`, `/gemini-refine` (plus subagents in `.claude/agents/`).\n"
     )
 
 
@@ -1625,6 +1641,7 @@ def _render_gitignore() -> str:
         "sources/\n"
         "pages/\n"
         ".sync_staging/\n"
+        ".brightspace-sync/\n"
         "*.pdf\n"
         "*.pptx\n"
         "*.docx\n"

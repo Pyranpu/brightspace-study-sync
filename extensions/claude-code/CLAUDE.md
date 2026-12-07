@@ -50,8 +50,8 @@ claude
 
 ## 3. Supported in Claude Code vs. Antigravity-Only
 
-- **Supported in Claude Code:** Python 3 stdlib scripts (`course_sync.py`, `diff_docx.py`), `CLAUDE.md`, `.claude/commands/` (`/course-init`, `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split`), `.claude/agents/` (`brightspace-sync-worker`, `brightspace-study-prep`), local 3-gate `ingest`, `local_only` Q&A, Anki CSV / study-set generation (`notes/study-sets/`), single-folder Google Drive `drive-upload` (if `gdrive` CLI is configured), and `.docx` formatting diffing.
-- **Antigravity-only:** The **Study Sources** interactive side panel (`study_panel_mcp.py`, `ui/dist/panel.html` / `ui://` MCP App host), Antigravity's built-in `browser` subagent for automatic Brightspace scraping, and Antigravity's plugin-managed `notebooklm` / `gdrive` accounts and 3-pool quota router. In Claude Code, download Brightspace files manually into `.sync_staging/` or connect your own MCP tools.
+- **Supported in Claude Code:** Python 3 stdlib scripts (`course_sync.py`, `diff_docx.py`, `gemini_refine.py`), `CLAUDE.md`, `.claude/commands/` (`/course-init`, `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split`, `/gemini-refine`), `.claude/agents/` (`brightspace-sync-worker`, `brightspace-study-prep`), local 3-gate `ingest`, `local_only` Q&A, local Gemini handoff packaging (`--claude-fallback`), Anki CSV / study-set generation (`notes/study-sets/`), single-folder Google Drive `drive-upload` (if `gdrive` CLI is configured), and `.docx` formatting diffing.
+- **Antigravity-only:** The **Study Sources** interactive side panel (`study_panel_mcp.py`, `ui/dist/panel.html` / `ui://` MCP App host), Antigravity's built-in `browser` subagent for automatic Brightspace scraping and live Gemini web round-trips, and Antigravity's plugin-managed `notebooklm` / `gdrive` accounts and 3-pool quota router. In Claude Code, `/gemini-refine` packages the exact handoff packet locally (saving to `.brightspace-sync/gemini_refinements/` and copying to clipboard when available) for manual paste into Gemini web.
 
 ## 4. Capability Parity Matrix
 
@@ -64,7 +64,8 @@ claude
 | Reusable Subagents (`brightspace-sync-worker`, `brightspace-study-prep`) | Yes (`agents/`) | Yes (`.claude/agents/`) | Bundled in plugin and scaffolded by `course_sync.py init` |
 | Study Sets (Anki CSV, drills, cheat sheets under `notes/study-sets/`) | Yes (or via NotebookLM Studio) | Yes (`local_only`) | Grounded directly in `sources/` and `pages/` |
 | Format-Only `.docx` Diff (`diff_docx.py`) | Yes | Yes | Exact paragraph diff and HTML report |
-| Study Sources Side Panel (`ui://`) + `browser` subagent + plugin `notebooklm` / `gdrive` | Yes | No | Antigravity-only host UI, browser scraper, and managed accounts |
+| Gemini Prompt-Refinement Bridge (`/gemini-refine`) | Yes (Browser Bridge + Sidebar) | Local Fallback (`--claude-fallback`) | Packages packet locally in Claude Code for manual Gemini web paste |
+| Study Sources Side Panel (`ui://`) + `browser` subagent + plugin `notebooklm` / `gdrive` | Yes | No | Antigravity-only host UI, browser automation, and managed accounts |
 
 ## 5. Available Slash Commands
 
@@ -74,3 +75,4 @@ claude
 - `/study-sets`: Build Anki CSV flashcards, practice drills, and cheat sheets under `notes/study-sets/`.
 - `/style-diff`: Audit `.docx` formatting edits with `scripts/diff_docx.py` so teammate wording stays untouched.
 - `/drive-split`: Inspect `sync-plan --target google_drive` and run `drive-upload` into your single `<COURSE_CODE>` Drive folder.
+- `/gemini-refine`: Package rough feedback + output context locally (`gemini_refine.py package --claude-fallback --copy`) for manual paste into Gemini web.

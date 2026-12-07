@@ -2,6 +2,20 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.5.2] - 2026-12-07
+
+### Added
+- **Gemini Prompt-Refinement Bridge (`scripts/gemini_refine.py`, `skills/gemini-refine/SKILL.md`):** Added an in-Antigravity `/gemini-refine` loop that packages the latest Antigravity output (trimmed cleanly within a character budget) and user feedback comments using Python 3 stdlib, dispatches them to `gemini.google.com` over the user's authenticated browser session without a paid API key, supports both **Continue current Gemini thread** and **Start fresh Gemini chat**, and stops at a strict preview-and-approval gate before running.
+- **Bare Trigger Validation & Local Refinement History (`.brightspace-sync/gemini_refinements/`):** Added `sanitize_returned_prompt` and `validate_bare_triggers` so returned `/plan`, `/ponytail-review`, `/grill-me`, and `@match-my-writing-style` triggers stay bare (never wrapped in backticks or quotes), while logging each handoff bundle and response locally and persisting `sync.gemini_web` state across reloads.
+- **Study Sources Sidebar Gemini Controls (`scripts/study_panel_mcp.py`, `ui/src/`, `ui/dist/panel.html`):** Added live Gemini bridge status pills (`Connected to Gemini`, `Waiting for Gemini`, `Prompt Ready`, `Sign-In Needed`, `Local Packager`), a **Refine in Gemini** drawer with thread-mode toggle, bare-trigger pills, comment input, and a returned-prompt preview card with **Copy**, **Approve & Run**, **Send Another Comment**, and **Clear** actions backed by `app_set_gemini_prefs`.
+- **Claude Code Local Fallback (`extensions/claude-code/.claude/commands/gemini-refine.md`):** Added `/gemini-refine` for Claude Code using `--claude-fallback --copy` to package and log the exact handoff packet locally for manual paste into Gemini web.
+
+### Changed
+- **`/setup` & Workspace Guards (`skills/setup/SKILL.md`, `scripts/course_sync.py`, `README.md`, `docs/EXTENSIONS.md`):** Added silent Gemini web bridge detection to `/setup` Step A, grouped `/gemini-refine` under **Plan and refine on Gemini's quota** above the NotebookLM group, excluded `.brightspace-sync` from NotebookLM Sources and git commits, and updated release manifests to `0.5.2`.
+
+### Verified
+- Rebuilt `ui/dist/panel.html` via `npm --prefix ui run build`, passed the full `unittest` suite across `tests/test_brightspace_sync.py` and `tests/test_study_panel_mcp.py`, validated manifest JSON files, verified zero em dashes across modified files, and completed `/ponytail-review` diff inspection.
+
 ## [0.5.1] - 2026-12-07
 
 ### Added

@@ -6,12 +6,12 @@
 
 **Turn any Brightspace course link and Google Drive folder into a clean, source-locked AI study workspace in minutes.**
 
-[![Latest Release](https://img.shields.io/badge/Release-v0.5.1-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v0.5.2-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
 [![Changelog](https://img.shields.io/badge/Release_Notes-CHANGELOG-2563eb?style=for-the-badge)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-64748b?style=for-the-badge)](LICENSE)
 [![Python Stdlib](https://img.shields.io/badge/Runtime-Python_3_Stdlib_Only-0f172a?style=for-the-badge)](scripts/course_sync.py)
 
-**[Download Latest Release (v0.5.1)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Release Notes](CHANGELOG.md)** | **[Extension Contract](docs/EXTENSIONS.md)** | **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**
+**[Download Latest Release (v0.5.2)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Release Notes](CHANGELOG.md)** | **[Extension Contract](docs/EXTENSIONS.md)** | **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**
 
 </div>
 
@@ -25,7 +25,7 @@ Professors scatter slides, PDFs, HTML pages, and embedded handouts with names li
 
 If you are on a Google plan (when you are not on Claude), you get **three separate usage limits** across Gemini, NotebookLM, and Antigravity. Splitting your work across all three keeps you from hitting a wall mid-week:
 
-1. **Gemini (Think and Plan):** Use Gemini to brainstorm, plan your study session, and write the exact prompt you will paste into Antigravity.
+1. **Gemini (Think and Plan):** Run `/gemini-refine` (or click **Refine in Gemini** in **Study Sources**) to package your latest Antigravity output and rough comments locally, refine them on Gemini web using your Google plan, and approve the returned bare-trigger prompt before running it.
 2. **NotebookLM (Read and Study):** Keep your readings, slides, and PDFs synced here so heavy reading, study guides, and flashcard generation run on NotebookLM's separate quota.
 3. **Antigravity (Build and Edit Files):** Save your Antigravity quota for actual file work, syncing sources, formatting notes, and exporting finished materials.
 
@@ -92,8 +92,8 @@ curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main
 
 Start `claude` on a fresh machine, run `/course-init` to scaffold `<COURSE_CODE>/`, `cd` into it, place downloaded Brightspace files and `toc.json` in `.sync_staging/`, and run `/course-ingest`.
 
-- **Supported in Claude Code:** Python 3 stdlib scripts (`course_sync.py`, `diff_docx.py`), `CLAUDE.md`, `.claude/commands/` (`/course-init`, `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split`), `.claude/agents/` (`brightspace-sync-worker`, `brightspace-study-prep`), local 3-gate `ingest`, `local_only` Q&A, Anki/study-set generation, and `.docx` diffing.
-- **Antigravity-only:** The **Study Sources** side panel (`study_panel_mcp.py`, `ui/dist/panel.html` / `ui://` MCP App host), Antigravity's built-in `browser` subagent for automatic Brightspace scraping, and Antigravity's plugin-managed `notebooklm` / `gdrive` integrations (in Claude Code, download Brightspace files manually or bring your own MCP tools). See [extensions/claude-code/CLAUDE.md](extensions/claude-code/CLAUDE.md) for full details.
+- **Supported in Claude Code:** Python 3 stdlib scripts (`course_sync.py`, `diff_docx.py`, `gemini_refine.py`), `CLAUDE.md`, `.claude/commands/` (`/course-init`, `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split`, `/gemini-refine`), `.claude/agents/` (`brightspace-sync-worker`, `brightspace-study-prep`), local 3-gate `ingest`, `local_only` Q&A, local Gemini handoff packaging (`--claude-fallback`), Anki/study-set generation, and `.docx` diffing.
+- **Antigravity-only:** The **Study Sources** side panel (`study_panel_mcp.py`, `ui/dist/panel.html` / `ui://` MCP App host), Antigravity's built-in `browser` subagent for automatic Brightspace scraping and live Gemini web round-trips, and Antigravity's plugin-managed `notebooklm` / `gdrive` integrations (in Claude Code, `/gemini-refine` packages your prompt locally for manual paste into Gemini web). See [extensions/claude-code/CLAUDE.md](extensions/claude-code/CLAUDE.md) for full details.
 
 ### First-Time Antigravity Setup
 
@@ -160,6 +160,7 @@ Course deliverables follow practical human standards across five areas:
 | **Study Sources Side-Pane Tab** | Official Antigravity MCP App (`aux_pane` + `global`) compatible with `usage-monitor` (zero Electron CDP injection, zero port or DOM conflict). Shows live Lock Status (`LOCKED · NotebookLM Primary Sources` vs `UNLOCKED`), active quota pool (`NotebookLM API Pool` vs `Antigravity Local`), `3/3 Screens OK` status, and per-source toggles. |
 | **Fast-Recall Summaries & Notion Hub** | Auto-writes `COURSE_INDEX.md`, per-module digests in `notes/summaries/`, `DEADLINES.md`, and an importable `course.ics` calendar file, with optional sync to a Notion Course Hub via `/brightspace-sync`. |
 | **Resilient Single-Folder Drive Sync & NotebookLM** | Uploads course sources into one `<COURSE_CODE>` Drive folder via `course_sync.py drive-upload` (with `--max 0` duplicate resume, `403`/`429` rate-limit backoff, automatic `.html.zip` Markdown extraction, and `--batch-json` manifest updates), keeps rules in `notebooklm_custom_instructions.txt`, and supports two-way `to_remove` + RPC `delete_chat_history`. |
+| **Gemini Prompt-Refinement Bridge (`/gemini-refine`)** | Packages your latest Antigravity output and rough feedback locally with Python stdlib (`scripts/gemini_refine.py`), sends it to Gemini web through your existing browser session (zero paid API key), preserves bare `/commands` and `@mentions`, and pauses at a preview-and-approval gate before executing. |
 | **Studio Generate & 3-Pool Quota Router** | Collapsible Study Sources drawer triggers all 9 NotebookLM Studio outputs (Flashcards, Quiz, Mind Map, Audio, Video + 6 styles, Slides, Report, Infographic, Data Table) on NotebookLM's separate quota pool, displays cached `5h`/`Wk` usage, and coaches students to spread tasks across Antigravity, NotebookLM, and Gemini Web. |
 | **Dedicated Sync & Study Subagents + Claude Parity** | Ships `brightspace-sync-worker` and `brightspace-study-prep` subagents for both Antigravity (`agents/`) and Claude Code (`.claude/agents/`), plus `/study-sets` Anki CSV backup and `.claude/commands/` (`/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split`). |
 
@@ -167,8 +168,8 @@ Course deliverables follow practical human standards across five areas:
 
 ## Everyday Workflow (How to Save Your Quota)
 
-1. Open **Gemini** and ask it to prepare your task prompt: `"Prepare a prompt I can paste into Antigravity to [your goal]."`
-2. Paste that prompt into **Antigravity** to update files, refresh your Notebook, or pull in a Studio export.
+1. Run `/gemini-refine` (or open **Refine in Gemini** in **Study Sources**) with your rough comments so Gemini web builds a clean, bare-trigger prompt on its own quota, then click **Approve & Run** (or reply to run it).
+2. Let **Antigravity** update local files, refresh your Notebook, or pull in a Studio export using that approved prompt.
 3. For flashcards and study guides, run `/notebook-studio` first on **NotebookLM** so heavy generation uses NotebookLM's separate quota. Keep `/study-sets` ready as your Anki CSV backup if NotebookLM sync fails, if you are on Claude, or if you want an Anki file directly.
 
 ---
@@ -213,7 +214,7 @@ Your primary library lives in your root Google Drive study folder across all cou
 
 ## Documentation, Extensions & Releases
 
-- **[Latest Release (`v0.5.1`)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Detailed Release Log (`CHANGELOG.md`)](CHANGELOG.md)**
+- **[Latest Release (`v0.5.2`)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Detailed Release Log (`CHANGELOG.md`)](CHANGELOG.md)**
 - **[Manifest & CLI Schema](docs/MANIFEST_SCHEMA.md)**: Exact v1 JSON contract for `course_config.json`, `manifest.json`, and `scripts/course_sync.py`.
 - **[Extensions Guide](docs/EXTENSIONS.md)**: Build and PR your own Anki exporters, quiz drills, Zotero sync, or custom style packs.
 - **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**: Use the exact same course workspace and scripts directly inside Claude Code.

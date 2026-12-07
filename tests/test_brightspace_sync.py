@@ -21,6 +21,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import course_sync  # noqa: E402
 import diff_docx  # noqa: E402
+import gemini_refine  # noqa: E402
 
 
 def make_minimal_docx(path: Path, paragraphs: list[str], core_title: str = "") -> None:
@@ -528,9 +529,12 @@ class CourseSyncTests(unittest.TestCase):
         self.assertIn("Method paragraph edited", html_out.read_text(encoding="utf-8"))
 
     def test_no_em_dashes_in_core_scripts(self) -> None:
-        for script_name in ("course_sync.py", "diff_docx.py"):
+        for script_name in ("course_sync.py", "diff_docx.py", "gemini_refine.py", "study_panel_mcp.py"):
             txt = (SCRIPTS_DIR / script_name).read_text(encoding="utf-8")
             self.assertNotIn("\u2014", txt, f"Found em dash in {script_name}")
+        for skill_rel in ("skills/gemini-refine/SKILL.md", "skills/setup/SKILL.md"):
+            txt = (REPO_ROOT / skill_rel).read_text(encoding="utf-8")
+            self.assertNotIn("\u2014", txt, f"Found em dash in {skill_rel}")
 
     def test_lessons_description_quicklink_quiz_and_zip_download_matching(self) -> None:
         course_dir = self._init_course("RES100")
@@ -1165,7 +1169,7 @@ sys.exit(2)
             txt = tmpl.read_text(encoding="utf-8")
             self.assertNotIn("~/.gemini/", txt, f"Hardcoded ~/.gemini/ in {tmpl}")
             self.assertNotIn("\u2014", txt, f"Em dash in {tmpl}")
-            if "course_sync.py" in txt or "diff_docx.py" in txt:
+            if "course_sync.py" in txt or "diff_docx.py" in txt or "gemini_refine.py" in txt:
                 self.assertIn("${CLAUDE_PLUGIN_ROOT}", txt, f"Missing ${{CLAUDE_PLUGIN_ROOT}} in {tmpl}")
 
         course_dir = self._init_course("CLD510")
@@ -1178,7 +1182,7 @@ sys.exit(2)
             txt = sf.read_text(encoding="utf-8")
             self.assertNotIn("~/.gemini/", txt, f"Hardcoded ~/.gemini/ in {sf}")
             self.assertNotIn("${CLAUDE_PLUGIN_ROOT}", txt, f"Unresolved ${{CLAUDE_PLUGIN_ROOT}} in {sf}")
-            if "course_sync.py" in txt or "diff_docx.py" in txt:
+            if "course_sync.py" in txt or "diff_docx.py" in txt or "gemini_refine.py" in txt:
                 self.assertIn(expected_root, txt, f"Expected resolved repo root in {sf}")
 
         for doc_rel in (
@@ -1189,6 +1193,122 @@ sys.exit(2)
             "docs/MANIFEST_SCHEMA.md",
         ):
             self.assertNotIn("\u2014", (REPO_ROOT / doc_rel).read_text(encoding="utf-8"), f"Em dash in {doc_rel}")
+
+    def test_v052_gemini_refine_packager_truncation_bare_triggers_state_and_claude_fallback(self) -> None:
+        course_dir = self._init_course("GEM520")
+        self.assertIn(".brightspace-sync", course_sync.NOTEBOOKLM_FORBIDDEN_PATHS)
+        self.assertIn(".brightspace-sync/", (course_dir / ".gitignore").read_text(encoding="utf-8"))
+
+        long_output = "HEAD-START\n" + ("middle line content for trimming test\n" * 80) + "TAIL-END"
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = gemini_refine.main(
+                [
+                    "package",
+                    "--workspace",
+                    str(course_dir),
+                    "--comments",
+                    "Tighten intro and add verification",
+                    "--output-text",
+                    long_output,
+                    "--mode",
+                    "continue",
+                    "--triggers",
+                    "`/plan`,\"/ponytail-review\",'@match-my-writing-style'",
+                    "--max-chars",
+                    "420",
+                ]
+            )
+        self.assertEqual(rc, 0)
+        pkg = json.loads(buf.getvalue())
+        self.assertTrue(pkg["truncated"])
+        self.assertGreater(pkg["omitted_chars"], 0)
+        self.assertIn("HEAD-START", pkg["handoff_packet"])
+        self.assertIn("TAIL-END", pkg["handoff_packet"])
+        self.assertEqual(pkg["triggers"], ["/plan", "/ponytail-review", "@match-my-writing-style"])
+        self.assertIn("/plan /ponytail-review @match-my-writing-style", pkg["handoff_packet"])
+        self.assertTrue(Path(pkg["handoff_path"]).is_file())
+        self.assertTrue(Path(pkg["history_path"]).is_file())
+
+        wrapped_reply = "```\n`/plan` \"/ponytail-review\" '@match-my-writing-style'\nUpdate the intro and run tests.\n```"
+        sanitized = gemini_refine.sanitize_returned_prompt(wrapped_reply)
+        self.assertEqual(
+            sanitized,
+            "/plan /ponytail-review @match-my-writing-style\nUpdate the intro and run tests.",
+        )
+        check_ok = gemini_refine.validate_bare_triggers(
+            sanitized, ["/plan", "/ponytail-review", "@match-my-writing-style"]
+        )
+        self.assertTrue(check_ok["valid"])
+        check_bad = gemini_refine.validate_bare_triggers("Run `/plan` now", ["/plan"])
+        self.assertFalse(check_bad["valid"])
+        self.assertEqual(check_bad["wrapped_tokens"], ["`/plan`"])
+
+        with contextlib.redirect_stdout(io.StringIO()) as rec_buf:
+            rc_rec = gemini_refine.main(
+                [
+                    "record-response",
+                    "--workspace",
+                    str(course_dir),
+                    "--entry-id",
+                    pkg["entry_id"],
+                    "--response-text",
+                    wrapped_reply,
+                    "--thread-url",
+                    "https://gemini.google.com/app/thread-abc123",
+                ]
+            )
+        self.assertEqual(rc_rec, 0)
+        rec = json.loads(rec_buf.getvalue())
+        self.assertTrue(rec["bare_trigger_check"]["valid"])
+        self.assertEqual(rec["state"]["thread_url"], "https://gemini.google.com/app/thread-abc123")
+        self.assertEqual(rec["state"]["status"], "prompt_ready")
+
+        reloaded = gemini_refine.load_gemini_state(course_dir)
+        self.assertEqual(reloaded["thread_url"], "https://gemini.google.com/app/thread-abc123")
+        self.assertEqual(reloaded["last_prompt"], sanitized)
+        history = gemini_refine.list_refinement_history(course_dir)
+        self.assertEqual(len(history), 1)
+        self.assertTrue(history[0]["has_prompt"])
+
+        # New chat mode clears pinned thread_url for fresh session.
+        with contextlib.redirect_stdout(io.StringIO()) as new_buf:
+            gemini_refine.main(
+                [
+                    "package",
+                    "--workspace",
+                    str(course_dir),
+                    "--comments",
+                    "Start fresh topic",
+                    "--mode",
+                    "new",
+                ]
+            )
+        new_pkg = json.loads(new_buf.getvalue())
+        self.assertEqual(new_pkg["session_mode"], "new")
+        self.assertEqual(new_pkg["thread_url"], "")
+
+        # Non-course workspace Claude Code fallback (--claude-fallback)
+        plain_dir = self.tmp / "plain_repo"
+        plain_dir.mkdir(parents=True, exist_ok=True)
+        with mock.patch.object(gemini_refine, "try_copy_to_clipboard", return_value=True):
+            with contextlib.redirect_stdout(io.StringIO()) as fb_buf:
+                rc_fb = gemini_refine.main(
+                    [
+                        "package",
+                        "--workspace",
+                        str(plain_dir),
+                        "--comments",
+                        "Refine section 2",
+                        "--claude-fallback",
+                        "--copy",
+                    ]
+                )
+        self.assertEqual(rc_fb, 0)
+        fb = json.loads(fb_buf.getvalue())
+        self.assertTrue(fb["claude_fallback"])
+        self.assertTrue(fb["copied_to_clipboard"])
+        self.assertEqual(fb["status"], "fallback_local")
+        self.assertTrue((plain_dir / ".brightspace-sync" / "gemini_state.json").is_file())
 
 
 if __name__ == "__main__":

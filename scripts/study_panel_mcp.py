@@ -27,11 +27,19 @@ from course_sync import (  # noqa: E402
     save_user_profile,
     utc_now_iso,
 )
+from gemini_refine import (  # noqa: E402
+    VALID_SESSION_MODES,
+    default_gemini_state,
+    list_refinement_history,
+    load_gemini_state,
+    normalize_bare_triggers,
+    save_gemini_state,
+)
 
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
 PANEL_HTML_PATH = SCRIPTS_DIR.parent / "ui" / "dist" / "panel.html"
 VALID_LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
-SERVER_INFO = {"name": "brightspace-study-sync-panel", "version": "0.4.0"}
+SERVER_INFO = {"name": "brightspace-study-sync-panel", "version": "0.5.2"}
 VIEWABLE_STUDIO_EXTS = {".md", ".txt", ".csv", ".json", ".html"}
 MAX_VIEWER_BYTES = 120_000
 
@@ -179,6 +187,28 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "properties": {
                 "course_dir": {"type": "string"},
                 "rel_path": {"type": "string"},
+            },
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_set_gemini_prefs",
+        "description": "Update Gemini web bridge preferences, thread URL, or clear the preview prompt.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["course_dir"],
+            "properties": {
+                "course_dir": {"type": "string"},
+                "session_mode": {
+                    "type": "string",
+                    "enum": sorted(VALID_SESSION_MODES),
+                },
+                "thread_url": {"type": "string"},
+                "default_triggers": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                },
+                "clear_prompt": {"type": "boolean"},
             },
         },
         "_meta": {"ui": {"visibility": ["app"]}},
@@ -372,6 +402,8 @@ def build_state(
             "custom_instructions_length": 0,
             "drive_sync": {"status": "idle", "message": "", "updated_at": None},
             "studio_outputs": [],
+            "gemini": default_gemini_state(),
+            "gemini_history": [],
         }
 
     _persist_last_course_dir(selected)
@@ -389,6 +421,8 @@ def build_state(
         "custom_instructions_length": len(instructions),
         "drive_sync": _get_drive_sync_status(str(selected)),
         "studio_outputs": list_studio_outputs(selected),
+        "gemini": load_gemini_state(selected),
+        "gemini_history": list_refinement_history(selected, limit=5),
     }
 
 
@@ -748,6 +782,43 @@ def _tool_app_read_studio_output(args: dict[str, Any]) -> dict[str, Any]:
     })
 
 
+def _tool_app_set_gemini_prefs(args: dict[str, Any]) -> dict[str, Any]:
+    course_dir = args.get("course_dir")
+    if not course_dir:
+        raise ValueError("course_dir is required.")
+    cdir = Path(course_dir).expanduser()
+    if not (cdir / "course_config.json").is_file():
+        raise FileNotFoundError(f"course_config.json not found in {cdir}")
+
+    current = load_gemini_state(cdir)
+    updates: dict[str, Any] = {}
+
+    if args.get("session_mode") is not None:
+        mode = str(args["session_mode"]).strip()
+        if mode not in VALID_SESSION_MODES:
+            raise ValueError(f"Invalid session_mode: {mode!r}")
+        updates["session_mode"] = mode
+
+    if args.get("thread_url") is not None:
+        updates["thread_url"] = str(args["thread_url"]).strip()
+
+    if args.get("default_triggers") is not None:
+        raw_triggers = args["default_triggers"]
+        if not isinstance(raw_triggers, list):
+            raise ValueError("default_triggers must be an array of strings.")
+        updates["default_triggers"] = normalize_bare_triggers([str(t) for t in raw_triggers])
+
+    if args.get("clear_prompt"):
+        effective_url = updates.get("thread_url", current.get("thread_url", ""))
+        updates["last_prompt"] = ""
+        updates["status"] = "connected" if effective_url else "idle"
+        updates["status_message"] = ""
+
+    if updates:
+        save_gemini_state(cdir, updates)
+    return _ok_result(build_state(str(cdir)))
+
+
 TOOL_HANDLERS = {
     "open_study_sources": _tool_open_study_sources,
     "app_get_state": _tool_app_get_state,
@@ -758,6 +829,7 @@ TOOL_HANDLERS = {
     "app_sync_drive_background": _tool_app_sync_drive_background,
     "app_list_studio_outputs": _tool_app_list_studio_outputs,
     "app_read_studio_output": _tool_app_read_studio_output,
+    "app_set_gemini_prefs": _tool_app_set_gemini_prefs,
 }
 
 

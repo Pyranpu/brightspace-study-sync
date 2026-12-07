@@ -54,10 +54,13 @@ const els = {
   drivePill: $("drive-pill"),
   drivePillText: $("drive-pill-text"),
   reconnectBtn: $("reconnect-btn"),
+  geminiPill: $("gemini-pill"),
+  geminiPillText: $("gemini-pill-text"),
   quotaPill: $("quota-pill"),
   activeCount: $("active-count"),
   refreshNotebookBtn: $("refresh-notebook-btn"),
   studioBtn: $("studio-btn"),
+  geminiBtn: $("gemini-btn"),
   chatResetBanner: $("chat-reset-banner"),
   clearResetFlagBtn: $("clear-reset-flag-btn"),
   violationsBox: $("violations-box"),
@@ -86,6 +89,19 @@ const els = {
   studioVideoStyle: $("studio-video-style"),
   studioFocus: $("studio-focus"),
   studioGenerateBtn: $("studio-generate-btn"),
+  geminiDrawer: $("gemini-drawer"),
+  closeGeminiBtn: $("close-gemini-btn"),
+  geminiThreadBadge: $("gemini-thread-badge"),
+  geminiModeContinue: $("gemini-mode-continue"),
+  geminiModeNew: $("gemini-mode-new"),
+  geminiComments: $("gemini-comments"),
+  geminiSendBtn: $("gemini-send-btn"),
+  geminiPreviewCard: $("gemini-preview-card"),
+  geminiPreviewText: $("gemini-preview-text"),
+  geminiCopyBtn: $("gemini-copy-btn"),
+  geminiClearBtn: $("gemini-clear-btn"),
+  geminiApproveRunBtn: $("gemini-approve-run-btn"),
+  geminiRefineAgainBtn: $("gemini-refine-again-btn"),
   viewerDrawer: $("viewer-drawer"),
   viewerKind: $("viewer-kind"),
   viewerTitle: $("viewer-title"),
@@ -279,10 +295,12 @@ function renderHeader(state) {
     setPill(els.lockPill, "pill-neutral", "No Course");
     els.drivePill.classList.add("hidden");
     els.reconnectBtn.classList.add("hidden");
+    els.geminiPill.classList.add("hidden");
     els.quotaPill.classList.add("hidden");
     els.activeCount.textContent = "0 / 0 active";
     els.refreshNotebookBtn.disabled = true;
     els.studioBtn.disabled = true;
+    els.geminiBtn.disabled = true;
     return;
   }
 
@@ -343,6 +361,9 @@ function renderHeader(state) {
   els.activeCount.textContent = `${lock.active_count || 0} / ${lock.total_primary_count || 0} active`;
   els.refreshNotebookBtn.disabled = false;
   els.studioBtn.disabled = !hostCaps?.message;
+  els.geminiBtn.disabled = !hostCaps?.message;
+
+  renderGeminiStatus(state.gemini);
 
   const nlm = state.config.sync?.notebooklm || {};
   const gdrive = state.config.sync?.google_drive || {};
@@ -599,6 +620,47 @@ function scheduleDrivePollIfSyncing(state) {
   }
 }
 
+function renderGeminiStatus(gemini) {
+  const g = gemini || {};
+  const status = g.status || "idle";
+  const hasThread = Boolean(g.thread_url);
+  const mode = g.session_mode === "new" ? "new" : "continue";
+
+  els.geminiModeContinue.classList.toggle("is-active", mode === "continue");
+  els.geminiModeNew.classList.toggle("is-active", mode === "new");
+  els.geminiThreadBadge.classList.toggle("hidden", !hasThread);
+
+  const selectedTriggers = new Set(g.default_triggers || []);
+  for (const btn of document.querySelectorAll(".trigger-pill")) {
+    const tok = btn.dataset.trigger || "";
+    btn.classList.toggle("is-active", selectedTriggers.has(tok));
+  }
+
+  const promptText = String(g.last_prompt || "").trim();
+  els.geminiPreviewText.value = promptText;
+  els.geminiPreviewCard.classList.toggle("hidden", !promptText);
+  els.geminiApproveRunBtn.disabled = !promptText || !hostCaps?.message;
+
+  const statusMap = {
+    connected: { cls: "pill-ok", label: "Connected to Gemini" },
+    waiting: { cls: "pill-info", label: "Waiting for Gemini" },
+    prompt_ready: { cls: "pill-ok", label: "Prompt Ready" },
+    sign_in_needed: { cls: "pill-warn", label: "Sign-In Needed" },
+    fallback_local: { cls: "pill-warn", label: "Local Packager" },
+  };
+  if (statusMap[status]) {
+    els.geminiPill.classList.remove("hidden");
+    els.geminiPill.className = `status-pill ${statusMap[status].cls}`;
+    els.geminiPillText.textContent = statusMap[status].label;
+  } else if (hasThread) {
+    els.geminiPill.classList.remove("hidden");
+    els.geminiPill.className = "status-pill pill-ok";
+    els.geminiPillText.textContent = "Connected to Gemini";
+  } else {
+    els.geminiPill.classList.add("hidden");
+  }
+}
+
 function renderState(state) {
   currentState = state;
   renderHeader(state);
@@ -818,6 +880,73 @@ async function sendCustomNotebookPrompt() {
   else els.customChatInput.value = "";
 }
 
+function getActiveGeminiTriggers() {
+  return Array.from(document.querySelectorAll(".trigger-pill.is-active"))
+    .map((btn) => btn.dataset.trigger || "")
+    .filter(Boolean);
+}
+
+async function setGeminiMode(mode) {
+  if (!currentState?.course_dir) return;
+  const next = await callAppTool("app_set_gemini_prefs", {
+    course_dir: currentState.course_dir,
+    session_mode: mode,
+  });
+  if (next) renderState(next);
+}
+
+async function toggleGeminiTrigger(btn) {
+  btn.classList.toggle("is-active");
+  if (!currentState?.course_dir) return;
+  const next = await callAppTool("app_set_gemini_prefs", {
+    course_dir: currentState.course_dir,
+    default_triggers: getActiveGeminiTriggers(),
+  });
+  if (next) renderState(next);
+}
+
+async function sendToGeminiRefine() {
+  if (!currentState?.course_dir || !hostCaps?.message) return;
+  const comments = els.geminiComments.value.trim();
+  if (!comments) {
+    showNotice("Add feedback comments before sending to Gemini.");
+    els.geminiComments.focus();
+    return;
+  }
+  const mode = currentState.gemini?.session_mode === "new" ? "new" : "continue";
+  const triggers = getActiveGeminiTriggers();
+  const triggerLine = triggers.length ? ` Include bare triggers: ${triggers.join(" ")}.` : "";
+  const prompt =
+    `/gemini-refine\nWorkspace: "${currentState.course_dir}"\nSession mode: ${mode}${triggerLine}\nFeedback comments:\n${comments}\n\n` +
+    "Package context with gemini_refine.py, run the Gemini web browser bridge, save the returned prompt, and stop at the approval gate before executing.";
+
+  const res = await app.sendMessage({ role: "user", content: [{ type: "text", text: prompt }] });
+  if (res?.isError) {
+    showNotice("Host rejected Gemini refine request.");
+  } else {
+    els.geminiComments.value = "";
+    showNotice("Packaging feedback and sending to Gemini web...");
+  }
+}
+
+async function approveAndRunGeminiPrompt() {
+  const refined = els.geminiPreviewText.value.trim();
+  if (!refined || !hostCaps?.message) return;
+  const res = await app.sendMessage({ role: "user", content: [{ type: "text", text: refined }] });
+  if (res?.isError) {
+    showNotice("Host rejected approved prompt.");
+    return;
+  }
+  showNotice("Approved prompt sent to Antigravity.");
+  if (currentState?.course_dir) {
+    const next = await callAppTool("app_set_gemini_prefs", {
+      course_dir: currentState.course_dir,
+      clear_prompt: true,
+    });
+    if (next) renderState(next);
+  }
+}
+
 async function pinLockToChat() {
   if (!currentState?.course_dir || !currentState?.config) return;
   const cfg = currentState.config;
@@ -849,6 +978,36 @@ els.refreshNotebookBtn.addEventListener("click", refreshNotebookFlow);
 els.reconnectBtn.addEventListener("click", reconnectAuth);
 els.studioBtn.addEventListener("click", () => els.studioDrawer.classList.toggle("hidden"));
 els.closeStudioBtn.addEventListener("click", () => els.studioDrawer.classList.add("hidden"));
+els.geminiBtn.addEventListener("click", () => els.geminiDrawer.classList.toggle("hidden"));
+els.closeGeminiBtn.addEventListener("click", () => els.geminiDrawer.classList.add("hidden"));
+els.geminiModeContinue.addEventListener("click", () => setGeminiMode("continue"));
+els.geminiModeNew.addEventListener("click", () => setGeminiMode("new"));
+for (const btn of document.querySelectorAll(".trigger-pill")) {
+  btn.addEventListener("click", () => toggleGeminiTrigger(btn));
+}
+els.geminiSendBtn.addEventListener("click", sendToGeminiRefine);
+els.geminiCopyBtn.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(els.geminiPreviewText.value);
+    showNotice("Copied refined prompt.");
+  } catch {
+    els.geminiPreviewText.select();
+    showNotice("Select all and copy from the preview box.");
+  }
+});
+els.geminiClearBtn.addEventListener("click", async () => {
+  if (!currentState?.course_dir) return;
+  const next = await callAppTool("app_set_gemini_prefs", {
+    course_dir: currentState.course_dir,
+    clear_prompt: true,
+  });
+  if (next) renderState(next);
+});
+els.geminiApproveRunBtn.addEventListener("click", approveAndRunGeminiPrompt);
+els.geminiRefineAgainBtn.addEventListener("click", async () => {
+  await setGeminiMode("continue");
+  els.geminiComments.focus();
+});
 els.studioType.addEventListener("change", () =>
   els.studioStyleRow.classList.toggle("hidden", els.studioType.value !== "video"),
 );
@@ -888,7 +1047,7 @@ els.customChatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") sendCustomNotebookPrompt();
 });
 
-const app = new App({ name: "Notebook Hub", version: "0.4.0" }, {});
+const app = new App({ name: "Notebook Hub", version: "0.5.2" }, {});
 
 app.ontoolinput = () => {
   setPill(els.lockPill, "pill-neutral", "Loading...");

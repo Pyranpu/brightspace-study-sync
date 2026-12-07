@@ -755,3 +755,52 @@ textarea:focus {
 .ask-bar input {
   flex: 1 1 auto;
 }
+
+/* Gemini Prompt-Refinement Bridge */
+.gemini-mode-row,
+.gemini-triggers {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mode-pill,
+.trigger-pill {
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-bg);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms var(--ease-fast), border-color 140ms var(--ease-fast), color 140ms var(--ease-fast);
+}
+
+.trigger-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.mode-pill.is-active,
+.trigger-pill.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-primary);
+}
+
+.gemini-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.gemini-preview textarea {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+}

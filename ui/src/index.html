@@ -23,6 +23,7 @@
         <span id="lock-pill" class="status-pill pill-neutral"><span class="dot"></span><span>Loading...</span></span>
         <span id="drive-pill" class="status-pill pill-neutral hidden"><span class="dot"></span><span id="drive-pill-text">Drive</span></span>
         <button id="reconnect-btn" class="pill-action hidden" type="button">Reconnect</button>
+        <span id="gemini-pill" class="status-pill pill-neutral hidden"><span class="dot"></span><span id="gemini-pill-text">Gemini</span></span>
         <span id="quota-pill" class="status-pill pill-neutral hidden"></span>
         <span id="active-count" class="count-readout">0 / 0 active</span>
       </div>
@@ -30,6 +31,7 @@
       <div class="cta-row">
         <button id="refresh-notebook-btn" class="btn btn-primary cta-main" type="button">Refresh Notebook</button>
         <button id="studio-btn" class="btn btn-secondary" type="button">Queue Studio</button>
+        <button id="gemini-btn" class="btn btn-secondary" type="button">Refine in Gemini</button>
       </div>
     </header>
 
@@ -132,6 +134,52 @@
       </label>
       <div class="drawer-actions">
         <button id="studio-generate-btn" class="btn btn-primary btn-sm" type="button">Queue in NotebookLM</button>
+      </div>
+    </section>
+
+    <section id="gemini-drawer" class="drawer hidden">
+      <div class="drawer-head">
+        <span class="drawer-title">Refine in Gemini</span>
+        <div class="drawer-actions">
+          <span id="gemini-thread-badge" class="sync-tag hidden">Thread pinned</span>
+          <button id="close-gemini-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+        </div>
+      </div>
+
+      <div class="gemini-mode-row" role="group" aria-label="Gemini session mode">
+        <button id="gemini-mode-continue" class="mode-pill is-active" type="button" data-mode="continue">Reuse Gemini thread</button>
+        <button id="gemini-mode-new" class="mode-pill" type="button" data-mode="new">New chat</button>
+      </div>
+
+      <div class="gemini-triggers" aria-label="Bare AGY triggers">
+        <button class="trigger-pill is-active" type="button" data-trigger="/plan">/plan</button>
+        <button class="trigger-pill is-active" type="button" data-trigger="/ponytail-review">/ponytail-review</button>
+        <button class="trigger-pill is-active" type="button" data-trigger="/grill-me">/grill-me</button>
+        <button class="trigger-pill is-active" type="button" data-trigger="@match-my-writing-style">@match-my-writing-style</button>
+      </div>
+
+      <label class="field">
+        <span class="field-label">Feedback comments for Gemini</span>
+        <textarea id="gemini-comments" rows="2" placeholder="Paste rough feedback on the latest AGY output..."></textarea>
+      </label>
+
+      <div class="drawer-actions">
+        <button id="gemini-send-btn" class="btn btn-primary btn-sm" type="button">Send to Gemini</button>
+      </div>
+
+      <div id="gemini-preview-card" class="gemini-preview hidden">
+        <div class="drawer-head">
+          <span class="field-label">Returned Prompt (Approve before running)</span>
+          <div class="drawer-actions">
+            <button id="gemini-copy-btn" class="btn btn-ghost btn-sm" type="button">Copy</button>
+            <button id="gemini-clear-btn" class="btn btn-ghost btn-sm" type="button">Clear</button>
+          </div>
+        </div>
+        <textarea id="gemini-preview-text" rows="4" readonly></textarea>
+        <div class="drawer-actions">
+          <button id="gemini-approve-run-btn" class="btn btn-primary btn-sm" type="button">Approve &amp; Run</button>
+          <button id="gemini-refine-again-btn" class="btn btn-secondary btn-sm" type="button">Send Another Comment</button>
+        </div>
       </div>
     </section>
 
