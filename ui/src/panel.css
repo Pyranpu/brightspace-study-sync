@@ -791,6 +791,27 @@ textarea:focus {
   color: var(--accent-primary);
 }
 
+.trigger-pill:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.scope-notice {
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-bg);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.pill-hint {
+  margin: 0;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
 .gemini-preview {
   display: flex;
   flex-direction: column;

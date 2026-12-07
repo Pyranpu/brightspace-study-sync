@@ -12,7 +12,9 @@ Use this skill when the user invokes `/gemini-refine` or clicks **Send to Gemini
 ## Guardrails
 
 - **Zero Paid API Keys:** Use the user's authenticated Google session in Antigravity's built-in `browser` subagent (`Model: "flash"`). Never ask for or store a Gemini API key or plaintext credentials.
-- **Bare Triggers Only:** Slash commands (`/plan`, `/ponytail-review`, `/grill-me`) and `@` mentions (`@match-my-writing-style`) in the returned prompt must stay completely bare (never wrapped in backticks or quotes) so Antigravity links them immediately.
+- **Bare Triggers Only:** Slash commands (`/plan`, `/ponytail-review`, `/grill-me`) and `@` mentions (`@match-my-writing-style`) in the returned prompt must stay completely bare (never wrapped in backticks or quotes) so Antigravity links them immediately. Omit `/ponytail-review` if the optional Ponytail companion plugin is not installed.
+- **Handoff Header & Skill Ping:** `gemini_refine.py package` starts every handoff packet with a short instruction asking Gemini to apply the `agy-prompt-refiner` skill and keep all returned triggers bare.
+- **Quick Refine (No Folder Context):** When opened outside a course folder under `Brightspace-Courses` or the main `Brightspace Link to Antigravity` plugin repo, let the user run **Quick Refine (No Folder Context)** with optional pasted snippets instead of blocking them.
 - **Strict Approval Gate (Never Auto-Run):** Always show the returned prompt to the user first and wait for their explicit approval (**Run refined prompt**, **Send another comment to Gemini**, or **Edit or cancel**). Never execute the returned prompt automatically.
 
 ## Step 1: Package Context Locally
@@ -22,7 +24,7 @@ Use this skill when the user invokes `/gemini-refine` or clicks **Send to Gemini
    - The latest Antigravity output (or the specific file diff, section, or error snippet the user named).
    - Session mode: `"continue"` (reuse pinned `thread_url` when present) or `"new"` (start a fresh Gemini chat).
    - Requested bare triggers (if the user toggled or named any, such as `/plan`, `/ponytail-review`, `/grill-me`, `@match-my-writing-style`).
-2. Run the local stdlib packager so Antigravity spends minimal tokens:
+2. Run the local stdlib packager so Antigravity spends minimal tokens (omit `--workspace` or pass a temp workspace only for **Quick Refine (No Folder Context)**):
    ```bash
    python ~/.gemini/config/plugins/brightspace-study-sync/scripts/gemini_refine.py package \
      --workspace "<workspace_dir>" \

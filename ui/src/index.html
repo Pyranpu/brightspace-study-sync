@@ -141,10 +141,13 @@
       <div class="drawer-head">
         <span class="drawer-title">Refine in Gemini</span>
         <div class="drawer-actions">
+          <span id="gemini-scope-badge" class="sync-tag">Course Folder</span>
           <span id="gemini-thread-badge" class="sync-tag hidden">Thread pinned</span>
           <button id="close-gemini-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
         </div>
       </div>
+
+      <div id="gemini-scope-notice" class="scope-notice hidden"></div>
 
       <div class="gemini-mode-row" role="group" aria-label="Gemini session mode">
         <button id="gemini-mode-continue" class="mode-pill is-active" type="button" data-mode="continue">Reuse Gemini thread</button>
@@ -157,10 +160,16 @@
         <button class="trigger-pill is-active" type="button" data-trigger="/grill-me">/grill-me</button>
         <button class="trigger-pill is-active" type="button" data-trigger="@match-my-writing-style">@match-my-writing-style</button>
       </div>
+      <p id="ponytail-install-hint" class="pill-hint hidden">Optional Ponytail plugin not found. Install Ponytail to enable /ponytail-review.</p>
+
+      <label id="gemini-snippet-row" class="field hidden">
+        <span class="field-label">Snippet or last output (optional)</span>
+        <textarea id="gemini-snippet" rows="2" placeholder="Paste a snippet or Antigravity output for Quick Refine..."></textarea>
+      </label>
 
       <label class="field">
         <span class="field-label">Feedback comments for Gemini</span>
-        <textarea id="gemini-comments" rows="2" placeholder="Paste rough feedback on the latest AGY output..."></textarea>
+        <textarea id="gemini-comments" rows="2" placeholder="Describe what to change from the last output, then click Refine in Gemini to get a clean follow-up prompt"></textarea>
       </label>
 
       <div class="drawer-actions">

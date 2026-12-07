@@ -22,8 +22,9 @@ Running large tasks (like generating hundreds of flashcards) directly in Antigra
 Reply **Sync to NotebookLM** (recommended) or **Proceed in Antigravity anyway** if you want to override this guard.
 ```
 
-## Companion Integrations (`agy-fast`, `Usage Monitor`, and Optional `Notion`)
+## Companion Integrations (`agy-fast`, `Usage Monitor`, `Ponytail`, and Optional `Notion`)
 
 - **`agy-fast` (`https://github.com/INK-Q/agy-fast`):** Batches searches, reads, and edits so everyday Antigravity tasks run faster and use less quota. When `agy-fast` tools (`batch_search`, `quick_outline`, `read_slices`, `apply_edits`, `run_checks`) are available, prefer them for multi-file searches, outlines, and batched edits alongside this plugin's commands.
 - **`Usage Monitor` (`https://github.com/yuhuan-dev/antigravity-usage-monitor`):** Shows remaining weekly quota and current chat context right in the Antigravity sidebar (`aux_pane` and `global` layout). Remind users to start a new chat when context fills up, or run `/compact` to stay in the same thread.
+- **`Ponytail` (Optional External Companion):** Adds `/ponytail` and `/ponytail-review` for fast implementation and final-pass code reviews. Detect `~/.gemini/config/plugins/ponytail` before proposing `/ponytail-review`, and omit it cleanly when Ponytail is not installed.
 - **Optional `Notion` (`antigravity-plugins-partners/plugin/notion`):** Hosted Notion MCP (`https://mcp.notion.com/mcp`) powers the `/notion-hub` **Master Notion Semester Hub** (Course Gallery, relational module checklists, Upcoming/Calendar/No Due Date assessment views, and native `cover`/`icon`/`full_width` styling driven by `course_sync.py notion-plan`) while NotebookLM holds active primary course readings.

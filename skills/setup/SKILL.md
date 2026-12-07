@@ -20,7 +20,7 @@ Run all six checks silently before writing a single word to the user:
 3. **Gemini web bridge readiness:**
    - Check whether the `browser` subagent is available in this Antigravity session (or whether the session is running in Claude Code local-packager fallback mode).
    - Run `python "<plugin>/scripts/gemini_refine.py" state --workspace "<active_workspace>"` (or inspect `sync.gemini_web` in `course_config.json` / `.brightspace-sync/gemini_state.json`) to see whether a Gemini thread URL is already pinned or `sign_in_needed` is set.
-4. **Companion plugins (`usage-monitor` and `agy-fast`):** Check whether `~/.gemini/config/plugins/usage-monitor` and `~/.gemini/config/plugins/agy-fast` exist on disk.
+4. **Companion plugins (`usage-monitor`, `agy-fast`, and `ponytail`):** Check whether `~/.gemini/config/plugins/usage-monitor`, `~/.gemini/config/plugins/agy-fast`, and `~/.gemini/config/plugins/ponytail` exist on disk. Also inspect the active workspace scope (`course_folder`, `main_plugin_repo`, or `out_of_folder`).
 5. **Notion plugin availability:** Check whether `~/.gemini/config/plugins/notion` exists or whether `notion-search` / `notion-create-pages` tools are available in the session.
 6. **Google Drive, saved profile, and Style Reference:**
    - Call `list_plugin_accounts` to check if `gdrive` is signed in.
@@ -39,11 +39,15 @@ Present a warm, readable, student-friendly snapshot built from the real Step A f
    - **Notion Master Semester Hub (Optional)** (mention Marketplace ID `antigravity-plugins-partners/plugin/notion` only if Notion is missing and relevant; note saved theme or hub URL when configured)
    - **Usage Monitor** (if missing, include `https://github.com/yuhuan-dev/antigravity-usage-monitor` with a crisp 1-line reason: shows your remaining weekly quota and current chat context right in the Antigravity sidebar)
    - **`agy-fast`** (if missing, include `https://github.com/INK-Q/agy-fast` with a crisp 1-line reason: batches searches, reads, and edits so everyday Antigravity tasks run faster and use less quota)
+   - **Ponytail (Optional)** (if missing, note it is an external companion plugin that adds `/ponytail` and `/ponytail-review` for fast implementation and final-pass code reviews; never treat `/ponytail-review` as built in)
    - **Style Reference** (note whether a custom Style Card is active or the built-in starter style is ready)
-2. **Quota & Context Tip (3 short lines max, tailored to the detected runtime):**
+2. **Workspace Scope (Two-Project Model, 2 to 3 lines):**
+   - Brightspace Study Sync is built around dedicated per-course folders inside `Brightspace-Courses` (open one `<COURSE_CODE>/` folder per class in Antigravity so Study Sources, `manifest.json`, and notes stay isolated).
+   - Plugin-wide updates or edits beyond a single course belong in the main `Brightspace Link to Antigravity` plugin workspace, not inside an individual course folder.
+3. **Quota & Context Tip (3 short lines max, tailored to the detected runtime):**
    - **If Gemini on a Google plan is detected:** Gemini plans and refines your prompts, NotebookLM handles heavy course reading and Studio outputs on its own quota, and Antigravity handles your local files. Check **Usage Monitor** in the sidebar to keep an eye on weekly quota and chat context. Start a **new chat** when context gets full, or run `/compact` to keep going in the same thread.
    - **If Claude is detected:** Claude plans prompts and handles local course workspaces and study outputs; `/gemini-refine` packages your feedback locally so you can refine prompts in Gemini web, and starting a fresh chat or running `/compact` keeps long study sessions lean.
-3. **What You Can Do Next (Clean Student Commands):**
+4. **What You Can Do Next (Clean Student Commands):**
    Do NOT list `/setup` inside this command list, and do NOT include `/study-sets` in the default pitch. Keep the descriptions warm and concrete, grouped cleanly by quota pool:
    - **Plan and refine on Gemini's quota:**
      - **`/gemini-refine`**: Package your latest Antigravity output and rough feedback comments, refine them on Gemini web into a clean, bare-trigger execution prompt, and preview it here before running anything.
@@ -53,7 +57,7 @@ Present a warm, readable, student-friendly snapshot built from the real Step A f
      - **`/notebook-studio`**: Create flashcards, quizzes, mind maps, audio overviews, slides, or reports directly on NotebookLM's separate compute quota.
    - **Keep your personal voice and formatting:**
      - **`/build-course-style`**: Drop in a past lab report, assignment rubric, or slide deck so the plugin learns your writing and formatting habits for future notes, slides, figures, Word docs, and Excel sheets. (Your style reference is always checked first before generating any study material.)
-4. **Short Footer Line:** End the overview section with one brief line letting the student know they can run `/setup` anytime to check connections or update preferences.
+5. **Short Footer Line:** End the overview section with one brief line letting the student know they can run `/setup` anytime to check connections or update preferences.
 
 **Agent Rule for Flashcards & Anki (Never Print as a Rule):**
 - Route flashcards to **NotebookLM** (`/notebook-studio`) by default.

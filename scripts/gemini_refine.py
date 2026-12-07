@@ -24,6 +24,7 @@ from course_sync import (  # noqa: E402
 )
 
 DEFAULT_TRIGGERS = ["/plan", "/ponytail-review", "/grill-me", "@match-my-writing-style"]
+COMPANION_PLUGIN_DIRS = ("ponytail", "agy-fast", "usage-monitor")
 VALID_STATUSES = {
     "idle",
     "connected",
@@ -43,8 +44,86 @@ _WRAPPED_TRIGGER_RE = re.compile(
 _OUTER_FENCE_RE = re.compile(r"^\s*```[A-Za-z0-9_-]*\r?\n([\s\S]*?)\r?\n```\s*$")
 
 
-def default_gemini_state() -> dict[str, Any]:
+def detect_companion_plugins(plugins_root: Path | None = None) -> dict[str, bool]:
+    """Detect whether external companion plugins exist under ~/.gemini/config/plugins."""
+    root = (
+        Path(plugins_root).expanduser()
+        if plugins_root is not None
+        else Path.home() / ".gemini" / "config" / "plugins"
+    )
+    return {name: (root / name).is_dir() for name in COMPANION_PLUGIN_DIRS}
+
+
+def detect_workspace_scope(
+    workspace_dir: Path | None = None, max_parent_levels: int = 3
+) -> dict[str, Any]:
+    """Classify the active directory as course_folder, main_plugin_repo, or out_of_folder."""
+    base = Path(workspace_dir).expanduser() if workspace_dir is not None else Path.cwd()
+    try:
+        current = base.resolve()
+    except OSError:
+        current = base
+    if current.is_file():
+        current = current.parent
+
+    levels = max(0, int(max_parent_levels))
+    for _ in range(levels + 1):
+        course_cfg = current / "course_config.json"
+        if course_cfg.is_file():
+            cfg: dict[str, Any] = {}
+            try:
+                raw = json.loads(course_cfg.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    cfg = raw
+            except (OSError, json.JSONDecodeError):
+                cfg = {}
+            code = str(cfg.get("course_code") or current.name).strip()
+            title = str(cfg.get("course_title") or "").strip()
+            return {
+                "scope": "course_folder",
+                "root_dir": str(current),
+                "label": "Course Folder",
+                "course_code": code,
+                "course_title": title,
+            }
+
+        plugin_manifest = current / "plugin.json"
+        if plugin_manifest.is_file():
+            try:
+                manifest_data = json.loads(plugin_manifest.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                manifest_data = {}
+            if isinstance(manifest_data, dict) and manifest_data.get("name") == "brightspace-study-sync":
+                return {
+                    "scope": "main_plugin_repo",
+                    "root_dir": str(current),
+                    "label": "Main Plugin Project",
+                }
+
+        parent = current.parent
+        if parent == current:
+            break
+        current = parent
+
+    return {
+        "scope": "out_of_folder",
+        "root_dir": None,
+        "label": "Quick Refine (No Folder Context)",
+    }
+
+
+def default_gemini_state(ponytail_installed: bool | None = None) -> dict[str, Any]:
     """Return default Gemini web bridge metadata."""
+    has_ponytail = (
+        detect_companion_plugins().get("ponytail", False)
+        if ponytail_installed is None
+        else bool(ponytail_installed)
+    )
+    triggers = [
+        tok
+        for tok in DEFAULT_TRIGGERS
+        if has_ponytail or tok != "/ponytail-review"
+    ]
     return {
         "thread_url": "",
         "session_mode": "continue",
@@ -53,7 +132,7 @@ def default_gemini_state() -> dict[str, Any]:
         "last_refined_at": None,
         "last_entry_id": None,
         "last_prompt": "",
-        "default_triggers": list(DEFAULT_TRIGGERS),
+        "default_triggers": triggers,
     }
 
 
@@ -204,19 +283,23 @@ def validate_bare_triggers(
 
 def _describe_workspace(workspace_dir: Path | None) -> str:
     if workspace_dir is None:
-        return "General Antigravity workspace"
-    wdir = Path(workspace_dir).expanduser()
-    if _course_config_exists(wdir):
+        return "Quick Refine (No Folder Context)"
+    scope_info = detect_workspace_scope(workspace_dir)
+    scope = scope_info.get("scope")
+    if scope == "course_folder":
+        root_dir = Path(scope_info["root_dir"])
         try:
-            cfg = json.loads((wdir / "course_config.json").read_text(encoding="utf-8"))
+            cfg = json.loads((root_dir / "course_config.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             cfg = {}
-        code = str(cfg.get("course_code") or wdir.name).strip()
+        code = str(cfg.get("course_code") or root_dir.name).strip()
         title = str(cfg.get("course_title") or "").strip()
         mode = str(cfg.get("source_lock_mode") or "local_only").strip()
         label = f"{code} ({title})" if title else code
         return f"Course workspace: {label} | Source lock: {mode}"
-    return f"Workspace: {wdir.name}"
+    if scope == "main_plugin_repo":
+        return "Main Plugin Project (brightspace-study-sync)"
+    return "Quick Refine (No Folder Context)"
 
 
 def build_handoff_packet(
@@ -239,7 +322,7 @@ def build_handoff_packet(
     ws_summary = _describe_workspace(workspace_dir)
 
     lines: list[str] = [
-        "Refine the user's rough feedback into ONE copy-ready Antigravity execution prompt.",
+        "Apply the agy-prompt-refiner skill and refine the user's rough feedback into ONE copy-ready Antigravity execution prompt.",
         "",
         "Rules for your reply:",
         "- Return ONLY the final execution prompt with zero preamble, explanation, or outer code fence.",
@@ -455,7 +538,7 @@ def cmd_package(args: argparse.Namespace) -> int:
             "status": next_status,
             "status_message": next_msg,
             "last_entry_id": entry_id,
-            "default_triggers": built["triggers"] or list(DEFAULT_TRIGGERS),
+            "default_triggers": built["triggers"] or default_gemini_state()["default_triggers"],
         },
     )
 

@@ -91,9 +91,14 @@ const els = {
   studioGenerateBtn: $("studio-generate-btn"),
   geminiDrawer: $("gemini-drawer"),
   closeGeminiBtn: $("close-gemini-btn"),
+  geminiScopeBadge: $("gemini-scope-badge"),
+  geminiScopeNotice: $("gemini-scope-notice"),
   geminiThreadBadge: $("gemini-thread-badge"),
   geminiModeContinue: $("gemini-mode-continue"),
   geminiModeNew: $("gemini-mode-new"),
+  ponytailInstallHint: $("ponytail-install-hint"),
+  geminiSnippetRow: $("gemini-snippet-row"),
+  geminiSnippet: $("gemini-snippet"),
   geminiComments: $("gemini-comments"),
   geminiSendBtn: $("gemini-send-btn"),
   geminiPreviewCard: $("gemini-preview-card"),
@@ -300,7 +305,9 @@ function renderHeader(state) {
     els.activeCount.textContent = "0 / 0 active";
     els.refreshNotebookBtn.disabled = true;
     els.studioBtn.disabled = true;
-    els.geminiBtn.disabled = true;
+    els.geminiBtn.disabled = !hostCaps?.message;
+    els.customChatBar.classList.add("hidden");
+    renderGeminiStatus(state?.gemini, state);
     return;
   }
 
@@ -363,7 +370,7 @@ function renderHeader(state) {
   els.studioBtn.disabled = !hostCaps?.message;
   els.geminiBtn.disabled = !hostCaps?.message;
 
-  renderGeminiStatus(state.gemini);
+  renderGeminiStatus(state.gemini, state);
 
   const nlm = state.config.sync?.notebooklm || {};
   const gdrive = state.config.sync?.google_drive || {};
@@ -620,11 +627,29 @@ function scheduleDrivePollIfSyncing(state) {
   }
 }
 
-function renderGeminiStatus(gemini) {
+function renderGeminiStatus(gemini, state) {
   const g = gemini || {};
   const status = g.status || "idle";
   const hasThread = Boolean(g.thread_url);
   const mode = g.session_mode === "new" ? "new" : "continue";
+  const scopeInfo = state?.workspace_scope || {};
+  const scope = scopeInfo.scope || (state?.course_dir ? "course_folder" : "out_of_folder");
+  const scopeLabel = scopeInfo.label || "Quick Refine (No Folder Context)";
+  const ponytailReady = state?.companions?.ponytail !== false;
+
+  els.geminiScopeBadge.textContent = scopeLabel;
+  els.geminiScopeBadge.className = `sync-tag ${
+    scope === "course_folder" ? "ok" : scope === "out_of_folder" ? "warn" : ""
+  }`;
+  if (scope === "out_of_folder") {
+    els.geminiScopeNotice.textContent =
+      "Full project-context refinement needs a course folder under Brightspace-Courses (or the main plugin project for plugin edits). Quick Refine (No Folder Context) is ready below.";
+    els.geminiScopeNotice.classList.remove("hidden");
+    els.geminiSnippetRow.classList.remove("hidden");
+  } else {
+    els.geminiScopeNotice.classList.add("hidden");
+    els.geminiSnippetRow.classList.add("hidden");
+  }
 
   els.geminiModeContinue.classList.toggle("is-active", mode === "continue");
   els.geminiModeNew.classList.toggle("is-active", mode === "new");
@@ -633,8 +658,17 @@ function renderGeminiStatus(gemini) {
   const selectedTriggers = new Set(g.default_triggers || []);
   for (const btn of document.querySelectorAll(".trigger-pill")) {
     const tok = btn.dataset.trigger || "";
-    btn.classList.toggle("is-active", selectedTriggers.has(tok));
+    if (tok === "/ponytail-review" && !ponytailReady) {
+      btn.disabled = true;
+      btn.classList.remove("is-active");
+      btn.title = "Install the optional Ponytail companion plugin to enable /ponytail-review";
+    } else {
+      btn.disabled = false;
+      btn.title = "";
+      btn.classList.toggle("is-active", selectedTriggers.has(tok));
+    }
   }
+  els.ponytailInstallHint.classList.toggle("hidden", ponytailReady);
 
   const promptText = String(g.last_prompt || "").trim();
   els.geminiPreviewText.value = promptText;
@@ -881,13 +915,20 @@ async function sendCustomNotebookPrompt() {
 }
 
 function getActiveGeminiTriggers() {
-  return Array.from(document.querySelectorAll(".trigger-pill.is-active"))
+  return Array.from(document.querySelectorAll(".trigger-pill.is-active:not(:disabled)"))
     .map((btn) => btn.dataset.trigger || "")
     .filter(Boolean);
 }
 
 async function setGeminiMode(mode) {
-  if (!currentState?.course_dir) return;
+  if (!currentState?.course_dir) {
+    if (!currentState) currentState = { gemini: {} };
+    if (!currentState.gemini) currentState.gemini = {};
+    currentState.gemini.session_mode = mode;
+    els.geminiModeContinue.classList.toggle("is-active", mode === "continue");
+    els.geminiModeNew.classList.toggle("is-active", mode === "new");
+    return;
+  }
   const next = await callAppTool("app_set_gemini_prefs", {
     course_dir: currentState.course_dir,
     session_mode: mode,
@@ -896,6 +937,7 @@ async function setGeminiMode(mode) {
 }
 
 async function toggleGeminiTrigger(btn) {
+  if (btn.disabled) return;
   btn.classList.toggle("is-active");
   if (!currentState?.course_dir) return;
   const next = await callAppTool("app_set_gemini_prefs", {
@@ -906,25 +948,42 @@ async function toggleGeminiTrigger(btn) {
 }
 
 async function sendToGeminiRefine() {
-  if (!currentState?.course_dir || !hostCaps?.message) return;
+  if (!hostCaps?.message) return;
   const comments = els.geminiComments.value.trim();
   if (!comments) {
     showNotice("Add feedback comments before sending to Gemini.");
     els.geminiComments.focus();
     return;
   }
-  const mode = currentState.gemini?.session_mode === "new" ? "new" : "continue";
+  const mode = currentState?.gemini?.session_mode === "new" ? "new" : "continue";
   const triggers = getActiveGeminiTriggers();
   const triggerLine = triggers.length ? ` Include bare triggers: ${triggers.join(" ")}.` : "";
-  const prompt =
-    `/gemini-refine\nWorkspace: "${currentState.course_dir}"\nSession mode: ${mode}${triggerLine}\nFeedback comments:\n${comments}\n\n` +
-    "Package context with gemini_refine.py, run the Gemini web browser bridge, save the returned prompt, and stop at the approval gate before executing.";
+  const scopeInfo = currentState?.workspace_scope || {};
+  const scope = scopeInfo.scope || (currentState?.course_dir ? "course_folder" : "out_of_folder");
+
+  let prompt = "";
+  if (scope === "out_of_folder") {
+    const snippet = els.geminiSnippet.value.trim();
+    const snippetBlock = snippet ? `\nSnippet / last output:\n${snippet}\n` : "";
+    prompt =
+      `/gemini-refine\nMode: Quick Refine (No Folder Context)\nSession mode: ${mode}${triggerLine}\nFeedback comments:\n${comments}${snippetBlock}\n\n` +
+      "Build the handoff packet with gemini_refine.py (using agy-prompt-refiner instructions and bare triggers), run the Gemini web browser bridge, show the returned prompt, and stop at the approval gate before executing.";
+  } else {
+    const targetWorkspace =
+      scope === "course_folder"
+        ? currentState?.course_dir || scopeInfo.root_dir
+        : scopeInfo.root_dir || currentState?.course_dir;
+    prompt =
+      `/gemini-refine\nWorkspace: "${targetWorkspace}"\nSession mode: ${mode}${triggerLine}\nFeedback comments:\n${comments}\n\n` +
+      "Package context with gemini_refine.py, run the Gemini web browser bridge, save the returned prompt, and stop at the approval gate before executing.";
+  }
 
   const res = await app.sendMessage({ role: "user", content: [{ type: "text", text: prompt }] });
   if (res?.isError) {
     showNotice("Host rejected Gemini refine request.");
   } else {
     els.geminiComments.value = "";
+    if (scope === "out_of_folder") els.geminiSnippet.value = "";
     showNotice("Packaging feedback and sending to Gemini web...");
   }
 }
@@ -1047,7 +1106,7 @@ els.customChatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") sendCustomNotebookPrompt();
 });
 
-const app = new App({ name: "Notebook Hub", version: "0.5.2" }, {});
+const app = new App({ name: "Notebook Hub", version: "0.5.4" }, {});
 
 app.ontoolinput = () => {
   setPill(els.lockPill, "pill-neutral", "Loading...");

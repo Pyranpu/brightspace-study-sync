@@ -6,12 +6,12 @@
 
 **Turn any Brightspace course link and Google Drive folder into a clean, source-locked AI study workspace in minutes.**
 
-[![Latest Release](https://img.shields.io/badge/Release-v0.5.3-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v0.5.4-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
 [![Changelog](https://img.shields.io/badge/Release_Notes-CHANGELOG-2563eb?style=for-the-badge)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-64748b?style=for-the-badge)](LICENSE)
 [![Python Stdlib](https://img.shields.io/badge/Runtime-Python_3_Stdlib_Only-0f172a?style=for-the-badge)](scripts/course_sync.py)
 
-**[Download Latest Release (v0.5.3)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Release Notes](CHANGELOG.md)** | **[Extension Contract](docs/EXTENSIONS.md)** | **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**
+**[Download Latest Release (v0.5.4)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Release Notes](CHANGELOG.md)** | **[Extension Contract](docs/EXTENSIONS.md)** | **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**
 
 </div>
 
@@ -37,6 +37,7 @@ Install these companion plugins alongside **Brightspace Study Sync** for the smo
 
 - **[`agy-fast`](https://github.com/INK-Q/agy-fast):** Speeds up everyday file searches, reads, and edits directly inside Antigravity.
 - **[Usage Monitor](https://github.com/yuhuan-dev/antigravity-usage-monitor):** Tracks your remaining weekly quota and current chat context right in the Antigravity sidebar. Click the **Usage Monitor** icon in the sidebar anytime to check both. When context starts filling up, open a **new chat**, or run `/compact` to keep talking in the same thread without wasting quota.
+- **Ponytail (Optional Companion Plugin):** Adds `/ponytail` and `/ponytail-review` for fast implementation and final-pass code reviews. Study Sources enables the `/ponytail-review` pill when Ponytail is installed and disables it with an install hint when absent.
 - **[Notion Plugin](https://developers.notion.com/guides/mcp/overview) (Optional):** Install `antigravity-plugins-partners/plugin/notion` from the Antigravity Marketplace if you want `/notion-hub` to build one Master Notion Semester Hub across all your courses.
 - **Built-in `/grill-me` (No Install Needed):** `/grill-me` is a built-in Antigravity slash command (not a separate plugin) that interviews you to resolve plan or design decisions before execution.
 
@@ -45,8 +46,9 @@ Install these companion plugins alongside **Brightspace Study Sync** for the smo
 ## Study Sources Panel Toggles
 
 - **Refine in Gemini:**
+  - **Workspace Scope Badge & Quick Refine:** Shows whether you are inside a **Course Folder**, the **Main Plugin Project**, or **Quick Refine (No Folder Context)**. Outside a course folder, you can still paste a snippet and rough comments for a fast prompt without being blocked.
   - **Thread mode (`Reuse Gemini thread` / `New chat`):** Continues your existing Gemini web conversation or starts a fresh one.
-  - **Trigger pills (`/plan`, `/ponytail-review`, `/grill-me`, `@match-my-writing-style`):** Toggles which bare Antigravity triggers Gemini should include in the returned prompt so Antigravity links them automatically.
+  - **Trigger pills (`/plan`, `/ponytail-review`, `/grill-me`, `@match-my-writing-style`):** Toggles which bare Antigravity triggers Gemini should include in the returned prompt so Antigravity links them automatically (`/ponytail-review` turns off cleanly if Ponytail is not installed).
 - **Queue Studio:**
   - **Output Format:** Selects the NotebookLM Studio artifact to generate (such as `Briefing Report / Study Guide`, flashcards, quiz, or mind map).
   - **Language & Focus Topic (optional):** Sets the output language and narrows generation to specific lectures, modules, or exam topics.
@@ -107,6 +109,8 @@ Start `claude` on a fresh machine, run `/course-init` to scaffold `<COURSE_CODE>
 - **Supported in Claude Code:** Python 3 stdlib scripts (`course_sync.py`, `diff_docx.py`, `gemini_refine.py`), `CLAUDE.md`, `.claude/commands/` (`/course-init`, `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split`, `/gemini-refine`), `.claude/agents/` (`brightspace-sync-worker`, `brightspace-study-prep`), local 3-gate `ingest`, `local_only` Q&A, local Gemini handoff packaging (`--claude-fallback`), Anki/study-set generation, and `.docx` diffing.
 - **Antigravity-only:** The **Study Sources** side panel (`study_panel_mcp.py`, `ui/dist/panel.html` / `ui://` MCP App host), Antigravity's built-in `browser` subagent for automatic Brightspace scraping and live Gemini web round-trips, and Antigravity's plugin-managed `notebooklm` / `gdrive` integrations (in Claude Code, `/gemini-refine` packages your prompt locally for manual paste into Gemini web). See [extensions/claude-code/CLAUDE.md](extensions/claude-code/CLAUDE.md) for full details.
 
+> **Workspace Scope (Two-Project Model):** Brightspace Study Sync is built around dedicated per-course folders inside `Brightspace-Courses` (open one `<COURSE_CODE>/` sub-project per class so Study Sources and course files stay isolated). Plugin-wide edits or changes beyond one course belong in the main `Brightspace Link to Antigravity` plugin workspace, not inside a course folder.
+
 ### First-Time Antigravity Setup
 
 The installer creates a starter folder at `~/Documents/Brightspace-Courses` (Windows: `Documents\Brightspace-Courses`) automatically. Continue setup directly inside Antigravity in two steps:
@@ -122,7 +126,7 @@ The installer creates a starter folder at `~/Documents/Brightspace-Courses` (Win
 
 Running `/setup` gives you a guided, stateful check at any time:
 
-1. **Silently checks what is connected:** Detects NotebookLM sign-in, your root Google Drive study folder, `agy-fast`, Usage Monitor, optional Notion access, and any saved Style Card.
+1. **Silently checks what is connected:** Detects NotebookLM sign-in, your root Google Drive study folder, `agy-fast`, Usage Monitor, optional Ponytail, optional Notion access, and any saved Style Card.
 2. **Walks through missing pieces one step at a time:** Connects NotebookLM first, makes dedicating your root **Google Drive** study folder the top storage step across all courses, and keeps local `courses_root` setup as the lightweight secondary step for per-course project folders.
 3. **Keeps local files lightweight:** Store your primary library in Google Drive by default, and open each course's small `<COURSE_CODE>/` folder as its own Antigravity project when studying or editing files locally.
 
@@ -230,7 +234,7 @@ Your primary library lives in your root Google Drive study folder across all cou
 
 ## Documentation, Extensions & Releases
 
-- **[Latest Release (`v0.5.3`)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Detailed Release Log (`CHANGELOG.md`)](CHANGELOG.md)**
+- **[Latest Release (`v0.5.4`)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Detailed Release Log (`CHANGELOG.md`)](CHANGELOG.md)**
 - **[Manifest & CLI Schema](docs/MANIFEST_SCHEMA.md)**: Exact v1 JSON contract for `course_config.json`, `manifest.json`, and `scripts/course_sync.py`.
 - **[Extensions Guide](docs/EXTENSIONS.md)**: Build and PR your own Anki exporters, quiz drills, Zotero sync, or custom style packs.
 - **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**: Use the exact same course workspace and scripts directly inside Claude Code.

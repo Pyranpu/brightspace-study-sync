@@ -2,6 +2,19 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.5.4] - 2026-12-07
+
+### Added
+- **Companion Plugin Detection (`scripts/gemini_refine.py`, `scripts/study_panel_mcp.py`, `skills/setup/SKILL.md`):** Added disk detection for external companion plugins (`ponytail`, `agy-fast`, `usage-monitor`) in `detect_companion_plugins()`, updated `/setup` Step A/B to report Ponytail's real installed status, and listed Ponytail beside `agy-fast` and `Usage Monitor` in `README.md`, `rules/AGENTS.md`, and `docs/EXTENSIONS.md`.
+- **Two-Project Workspace Scope Detection (`detect_workspace_scope`):** Walks up to 3 parent levels to distinguish a **Course Folder** (`course_config.json`), the **Main Plugin Project** (`plugin.json` for `brightspace-study-sync`), and **Quick Refine (No Folder Context)** when opened outside a recognized workspace.
+- **Quick Refine Fallback & `agy-prompt-refiner` Skill Ping:** Kept **Refine in Gemini** enabled outside course folders with a scope badge, an out-of-folder guidance notice, an optional snippet field, a clearer comment-box placeholder, a disabled-with-hint `/ponytail-review` state when Ponytail is missing, and an explicit `agy-prompt-refiner` + bare-trigger instruction at the top of `build_handoff_packet()`.
+
+### Changed
+- **Workspace Boundaries & Documentation (`README.md`, `skills/setup/SKILL.md`, `skills/gemini-refine/SKILL.md`, `docs/EXTENSIONS.md`):** Documented the two-project model clearly across `/setup`, `README.md`, and `docs/EXTENSIONS.md` while keeping the `README.md` header logo and badges intact.
+
+### Verified
+- Rebuilt `ui/dist/panel.html`, added unit tests in `tests/test_brightspace_sync.py` and `tests/test_study_panel_mcp.py` for companion detection, workspace scope detection, and handoff packet headers, passed the full `unittest` suite, and completed `/ponytail-review`.
+
 ## [0.5.3] - 2026-12-07
 
 ### Added

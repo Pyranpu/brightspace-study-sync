@@ -2,6 +2,8 @@
 
 Extensions build on the per-course workspace contract (`course_config.json` and `manifest.json`) without modifying the core Brightspace ingestion or MCP App server.
 
+> **Workspace Scope & Companion Plugins:** Course work belongs inside dedicated `<COURSE_CODE>/` folders under `Brightspace-Courses`, while plugin-wide changes belong in the main `Brightspace Link to Antigravity` repository. Companion plugins (`agy-fast`, `Usage Monitor`, and `Ponytail` for `/ponytail` and `/ponytail-review`) are external Antigravity plugins rather than built-ins, so Claude Code fallback users and extension scripts should treat them as optional.
+
 ## Packaging Options
 
 1. **Workspace adapter or helper inside `extensions/<name>/`**: Best for lightweight scripts, prompt adapters (such as `extensions/claude-code/CLAUDE.md`, `.claude-plugin/`, and `/course-init`), or standalone CLI utilities that read `<course_dir>/manifest.json`.

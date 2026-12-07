@@ -30,6 +30,8 @@ from course_sync import (  # noqa: E402
 from gemini_refine import (  # noqa: E402
     VALID_SESSION_MODES,
     default_gemini_state,
+    detect_companion_plugins,
+    detect_workspace_scope,
     list_refinement_history,
     load_gemini_state,
     normalize_bare_triggers,
@@ -39,7 +41,7 @@ from gemini_refine import (  # noqa: E402
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
 PANEL_HTML_PATH = SCRIPTS_DIR.parent / "ui" / "dist" / "panel.html"
 VALID_LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
-SERVER_INFO = {"name": "brightspace-study-sync-panel", "version": "0.5.2"}
+SERVER_INFO = {"name": "brightspace-study-sync-panel", "version": "0.5.4"}
 VIEWABLE_STUDIO_EXTS = {".md", ".txt", ".csv", ".json", ".html"}
 MAX_VIEWER_BYTES = 120_000
 
@@ -196,7 +198,6 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "description": "Update Gemini web bridge preferences, thread URL, or clear the preview prompt.",
         "inputSchema": {
             "type": "object",
-            "required": ["course_dir"],
             "properties": {
                 "course_dir": {"type": "string"},
                 "session_mode": {
@@ -373,12 +374,19 @@ def discover_courses(
 
 
 def build_state(
-    course_dir: str | None = None, courses_root: str | None = None
+    course_dir: str | None = None,
+    courses_root: str | None = None,
+    workspace_dir: str | None = None,
+    plugins_root: str | None = None,
 ) -> dict[str, Any]:
-    """Load discovered courses and full state for the selected course."""
+    """Load discovered courses, workspace scope, companion status, and course state."""
     root = resolve_courses_root(courses_root)
     requested = Path(course_dir).expanduser() if course_dir else None
     courses = discover_courses(root, requested)
+    companions = detect_companion_plugins(Path(plugins_root) if plugins_root else None)
+    workspace_scope = detect_workspace_scope(
+        Path(workspace_dir).expanduser() if workspace_dir else None
+    )
 
     if requested is not None:
         if not (requested / "course_config.json").is_file():
@@ -402,7 +410,9 @@ def build_state(
             "custom_instructions_length": 0,
             "drive_sync": {"status": "idle", "message": "", "updated_at": None},
             "studio_outputs": [],
-            "gemini": default_gemini_state(),
+            "companions": companions,
+            "workspace_scope": workspace_scope,
+            "gemini": default_gemini_state(ponytail_installed=companions["ponytail"]),
             "gemini_history": [],
         }
 
@@ -410,6 +420,11 @@ def build_state(
     config, manifest = load_course_state(selected)
     lock_status = compute_lock_status(selected)
     instructions = build_custom_instructions(selected)
+    gemini_state = load_gemini_state(selected)
+    if not companions["ponytail"]:
+        gemini_state["default_triggers"] = [
+            tok for tok in gemini_state.get("default_triggers", []) if tok != "/ponytail-review"
+        ]
 
     return {
         "courses_root": str(root),
@@ -421,7 +436,9 @@ def build_state(
         "custom_instructions_length": len(instructions),
         "drive_sync": _get_drive_sync_status(str(selected)),
         "studio_outputs": list_studio_outputs(selected),
-        "gemini": load_gemini_state(selected),
+        "companions": companions,
+        "workspace_scope": workspace_scope,
+        "gemini": gemini_state,
         "gemini_history": list_refinement_history(selected, limit=5),
     }
 
@@ -454,12 +471,20 @@ def _ok_result(payload: dict[str, Any], text: str | None = None) -> dict[str, An
 
 
 def _tool_open_study_sources(args: dict[str, Any]) -> dict[str, Any]:
-    state = build_state(args.get("course_dir"), args.get("courses_root"))
+    state = build_state(
+        args.get("course_dir"),
+        args.get("courses_root"),
+        workspace_dir=args.get("workspace_dir"),
+    )
     return _ok_result(state, _format_summary(state))
 
 
 def _tool_app_get_state(args: dict[str, Any]) -> dict[str, Any]:
-    state = build_state(args.get("course_dir"), args.get("courses_root"))
+    state = build_state(
+        args.get("course_dir"),
+        args.get("courses_root"),
+        workspace_dir=args.get("workspace_dir"),
+    )
     return _ok_result(state)
 
 
@@ -785,10 +810,10 @@ def _tool_app_read_studio_output(args: dict[str, Any]) -> dict[str, Any]:
 def _tool_app_set_gemini_prefs(args: dict[str, Any]) -> dict[str, Any]:
     course_dir = args.get("course_dir")
     if not course_dir:
-        raise ValueError("course_dir is required.")
+        return _ok_result(build_state())
     cdir = Path(course_dir).expanduser()
     if not (cdir / "course_config.json").is_file():
-        raise FileNotFoundError(f"course_config.json not found in {cdir}")
+        return _ok_result(build_state(workspace_dir=str(cdir)))
 
     current = load_gemini_state(cdir)
     updates: dict[str, Any] = {}

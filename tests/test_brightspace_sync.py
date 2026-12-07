@@ -1463,6 +1463,94 @@ sys.exit(2)
         ):
             self.assertNotIn("\u2014", (REPO_ROOT / rel).read_text(encoding="utf-8"), f"Em dash in {rel}")
 
+    def test_v054_ponytail_companion_workspace_scope_and_handoff_header(self) -> None:
+        plugins_root = self.tmp / "plugins"
+        (plugins_root / "agy-fast").mkdir(parents=True)
+        (plugins_root / "usage-monitor").mkdir(parents=True)
+
+        missing_ponytail = gemini_refine.detect_companion_plugins(plugins_root)
+        self.assertEqual(
+            missing_ponytail,
+            {"ponytail": False, "agy-fast": True, "usage-monitor": True},
+        )
+        state_no_ponytail = gemini_refine.default_gemini_state(ponytail_installed=False)
+        self.assertNotIn("/ponytail-review", state_no_ponytail["default_triggers"])
+        self.assertIn("/plan", state_no_ponytail["default_triggers"])
+
+        (plugins_root / "ponytail").mkdir(parents=True)
+        with_ponytail = gemini_refine.detect_companion_plugins(plugins_root)
+        self.assertTrue(with_ponytail["ponytail"])
+        state_with_ponytail = gemini_refine.default_gemini_state(ponytail_installed=True)
+        self.assertIn("/ponytail-review", state_with_ponytail["default_triggers"])
+
+        # Workspace scope detection: course folder, nested subfolder, OneDrive course, main repo, unrelated dir
+        c1 = self._init_course("CVG5175")
+        nested_course = c1 / "sources" / "01-Lectures"
+        nested_course.mkdir(parents=True, exist_ok=True)
+        self.assertEqual(gemini_refine.detect_workspace_scope(c1)["scope"], "course_folder")
+        self.assertEqual(gemini_refine.detect_workspace_scope(nested_course)["scope"], "course_folder")
+
+        onedrive_course = self.tmp / "OneDrive" / "CVG5175_Project"
+        onedrive_course.mkdir(parents=True)
+        (onedrive_course / "course_config.json").write_text(
+            json.dumps({"course_code": "CVG5175", "course_title": "Geotech"}),
+            encoding="utf-8",
+        )
+        onedrive_scope = gemini_refine.detect_workspace_scope(onedrive_course)
+        self.assertEqual(onedrive_scope["scope"], "course_folder")
+        self.assertEqual(onedrive_scope["course_code"], "CVG5175")
+
+        fake_repo = self.tmp / "Brightspace Link to Antigravity"
+        (fake_repo / "scripts").mkdir(parents=True)
+        (fake_repo / "plugin.json").write_text(
+            json.dumps({"name": "brightspace-study-sync", "version": "0.5.4"}),
+            encoding="utf-8",
+        )
+        self.assertEqual(gemini_refine.detect_workspace_scope(fake_repo)["scope"], "main_plugin_repo")
+        self.assertEqual(
+            gemini_refine.detect_workspace_scope(fake_repo / "scripts")["scope"],
+            "main_plugin_repo",
+        )
+
+        unrelated = self.tmp / "random_notes"
+        unrelated.mkdir(parents=True)
+        (unrelated / "plugin.json").write_text(json.dumps({"name": "other-plugin"}), encoding="utf-8")
+        out_scope = gemini_refine.detect_workspace_scope(unrelated)
+        self.assertEqual(out_scope["scope"], "out_of_folder")
+        self.assertEqual(out_scope["label"], "Quick Refine (No Folder Context)")
+
+        # Handoff packet header includes agy-prompt-refiner skill ping, bare rules, and Quick Refine mode
+        quick_pkg = gemini_refine.build_handoff_packet(
+            comments="Tighten paragraph 2",
+            agy_output="Draft text",
+            workspace_dir=None,
+            triggers=["/plan", "@match-my-writing-style"],
+        )
+        self.assertIn("agy-prompt-refiner", quick_pkg["packet"])
+        self.assertIn("NO backticks and NO quotation marks", quick_pkg["packet"])
+        self.assertIn("Context: Quick Refine (No Folder Context)", quick_pkg["packet"])
+
+        # Manifest versions and zero em dashes across v0.5.4 files
+        for mf in ("plugin.json", ".claude-plugin/plugin.json"):
+            data = json.loads((REPO_ROOT / mf).read_text(encoding="utf-8"))
+            self.assertEqual(data["version"], "0.5.4")
+        mkt = json.loads((REPO_ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+        self.assertEqual(mkt["plugins"][0]["version"], "0.5.4")
+
+        for rel in (
+            "scripts/gemini_refine.py",
+            "scripts/study_panel_mcp.py",
+            "skills/setup/SKILL.md",
+            "skills/gemini-refine/SKILL.md",
+            "rules/AGENTS.md",
+            "docs/EXTENSIONS.md",
+            "README.md",
+            "CHANGELOG.md",
+            "ui/src/index.html",
+            "ui/src/panel.js",
+        ):
+            self.assertNotIn("\u2014", (REPO_ROOT / rel).read_text(encoding="utf-8"), f"Em dash in {rel}")
+
 
 if __name__ == "__main__":
     unittest.main()

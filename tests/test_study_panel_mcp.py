@@ -576,6 +576,56 @@ class StudyPanelMcpTests(unittest.TestCase):
                 self.assertEqual(cleared["gemini"]["last_prompt"], "")
                 self.assertEqual(cleared["gemini"]["status"], "connected")
 
+    def test_v054_companions_and_workspace_scope_in_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile_path = root / "profile.json"
+            cdir = _make_course_fixture(root, "SCP101")
+            unrelated = root / "outside_folder"
+            unrelated.mkdir()
+            plugins_root = root / "plugins"
+            (plugins_root / "agy-fast").mkdir(parents=True)
+
+            with mock.patch.dict(os.environ, {"BRIGHTSPACE_PROFILE_PATH": str(profile_path)}):
+                out_state = spm.build_state(
+                    courses_root=str(root),
+                    workspace_dir=str(unrelated),
+                    plugins_root=str(plugins_root),
+                )
+                self.assertFalse(out_state["companions"]["ponytail"])
+                self.assertTrue(out_state["companions"]["agy-fast"])
+                self.assertEqual(out_state["workspace_scope"]["scope"], "out_of_folder")
+                self.assertNotIn("/ponytail-review", out_state["gemini"]["default_triggers"])
+
+                (plugins_root / "ponytail").mkdir()
+                course_state = spm.build_state(
+                    courses_root=str(root),
+                    workspace_dir=str(cdir),
+                    plugins_root=str(plugins_root),
+                )
+                self.assertTrue(course_state["companions"]["ponytail"])
+                self.assertEqual(course_state["workspace_scope"]["scope"], "course_folder")
+                self.assertIn("/ponytail-review", course_state["gemini"]["default_triggers"])
+
+                repo_root = Path(__file__).resolve().parent.parent
+                repo_state = spm.build_state(
+                    courses_root=str(root),
+                    workspace_dir=str(repo_root),
+                    plugins_root=str(plugins_root),
+                )
+                self.assertEqual(repo_state["workspace_scope"]["scope"], "main_plugin_repo")
+
+                # Out-of-folder app_set_gemini_prefs degrades cleanly without error
+                no_course_prefs = spm.handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 303,
+                        "method": "tools/call",
+                        "params": {"name": "app_set_gemini_prefs", "arguments": {"session_mode": "new"}},
+                    }
+                )["result"]
+                self.assertFalse(no_course_prefs.get("isError", False))
+
 
 if __name__ == "__main__":
     unittest.main()
