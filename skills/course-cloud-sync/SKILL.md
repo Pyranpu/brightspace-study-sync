@@ -25,7 +25,7 @@ If the requested target (`google_drive` or `notebooklm`) has `enabled: false`, a
 
 1. Generate the pending Drive sync list:
    ```bash
-   python "${PLUGIN_ROOT}/scripts/course_sync.py" sync-plan \
+   python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py sync-plan \
      --course-dir "<course_dir>" \
      --target google_drive
    ```
@@ -36,7 +36,7 @@ If the requested target (`google_drive` or `notebooklm`) has `enabled: false`, a
    - Upload the local file to its matching category subfolder using `gdrive mutate upload`.
    - Record the sync in `manifest.json` using the returned Drive file ID:
      ```bash
-     python "${PLUGIN_ROOT}/scripts/course_sync.py" mark-synced \
+     python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py mark-synced \
        --course-dir "<course_dir>" \
        --target google_drive \
        --topic-id "<topic_id>" \
@@ -47,16 +47,17 @@ If the requested target (`google_drive` or `notebooklm`) has `enabled: false`, a
 
 1. Generate the pending NotebookLM sync list and refresh `notebooklm_custom_instructions.txt`:
    ```bash
-   python "${PLUGIN_ROOT}/scripts/course_sync.py" sync-plan \
+   python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py sync-plan \
      --course-dir "<course_dir>" \
      --target notebooklm
    ```
+   *(If `over_source_cap` is `true` (> 45 sources), run `bundle-nlm --course-dir "<course_dir>"` first to consolidate Markdown lesson pages per module before uploading to NotebookLM.)*
    *(If exit code is `2`, NotebookLM sync is not enabled; stop and confirm opt-in first.)*
 2. If `sync.notebooklm.notebook_url` is empty, create a new notebook with `notebook_create` (e.g., `<COURSE_CODE> - Primary Course Sources`) and store the resulting `notebook_url` (or notebook ID) in `<course_dir>/course_config.json`.
 3. Upload **strictly and only** the files listed in the `sync-plan --target notebooklm` JSON output using `source_add` against the course notebook.
 4. Immediately mark each uploaded item as synced:
    ```bash
-   python "${PLUGIN_ROOT}/scripts/course_sync.py" mark-synced \
+   python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py mark-synced \
      --course-dir "<course_dir>" \
      --target notebooklm \
      --topic-id "<topic_id>"

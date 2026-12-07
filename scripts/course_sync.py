@@ -37,6 +37,8 @@ WORKSPACE_EXTRA_DIRS = (
     "pages",
     "pages/links",
     "notes",
+    "notes/summaries",
+    "notes/study-sets",
     "style-guides",
 )
 
@@ -50,6 +52,10 @@ WINDOWS_RESERVED_NAMES = {
 }
 
 EXCLUDED_TYPE_IDENTIFIERS = {"quiz", "survey", "exam"}
+
+VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"}
+
+RECOMMENDED_MAX_NLM_SOURCES = 45
 
 NOTEBOOKLM_ALLOWED_EXTENSIONS = {
     ".pdf",
@@ -69,10 +75,14 @@ NOTEBOOKLM_FORBIDDEN_PATHS = (
     "course_config.json",
     "AGENTS.md",
     "CLAUDE.md",
+    "COURSE_INDEX.md",
+    "DEADLINES.md",
+    "course.ics",
     "notebooklm_custom_instructions.txt",
 )
 
 LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
+STUDY_STYLES = {"exam_cram", "deep_conceptual", "flashcards", "balanced"}
 
 
 def utc_now_iso() -> str:
@@ -117,9 +127,77 @@ def load_course_state(course_dir: Path) -> tuple[dict[str, Any], dict[str, Any]]
     return config, manifest
 
 
+def is_primary_local_path(local_path: Any) -> bool:
+    """Return True if local_path is a safe relative path strictly inside sources/ or pages/."""
+    if not isinstance(local_path, str):
+        return False
+    norm = local_path.strip().replace("\\", "/").lstrip("./")
+    if not norm or ".." in norm.split("/"):
+        return False
+    if not norm.startswith(("sources/", "pages/")):
+        return False
+    if norm.startswith(("style-guides/", "notes/")):
+        return False
+    return not any(norm == p or norm.endswith(f"/{p}") for p in NOTEBOOKLM_FORBIDDEN_PATHS)
+
+
+def get_profile_path() -> Path:
+    """Return user profile path (respecting BRIGHTSPACE_PROFILE_PATH override)."""
+    override = os.environ.get("BRIGHTSPACE_PROFILE_PATH", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / ".brightspace-study-sync" / "profile.json"
+
+
+def load_user_profile() -> dict[str, Any]:
+    """Load saved per-user onboarding defaults if present."""
+    p = get_profile_path()
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_user_profile(data: dict[str, Any]) -> Path:
+    """Save user onboarding preferences outside any course or plugin repo."""
+    p = get_profile_path()
+    save_json_atomic(p, data)
+    return p
+
+
+def validate_downloaded_file(path: Path) -> tuple[bool, str]:
+    """Screen 2 integrity gate: reject empty files, HTML SSO redirects, and bad headers."""
+    try:
+        if not path.is_file():
+            return False, "File missing on disk"
+        size = path.stat().st_size
+        if size == 0:
+            return False, "Empty 0-byte download"
+        with path.open("rb") as fh:
+            head = fh.read(1024)
+    except OSError as exc:
+        return False, f"Unreadable download ({exc})"
+
+    ext = path.suffix.lower()
+    head_low = head.lstrip().lower()
+    html_markers = (b"<!doctype html", b"<html", b"<head", b"<title>sign in", b"shibboleth", b"microsoftonline")
+    if ext not in {".html", ".htm", ".md", ".txt"} and any(m in head_low for m in html_markers):
+        return False, "HTML login/SSO redirect captured instead of file"
+    if ext == ".pdf" and not head.lstrip().startswith(b"%PDF-"):
+        return False, "Missing %PDF- header"
+    if ext in {".docx", ".pptx", ".xlsx", ".zip"} and not (
+        head.startswith(b"PK\x03\x04") or head.startswith(b"PK\x05\x06")
+    ):
+        return False, f"Invalid ZIP/Office header for {ext}"
+    return True, "ok"
+
+
 def sanitize_windows_segment(name: str, fallback: str = "item") -> str:
     """Sanitize a filename stem or path segment for Windows and POSIX."""
-    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", name)
+    cleaned = re.sub(r'[<>:"/\\|?*&\x00-\x1f]+', " ", name)
     cleaned = re.sub(r"[\s_]+", "-", cleaned.strip())
     cleaned = re.sub(r"-{2,}", "-", cleaned).strip(".- ")
     if not cleaned:
@@ -133,7 +211,7 @@ def sanitize_windows_filename(filename: str) -> str:
     """Sanitize a full filename (stem + extension) for Windows filesystems."""
     p = Path(filename)
     ext = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "", p.suffix)
-    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "-", p.stem)
+    stem = re.sub(r'[<>:"/\\|?*&\x00-\x1f]+', "-", p.stem)
     stem = re.sub(r"\s+", "-", stem.strip())
     stem = re.sub(r"-{2,}", "-", stem).strip(".- ") or "file"
     if stem.upper() in WINDOWS_RESERVED_NAMES:
@@ -420,6 +498,7 @@ CLASSIFICATION_RULES: list[tuple[str, tuple[str, ...]]] = [
             r"\boffice[\s_-]*hours\b",
             r"\bgrading\b",
             r"\bschedule\b",
+            r"\bintroduction\b",
             r"\boutline\b",
         ),
     ),
@@ -451,6 +530,8 @@ CLASSIFICATION_RULES: list[tuple[str, tuple[str, ...]]] = [
             r"\bproposal\b",
             r"\bmilestone\b",
             r"\bcase[\s_-]*study\b",
+            r"\bpresentation\b",
+            r"\brubric\b",
             r"\bhw[\s_-]*\d+\b",
             r"\ba\d+\b",
         ),
@@ -534,9 +615,6 @@ def _extract_sequence_number(
     module_title: str,
 ) -> int | None:
     """Extract a category-relevant number (e.g. Lecture 3 -> 3, Tutorial 5 -> 5)."""
-    text = " | ".join(
-        p for p in (topic_title, extracted_doc_title, Path(original_filename).stem, module_title) if p
-    )
     prefix = CATEGORY_PREFIX.get(category, "U")
     specific_patterns: dict[str, list[str]] = {
         "L": [r"\b(?:lecture|lec|l|week|module|session)\s*0*(\d{1,3})\b"],
@@ -546,11 +624,13 @@ def _extract_sequence_number(
         "REV": [r"\b(?:review|midterm|rev)\s*0*(\d{1,3})\b"],
         "INFO": [r"\b(?:info)\s*0*(\d{1,3})\b"],
     }
-    for pat in specific_patterns.get(prefix, []):
-        m = re.search(pat, text, flags=re.IGNORECASE)
-        if m:
-            return int(m.group(1))
-    m_num = re.search(r"\b0*(\d{1,2})\b", topic_title)
+    for candidate in (topic_title, original_filename, extracted_doc_title, module_title):
+        norm = re.sub(r"[_-]+", " ", candidate or "")
+        for pat in specific_patterns.get(prefix, []):
+            m = re.search(pat, norm, flags=re.IGNORECASE)
+            if m:
+                return int(m.group(1))
+    m_num = re.search(r"\b0*(\d{1,2})\b", re.sub(r"[_-]+", " ", topic_title))
     if m_num:
         return int(m_num.group(1))
     return None
@@ -572,9 +652,10 @@ def build_clean_filename(
     )
 
     base_title = topic_title.strip() or extracted_doc_title.strip() or Path(original_filename).stem
-    # Strip redundant leading category label + number so L03_Lecture-3-Intro becomes L03_Intro
+    # Strip redundant leading category label + number without eating normal words like Activity or AI
     cleaned_title = re.sub(
-        r"^(?:lecture|lec|tutorial|tut|lab|assignment|homework|hw|reading|review|week|module|l|t|a|r|rev)"
+        r"^(?:(?:lecture|lec|tutorial|tut|lab|assignment|homework|hw|reading|review|week|module)\b"
+        r"|(?:l|t|a|r|rev)(?=\s*\d|\s*[:\-_.]))"
         r"(?:\s*0*\d{1,3})?\s*[:\-_.\s]*",
         "",
         base_title,
@@ -616,6 +697,539 @@ def _resolve_collision(
         ):
             return alt
         idx += 1
+
+
+def _resolve_target_path(
+    course_dir: Path,
+    prev: dict[str, Any],
+    sha: str,
+    dest_dir: Path,
+    filename: str,
+    reserved_paths: dict[Path, str],
+    tid: str,
+    default_category: str,
+) -> tuple[str, Path, str]:
+    """Resolve existing locked/unchanged destination or allocate a collision-safe target path."""
+    prev_rel = str(prev.get("local_path") or "")
+    if prev.get("locked") and prev_rel:
+        return prev_rel, course_dir / prev_rel, str(prev.get("category") or default_category)
+    if prev.get("sha256") == sha and prev_rel and (course_dir / prev_rel).exists():
+        return prev_rel, course_dir / prev_rel, str(prev.get("category") or default_category)
+    own_prev = (course_dir / prev_rel) if prev_rel else None
+    dest_path = _resolve_collision(dest_dir, filename, reserved_paths, tid, own_prev)
+    return dest_path.relative_to(course_dir).as_posix(), dest_path, default_category
+
+
+def _is_video_topic(topic: dict[str, Any]) -> bool:
+    for candidate in (topic.get("filename", ""), urlparse(topic.get("url", "")).path):
+        if candidate and Path(unquote(candidate)).suffix.lower() in VIDEO_EXTENSIONS:
+            return True
+    return False
+
+
+def screen_toc(course_dir: Path, toc_data: Any, include_videos: bool = False) -> dict[str, Any]:
+    """Screen 1: pre-download TOC gate categorizing topics before browser downloads."""
+    _, manifest = load_course_state(course_dir)
+    existing = manifest.get("items", {})
+    topics = _flatten_toc(toc_data)
+
+    counts = {
+        "total_topics": len(topics),
+        "eligible_docs": 0,
+        "inline_html": 0,
+        "skip_cached": 0,
+        "video_bookmarked": 0,
+        "external_links": 0,
+        "excluded_assessment": 0,
+    }
+    plan_items: list[dict[str, str]] = []
+
+    for t in topics:
+        tid = t["topic_id"]
+        t_type = t["type_identifier"]
+        t_url = t["url"]
+        prev = existing.get(tid, {})
+
+        if _is_excluded_assessment(t_type, t_url, t.get("activity_type")):
+            action = "excluded_assessment"
+        elif t.get("inline_html"):
+            action = "inline_html"
+        elif (
+            prev.get("status") in {"downloaded", "extracted_html"}
+            and prev.get("local_path")
+            and (course_dir / prev["local_path"]).is_file()
+        ):
+            action = "skip_cached"
+        elif _is_video_topic(t) and not include_videos:
+            action = "video_bookmarked"
+        elif _is_external_url(t_url, t_type):
+            action = "external_links"
+        else:
+            action = "eligible_docs"
+
+        counts[action] += 1
+        plan_items.append({"topic_id": tid, "title": t["title"], "action": action, "url": t_url})
+
+    return {"counts": counts, "items": plan_items}
+
+
+def generate_course_index_and_summaries(course_dir: Path, config: dict[str, Any], manifest: dict[str, Any]) -> None:
+    """Screen 3 recall output: write COURSE_INDEX.md and notes/summaries/<module>.md."""
+    code = config.get("course_code", course_dir.name)
+    title = config.get("course_title", code)
+    items = list(manifest.get("items", {}).values())
+    by_module: dict[str, list[dict[str, Any]]] = {}
+    for it in items:
+        mod = str(it.get("module_path") or "Course Content")
+        by_module.setdefault(mod, []).append(it)
+
+    summaries_dir = course_dir / "notes" / "summaries"
+    summaries_dir.mkdir(parents=True, exist_ok=True)
+
+    index_lines = [
+        f"# {code}: {title}",
+        "",
+        f"Updated: {manifest.get('updated_at', '')}",
+        f"Total Topics: {len(items)}",
+        "",
+        "## Quick Module Map",
+        "",
+    ]
+
+    for mod_name, mod_items in by_module.items():
+        mod_slug = slugify(mod_name.split(" / ")[-1], fallback="module")
+        summary_rel = f"notes/summaries/{mod_slug}.md"
+        index_lines.append(f"### {mod_name}")
+        index_lines.append(f"- Summary: [{summary_rel}]({summary_rel})")
+
+        sum_lines = [f"# {mod_name}", "", f"Course: {code} ({title})", "", "## Topics and Files", ""]
+        for it in mod_items:
+            st = it.get("status", "")
+            lp = str(it.get("local_path") or "")
+            t_title = it.get("title", it.get("topic_id", ""))
+            if st == "excluded_assessment":
+                sum_lines.append(f"- `{t_title}`: excluded assessment (untouched)")
+                index_lines.append(f"- `{t_title}` (`excluded_assessment`)")
+                continue
+            link_part = f" -> [{lp}](../../{lp})" if lp else f" ({st})"
+            sum_lines.append(f"- **{t_title}** [{st}]{link_part}")
+            index_lines.append(f"- **{t_title}** (`{st}`){f' -> `{lp}`' if lp else ''}")
+
+            if st == "extracted_html" and lp and (course_dir / lp).is_file():
+                raw_md = (course_dir / lp).read_text(encoding="utf-8", errors="replace")
+                body = re.sub(r"^---[\s\S]*?---\s*", "", raw_md).strip()
+                excerpt = [ln for ln in body.splitlines() if ln.strip()][:8]
+                if excerpt:
+                    sum_lines.extend(["", "  Excerpt:", *[f"  > {ln[:180]}" for ln in excerpt], ""])
+
+        (course_dir / summary_rel).write_text("\n".join(sum_lines).rstrip() + "\n", encoding="utf-8")
+        index_lines.append("")
+
+    (course_dir / "COURSE_INDEX.md").write_text("\n".join(index_lines).rstrip() + "\n", encoding="utf-8")
+
+
+def _ics_utc_stamp(raw_iso: str) -> str | None:
+    cleaned = raw_iso.strip()
+    if not cleaned:
+        return None
+    if cleaned.endswith("Z"):
+        cleaned = cleaned[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(cleaned)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    except ValueError:
+        return None
+
+
+def export_deadlines(
+    course_dir: Path,
+    config: dict[str, Any],
+    topics: list[dict[str, Any]],
+    extra_events: list[dict[str, Any]] | None = None,
+) -> int:
+    """Write DEADLINES.md and pure-stdlib course.ics for non-empty due dates."""
+    code = config.get("course_code", course_dir.name)
+    entries: list[tuple[str, str, str, str]] = []
+    for t in topics:
+        if _is_excluded_assessment(t.get("type_identifier", ""), t.get("url", ""), t.get("activity_type")):
+            continue
+        due = str(t.get("due_date") or "").strip()
+        if due:
+            entries.append((due, t.get("title", "Item"), t.get("module_path", ""), f"topic-{t.get('topic_id')}"))
+    for idx, ev in enumerate(extra_events or [], start=1):
+        due = str(ev.get("DueDate") or ev.get("EndDate") or ev.get("due_date") or "").strip()
+        if due:
+            entries.append((due, str(ev.get("Title") or ev.get("title") or f"Deadline {idx}"), "Course Calendar", f"ev-{idx}"))
+
+    md_lines = [f"# {code} Deadlines", ""]
+    if not entries:
+        md_lines.append("No due dates found in synced course metadata.")
+    else:
+        md_lines.extend(["| Due Date | Item | Module |", "| --- | --- | --- |"])
+        for due, title, mod, _ in sorted(entries):
+            md_lines.append(f"| {due} | {title} | {mod} |")
+    (course_dir / "DEADLINES.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")
+
+    if entries:
+        ics_lines = ["BEGIN:VCALENDAR", "VERSION:2.0", f"PRODID:-//Pyranpu//brightspace-study-sync//{code}//EN"]
+        now_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        for due, title, mod, uid in entries:
+            stamp = _ics_utc_stamp(due)
+            if not stamp:
+                continue
+            safe_title = f"{code}: {title}".replace("\n", " ").replace(",", "\\,")
+            safe_mod = mod.replace("\n", " ").replace(",", "\\,")
+            ics_lines.extend(
+                [
+                    "BEGIN:VEVENT",
+                    f"UID:{code}-{uid}@brightspace-study-sync",
+                    f"DTSTAMP:{now_stamp}",
+                    f"DTSTART:{stamp}",
+                    f"DTEND:{stamp}",
+                    f"SUMMARY:{safe_title}",
+                    f"DESCRIPTION:{safe_mod}",
+                    "END:VEVENT",
+                ]
+            )
+        ics_lines.append("END:VCALENDAR")
+        (course_dir / "course.ics").write_text("\r\n".join(ics_lines) + "\r\n", encoding="utf-8")
+    return len(entries)
+
+
+def cmd_ingest(args: argparse.Namespace) -> int:
+    """Ingest Brightspace TOC JSON plus downloaded/HTML files into the workspace."""
+    course_dir = Path(args.course_dir)
+    config, manifest = load_course_state(course_dir)
+    toc_path = Path(args.toc)
+    with toc_path.open("r", encoding="utf-8") as fh:
+        toc_data = json.load(fh)
+
+    include_videos = bool(getattr(args, "include_videos", False) or config.get("include_videos", False))
+    downloads_dir = Path(args.downloads_dir) if args.downloads_dir else None
+    html_dir = Path(args.html_dir) if args.html_dir else None
+    download_candidates = _index_dir_files(downloads_dir)
+    html_candidates = _index_dir_files(html_dir)
+
+    used_downloads: set[Path] = set()
+    used_htmls: set[Path] = set()
+    reserved_paths: dict[Path, str] = {}
+
+    existing_items: dict[str, dict[str, Any]] = manifest.get("items", {})
+    for ex_tid, existing in existing_items.items():
+        lp = existing.get("local_path")
+        if lp:
+            reserved_paths[course_dir / lp] = ex_tid
+
+    topics = _flatten_toc(toc_data)
+    new_items: dict[str, dict[str, Any]] = dict(existing_items)
+    actions_preview: list[tuple[str, str, str, str]] = []
+    primary_changed = False
+    now = utc_now_iso()
+    screen_counts = {
+        "screen1_excluded_assessments": 0,
+        "screen1_videos_bookmarked": 0,
+        "screen2_integrity_failures": 0,
+    }
+
+    for topic in topics:
+        tid = topic["topic_id"]
+        prev = existing_items.get(tid, {})
+        prev_locked = bool(prev.get("locked", False))
+        t_type = topic["type_identifier"]
+        t_url = topic["url"]
+        mod_path = topic["module_path"]
+        mod_title = mod_path.split(" / ")[-1]
+
+        # 1. Screen 1: Hard assessment exclusion
+        if _is_excluded_assessment(t_type, t_url, topic.get("activity_type")):
+            screen_counts["screen1_excluded_assessments"] += 1
+            new_items[tid] = {
+                "topic_id": tid,
+                "module_path": mod_path,
+                "title": topic["title"],
+                "type_identifier": t_type or "Quiz",
+                "status": "excluded_assessment",
+                "category": "excluded",
+                "original_filename": "",
+                "local_path": "",
+                "source_url": t_url,
+                "sha256": "",
+                "last_modified": topic["last_modified"],
+                "synced_at": now,
+                "locked": prev_locked,
+                "active_for_query": False,
+                "is_primary_source": False,
+                "drive_file_id": None,
+                "drive_synced_sha256": None,
+                "notebooklm_synced_sha256": None,
+                "notes": "Excluded graded or timed assessment.",
+            }
+            actions_preview.append((tid, "excluded_assessment", "-", "-"))
+            continue
+
+        # 2. Match HTML page in --html-dir or inline Module Description.Html
+        matched_html = _match_topic_file(topic, html_candidates, used_htmls)
+        inline_html = str(topic.get("inline_html") or "")
+        if matched_html is not None or inline_html:
+            if matched_html is not None:
+                used_htmls.add(matched_html)
+                raw_html = matched_html.read_text(encoding="utf-8", errors="replace")
+                orig_html_name = matched_html.name
+            else:
+                raw_html = inline_html
+                orig_html_name = f"{tid}.html"
+            md_body = html_to_markdown(raw_html)
+            frontmatter = "\n".join(
+                [
+                    "---",
+                    f"title: {_yaml_quote(topic['title'])}",
+                    f"module: {_yaml_quote(mod_path)}",
+                    f"topic_id: {_yaml_quote(tid)}",
+                    f"source_url: {_yaml_quote(t_url)}",
+                    f"synced_at: {_yaml_quote(now)}",
+                    "---",
+                    "",
+                ]
+            )
+            full_md = frontmatter + md_body
+            md_bytes = full_md.encode("utf-8")
+            sha = compute_sha256_bytes(md_bytes)
+
+            mod_slug = slugify(mod_title, fallback="module")
+            base_md = "index.md" if t_type == "ModuleDescription" else f"{slugify(topic['title'], fallback=f'topic-{tid}')}.md"
+            rel_path, dest_path, cat = _resolve_target_path(
+                course_dir, prev, sha, course_dir / "pages" / mod_slug, base_md, reserved_paths, tid, "pages"
+            )
+            reserved_paths[dest_path] = tid
+            if not args.dry_run and (prev.get("sha256") != sha or not dest_path.exists()):
+                dest_path.parent.mkdir(parents=True, exist_ok=True)
+                dest_path.write_bytes(md_bytes)
+            if prev.get("sha256") != sha:
+                primary_changed = True
+
+            new_items[tid] = {
+                "topic_id": tid,
+                "module_path": mod_path,
+                "title": topic["title"],
+                "type_identifier": t_type or "Html",
+                "status": "extracted_html",
+                "category": cat,
+                "original_filename": orig_html_name,
+                "local_path": rel_path,
+                "source_url": t_url,
+                "sha256": sha,
+                "last_modified": topic["last_modified"],
+                "synced_at": now,
+                "locked": prev_locked,
+                "active_for_query": prev.get("active_for_query", True),
+                "is_primary_source": True,
+                "drive_file_id": prev.get("drive_file_id"),
+                "drive_synced_sha256": prev.get("drive_synced_sha256"),
+                "notebooklm_synced_sha256": prev.get("notebooklm_synced_sha256"),
+                "notes": "",
+            }
+            actions_preview.append((tid, "extracted_html", orig_html_name, rel_path))
+            continue
+
+        # 3. Match downloaded binary/document file in --downloads-dir + Screen 2 integrity gate
+        matched_dl = _match_topic_file(topic, download_candidates, used_downloads)
+        if matched_dl is not None:
+            used_downloads.add(matched_dl)
+            valid_ok, valid_msg = validate_downloaded_file(matched_dl)
+            if not valid_ok:
+                screen_counts["screen2_integrity_failures"] += 1
+                new_items[tid] = {
+                    "topic_id": tid,
+                    "module_path": mod_path,
+                    "title": topic["title"],
+                    "type_identifier": t_type or "File",
+                    "status": "needs_manual_action",
+                    "category": "99-Unsorted",
+                    "original_filename": matched_dl.name,
+                    "local_path": "",
+                    "source_url": t_url,
+                    "sha256": "",
+                    "last_modified": topic["last_modified"],
+                    "synced_at": now,
+                    "locked": prev_locked,
+                    "active_for_query": False,
+                    "is_primary_source": False,
+                    "drive_file_id": None,
+                    "drive_synced_sha256": None,
+                    "notebooklm_synced_sha256": None,
+                    "notes": f"Screen 2 integrity failed: {valid_msg}",
+                }
+                actions_preview.append((tid, "screen2_rejected", matched_dl.name, valid_msg))
+                continue
+
+            sha = compute_sha256_file(matched_dl)
+            doc_title = sniff_document_title(matched_dl)
+            default_cat = classify_material(mod_path, topic["title"], doc_title, matched_dl.name)
+            clean_name = build_clean_filename(default_cat, topic["title"], doc_title, matched_dl.name, mod_title)
+            rel_path, dest_path, cat = _resolve_target_path(
+                course_dir, prev, sha, course_dir / "sources" / default_cat, clean_name, reserved_paths, tid, default_cat
+            )
+            reserved_paths[dest_path] = tid
+            if not args.dry_run and (prev.get("sha256") != sha or not dest_path.exists()):
+                dest_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(matched_dl, dest_path)
+            if prev.get("sha256") != sha:
+                primary_changed = True
+
+            nlm_supported = Path(rel_path).suffix.lower() in NOTEBOOKLM_ALLOWED_EXTENSIONS
+            default_active = bool(prev["active_for_query"]) if "active_for_query" in prev else nlm_supported
+            if not nlm_supported:
+                default_active = False
+
+            new_items[tid] = {
+                "topic_id": tid,
+                "module_path": mod_path,
+                "title": topic["title"],
+                "type_identifier": t_type or "File",
+                "status": "downloaded",
+                "category": cat,
+                "original_filename": matched_dl.name,
+                "local_path": rel_path,
+                "source_url": t_url,
+                "sha256": sha,
+                "last_modified": topic["last_modified"],
+                "synced_at": now,
+                "locked": prev_locked,
+                "active_for_query": default_active,
+                "is_primary_source": True,
+                "drive_file_id": prev.get("drive_file_id"),
+                "drive_synced_sha256": prev.get("drive_synced_sha256"),
+                "notebooklm_synced_sha256": prev.get("notebooklm_synced_sha256"),
+                "notes": f"Embedded title: {doc_title}" if doc_title else "",
+            }
+            actions_preview.append((tid, "downloaded", matched_dl.name, rel_path))
+            continue
+
+        # 4. Incremental re-sync preservation: keep already-synced files intact on disk
+        prev_rel = str(prev.get("local_path") or "")
+        if prev.get("status") in {"downloaded", "extracted_html"} and prev_rel and (course_dir / prev_rel).is_file():
+            preserved = dict(prev)
+            preserved["module_path"] = mod_path
+            preserved["title"] = topic["title"]
+            new_items[tid] = preserved
+            actions_preview.append((tid, "preserved_cached", preserved.get("original_filename", "") or "-", prev_rel))
+            continue
+
+        # 5. External link stub OR Screen 1 bookmarked video
+        is_vid_bookmark = _is_video_topic(topic) and not include_videos
+        if _is_external_url(t_url, t_type) or is_vid_bookmark:
+            if is_vid_bookmark:
+                screen_counts["screen1_videos_bookmarked"] += 1
+            stub_note = (
+                "Video bookmarked by Screen 1 (pass --include-videos to download raw video)."
+                if is_vid_bookmark
+                else "External URL logged as Markdown stub."
+            )
+            stub_content = (
+                f"---\n"
+                f"title: {_yaml_quote(topic['title'])}\n"
+                f"module: {_yaml_quote(mod_path)}\n"
+                f"topic_id: {_yaml_quote(tid)}\n"
+                f"source_url: {_yaml_quote(t_url)}\n"
+                f"synced_at: {_yaml_quote(now)}\n"
+                f"---\n\n"
+                f"# {topic['title']}\n\n"
+                f"Resource link: [{t_url or topic['title']}]({t_url})\n\n"
+                f"Note: {stub_note}\n"
+            )
+            stub_bytes = stub_content.encode("utf-8")
+            sha = compute_sha256_bytes(stub_bytes)
+            link_slug = slugify(topic["title"], fallback=f"link-{tid}")
+            rel_path, dest_path, _ = _resolve_target_path(
+                course_dir, prev, sha, course_dir / "pages" / "links", f"{link_slug}.md", reserved_paths, tid, "pages"
+            )
+            reserved_paths[dest_path] = tid
+            if not args.dry_run and (prev.get("sha256") != sha or not dest_path.exists()):
+                dest_path.parent.mkdir(parents=True, exist_ok=True)
+                dest_path.write_bytes(stub_bytes)
+
+            new_items[tid] = {
+                "topic_id": tid,
+                "module_path": mod_path,
+                "title": topic["title"],
+                "type_identifier": t_type or "Link",
+                "status": "external_link_logged",
+                "category": "pages",
+                "original_filename": "",
+                "local_path": rel_path,
+                "source_url": t_url,
+                "sha256": sha,
+                "last_modified": topic["last_modified"],
+                "synced_at": now,
+                "locked": prev_locked,
+                "active_for_query": False,
+                "is_primary_source": False,
+                "drive_file_id": prev.get("drive_file_id"),
+                "drive_synced_sha256": prev.get("drive_synced_sha256"),
+                "notebooklm_synced_sha256": None,
+                "notes": stub_note,
+            }
+            actions_preview.append((tid, "external_link_logged", "-", rel_path))
+            continue
+
+        # 6. Missing file / DRM / LTI tool
+        note = "LTI or external tool requires manual browser access." if "lti" in t_type.lower() else "Missing local file or requires manual download."
+        new_items[tid] = {
+            "topic_id": tid,
+            "module_path": mod_path,
+            "title": topic["title"],
+            "type_identifier": t_type or "Unknown",
+            "status": "needs_manual_action",
+            "category": "99-Unsorted",
+            "original_filename": topic.get("filename", ""),
+            "local_path": "",
+            "source_url": t_url,
+            "sha256": "",
+            "last_modified": topic["last_modified"],
+            "synced_at": now,
+            "locked": prev_locked,
+            "active_for_query": False,
+            "is_primary_source": False,
+            "drive_file_id": None,
+            "drive_synced_sha256": None,
+            "notebooklm_synced_sha256": None,
+            "notes": note,
+        }
+        actions_preview.append((tid, "needs_manual_action", topic.get("filename", "") or "-", "-"))
+
+    if args.dry_run:
+        print("DRY RUN - proposed ingest actions:")
+        print(f"{'TOPIC_ID':<14} {'STATUS':<22} {'ORIGINAL':<32} {'TARGET'}")
+        for tid, st, orig, dest in actions_preview:
+            print(f"{tid:<14} {st:<22} {orig[:30]:<32} {dest}")
+        return 0
+
+    # Screen 3 audit summary
+    unsorted_cnt = sum(1 for i in new_items.values() if i.get("status") == "downloaded" and i.get("category") == "99-Unsorted")
+    nlm_active_cnt = sum(1 for i in new_items.values() if _is_notebooklm_eligible(i))
+    manifest["screen_summary"] = {
+        **screen_counts,
+        "screen3_unsorted_count": unsorted_cnt,
+        "screen3_nlm_eligible_count": nlm_active_cnt,
+        "screen3_over_nlm_cap": nlm_active_cnt > RECOMMENDED_MAX_NLM_SOURCES,
+        "passed_all_screens": screen_counts["screen2_integrity_failures"] == 0,
+    }
+    manifest["updated_at"] = now
+    manifest["items"] = new_items
+    save_json_atomic(course_dir / "manifest.json", manifest)
+
+    if primary_changed and config.get("sync", {}).get("notebooklm", {}).get("enabled"):
+        config.setdefault("sync", {}).setdefault("notebooklm", {})["sources_dirty_chat_reset_needed"] = True
+        save_json_atomic(course_dir / "course_config.json", config)
+
+    report_md = _build_sync_report(config.get("course_code", course_dir.name), manifest)
+    (course_dir / "sync_report.md").write_text(report_md, encoding="utf-8")
+    generate_course_index_and_summaries(course_dir, config, manifest)
+    export_deadlines(course_dir, config, topics)
+    print(f"Ingested {len(actions_preview)} topics into {course_dir}")
+    return 0
 
 
 def _is_excluded_assessment(
@@ -723,6 +1337,13 @@ def _flatten_toc(toc_data: Any) -> list[dict[str, Any]]:
                 or ""
             ).strip()
             t_mod = str(topic.get("LastModifiedDate") or topic.get("last_modified") or "").strip()
+            t_due = str(
+                topic.get("DueDate")
+                or topic.get("due_date")
+                or topic.get("EndDate")
+                or topic.get("end_date")
+                or ""
+            ).strip()
             t_module_override = str(
                 topic.get("module_path") or topic.get("module") or ""
             ).strip()
@@ -736,6 +1357,7 @@ def _flatten_toc(toc_data: Any) -> list[dict[str, Any]]:
                     "url": t_url,
                     "filename": t_filename,
                     "last_modified": t_mod,
+                    "due_date": t_due,
                 }
             )
 
@@ -772,8 +1394,8 @@ def _index_dir_files(root: Path | None) -> list[Path]:
 
 
 def _norm_filename_key(name: str) -> str:
-    """Normalize spaces and underscores for browser download matching."""
-    return re.sub(r"[\s_]+", "_", name.strip().lower()).strip("_")
+    """Normalize punctuation, spaces, and underscores for browser download matching."""
+    return re.sub(r"[^a-z0-9.]+", "_", name.strip().lower()).strip("_")
 
 
 def _match_topic_file(
@@ -831,22 +1453,28 @@ def _default_config(
     title: str,
     url: str,
     org_unit_id: str,
+    profile: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    prof = profile or {}
+    lock_mode = str(prof.get("default_lock_mode") or "local_only")
+    if lock_mode not in LOCK_MODES:
+        lock_mode = "local_only"
     return {
         "schema_version": "1.0",
         "course_code": course_code,
         "course_title": title or course_code,
         "brightspace_url": url,
         "org_unit_id": org_unit_id,
-        "source_lock_mode": "local_only",
+        "source_lock_mode": lock_mode,
+        "include_videos": bool(prof.get("include_videos", False)),
         "sync": {
             "google_drive": {
-                "enabled": False,
+                "enabled": bool(prof.get("default_google_drive_enabled", False)),
                 "folder_id": None,
                 "folder_name": course_code,
             },
             "notebooklm": {
-                "enabled": False,
+                "enabled": bool(prof.get("default_notebooklm_enabled", False)),
                 "notebook_id": None,
                 "notebook_url": "",
                 "sources_dirty_chat_reset_needed": False,
@@ -860,6 +1488,7 @@ def _default_manifest(course_code: str) -> dict[str, Any]:
         "schema_version": "1.0",
         "course_code": course_code,
         "updated_at": utc_now_iso(),
+        "screen_summary": {},
         "items": {},
     }
 
@@ -897,8 +1526,10 @@ def _render_gitignore() -> str:
 
 def cmd_init(args: argparse.Namespace) -> int:
     """Scaffold an isolated per-course study workspace."""
+    profile = load_user_profile()
     course_code = sanitize_windows_segment(args.course.strip(), fallback="COURSE")
-    root = Path(args.root).expanduser() if args.root else (Path.home() / "Documents" / "Brightspace-Courses")
+    raw_root = args.root or str(profile.get("courses_root") or "")
+    root = Path(raw_root).expanduser() if raw_root else (Path.home() / "Documents" / "Brightspace-Courses")
     course_dir = root / course_code
     course_dir.mkdir(parents=True, exist_ok=True)
 
@@ -911,7 +1542,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     if not config_path.exists():
         save_json_atomic(
             config_path,
-            _default_config(course_code, args.title or "", args.url or "", args.org_unit_id or ""),
+            _default_config(course_code, args.title or "", args.url or "", args.org_unit_id or "", profile),
         )
 
     manifest_path = course_dir / "manifest.json"
@@ -933,7 +1564,7 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 
 def _build_sync_report(course_code: str, manifest: dict[str, Any]) -> str:
-    """Generate markdown audit ledger from manifest items."""
+    """Generate markdown audit ledger from manifest items and 3-gate screening summary."""
     items = list(manifest.get("items", {}).values())
     counts: dict[str, int] = {
         "downloaded": 0,
@@ -957,6 +1588,22 @@ def _build_sync_report(course_code: str, manifest: dict[str, Any]) -> str:
     ]
     for st, cnt in counts.items():
         lines.append(f"- `{st}`: {cnt}")
+
+    screen = manifest.get("screen_summary") or {}
+    if screen:
+        lines.extend(
+            [
+                "",
+                "## 3-Gate Screening Summary",
+                "",
+                f"- Screen 1 (Quizzes/Exams Excluded): {screen.get('screen1_excluded_assessments', 0)}",
+                f"- Screen 1 (Large/Raw Videos Bookmarked): {screen.get('screen1_videos_bookmarked', 0)}",
+                f"- Screen 2 (Download Integrity Failures): {screen.get('screen2_integrity_failures', 0)}",
+                f"- Screen 3 (Unsorted Items): {screen.get('screen3_unsorted_count', 0)}",
+                f"- Screen 3 (NotebookLM Eligible Active): {screen.get('screen3_nlm_eligible_count', 0)}",
+                f"- All Screens Passed: {screen.get('passed_all_screens', False)}",
+            ]
+        )
 
     lines.extend(
         [
@@ -993,320 +1640,6 @@ def _build_sync_report(course_code: str, manifest: dict[str, Any]) -> str:
 def _yaml_quote(value: str) -> str:
     escaped = value.replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'
-
-
-def cmd_ingest(args: argparse.Namespace) -> int:
-    """Ingest Brightspace TOC JSON plus downloaded/HTML files into the workspace."""
-    course_dir = Path(args.course_dir)
-    config, manifest = load_course_state(course_dir)
-    toc_path = Path(args.toc)
-    with toc_path.open("r", encoding="utf-8") as fh:
-        toc_data = json.load(fh)
-
-    downloads_dir = Path(args.downloads_dir) if args.downloads_dir else None
-    html_dir = Path(args.html_dir) if args.html_dir else None
-    download_candidates = _index_dir_files(downloads_dir)
-    html_candidates = _index_dir_files(html_dir)
-
-    used_downloads: set[Path] = set()
-    used_htmls: set[Path] = set()
-    reserved_paths: dict[Path, str] = {}
-
-    existing_items: dict[str, dict[str, Any]] = manifest.get("items", {})
-    for ex_tid, existing in existing_items.items():
-        lp = existing.get("local_path")
-        if lp:
-            reserved_paths[course_dir / lp] = ex_tid
-
-    topics = _flatten_toc(toc_data)
-    new_items: dict[str, dict[str, Any]] = dict(existing_items)
-    actions_preview: list[tuple[str, str, str, str]] = []
-    primary_changed = False
-    now = utc_now_iso()
-
-    for topic in topics:
-        tid = topic["topic_id"]
-        prev = existing_items.get(tid, {})
-        prev_locked = bool(prev.get("locked", False))
-        t_type = topic["type_identifier"]
-        t_url = topic["url"]
-        mod_path = topic["module_path"]
-        mod_title = mod_path.split(" / ")[-1]
-
-        # 1. Hard assessment exclusion
-        if _is_excluded_assessment(t_type, t_url, topic.get("activity_type")):
-            item = {
-                "topic_id": tid,
-                "module_path": mod_path,
-                "title": topic["title"],
-                "type_identifier": t_type or "Quiz",
-                "status": "excluded_assessment",
-                "category": "excluded",
-                "original_filename": "",
-                "local_path": "",
-                "source_url": t_url,
-                "sha256": "",
-                "last_modified": topic["last_modified"],
-                "synced_at": now,
-                "locked": prev_locked,
-                "active_for_query": False,
-                "is_primary_source": False,
-                "drive_file_id": None,
-                "drive_synced_sha256": None,
-                "notebooklm_synced_sha256": None,
-                "notes": "Excluded graded or timed assessment.",
-            }
-            new_items[tid] = item
-            actions_preview.append((tid, "excluded_assessment", "-", "-"))
-            continue
-
-        # 2. Match HTML page in --html-dir or inline Module Description.Html
-        matched_html = _match_topic_file(topic, html_candidates, used_htmls)
-        inline_html = str(topic.get("inline_html") or "")
-        if matched_html is not None or inline_html:
-            if matched_html is not None:
-                used_htmls.add(matched_html)
-                raw_html = matched_html.read_text(encoding="utf-8", errors="replace")
-                orig_html_name = matched_html.name
-            else:
-                raw_html = inline_html
-                orig_html_name = f"{tid}.html"
-            md_body = html_to_markdown(raw_html)
-            frontmatter = "\n".join(
-                [
-                    "---",
-                    f"title: {_yaml_quote(topic['title'])}",
-                    f"module: {_yaml_quote(mod_path)}",
-                    f"topic_id: {_yaml_quote(tid)}",
-                    f"source_url: {_yaml_quote(t_url)}",
-                    f"synced_at: {_yaml_quote(now)}",
-                    "---",
-                    "",
-                ]
-            )
-            full_md = frontmatter + md_body
-            md_bytes = full_md.encode("utf-8")
-            sha = compute_sha256_bytes(md_bytes)
-
-            if prev_locked and prev.get("local_path"):
-                rel_path = prev["local_path"]
-                dest_path = course_dir / rel_path
-                cat = prev.get("category", "pages")
-            elif prev.get("sha256") == sha and prev.get("local_path") and (course_dir / prev["local_path"]).exists():
-                rel_path = prev["local_path"]
-                dest_path = course_dir / rel_path
-                cat = prev.get("category", "pages")
-            else:
-                mod_slug = slugify(mod_title, fallback="module")
-                base_md = "index.md" if t_type == "ModuleDescription" else f"{slugify(topic['title'], fallback=f'topic-{tid}')}.md"
-                pages_sub = course_dir / "pages" / mod_slug
-                own_prev = (course_dir / prev["local_path"]) if prev.get("local_path") else None
-                dest_path = _resolve_collision(
-                    pages_sub, base_md, reserved_paths, tid, own_prev
-                )
-                rel_path = dest_path.relative_to(course_dir).as_posix()
-                cat = "pages"
-
-            reserved_paths[dest_path] = tid
-            if not args.dry_run and (prev.get("sha256") != sha or not dest_path.exists()):
-                dest_path.parent.mkdir(parents=True, exist_ok=True)
-                dest_path.write_bytes(md_bytes)
-
-            if prev.get("sha256") != sha:
-                primary_changed = True
-
-            new_items[tid] = {
-                "topic_id": tid,
-                "module_path": mod_path,
-                "title": topic["title"],
-                "type_identifier": t_type or "Html",
-                "status": "extracted_html",
-                "category": cat,
-                "original_filename": orig_html_name,
-                "local_path": rel_path,
-                "source_url": t_url,
-                "sha256": sha,
-                "last_modified": topic["last_modified"],
-                "synced_at": now,
-                "locked": prev_locked,
-                "active_for_query": prev.get("active_for_query", True),
-                "is_primary_source": True,
-                "drive_file_id": prev.get("drive_file_id"),
-                "drive_synced_sha256": prev.get("drive_synced_sha256"),
-                "notebooklm_synced_sha256": prev.get("notebooklm_synced_sha256"),
-                "notes": "",
-            }
-            actions_preview.append((tid, "extracted_html", orig_html_name, rel_path))
-            continue
-
-        # 3. Match downloaded binary/document file in --downloads-dir
-        matched_dl = _match_topic_file(topic, download_candidates, used_downloads)
-        if matched_dl is not None:
-            used_downloads.add(matched_dl)
-            sha = compute_sha256_file(matched_dl)
-            doc_title = sniff_document_title(matched_dl)
-
-            if prev_locked and prev.get("local_path"):
-                cat = prev.get("category") or classify_material(
-                    mod_path, topic["title"], doc_title, matched_dl.name
-                )
-                rel_path = prev["local_path"]
-                dest_path = course_dir / rel_path
-            elif prev.get("sha256") == sha and prev.get("local_path") and (course_dir / prev["local_path"]).exists():
-                cat = prev.get("category") or classify_material(
-                    mod_path, topic["title"], doc_title, matched_dl.name
-                )
-                rel_path = prev["local_path"]
-                dest_path = course_dir / rel_path
-            else:
-                cat = classify_material(mod_path, topic["title"], doc_title, matched_dl.name)
-                clean_name = build_clean_filename(
-                    cat, topic["title"], doc_title, matched_dl.name, mod_title
-                )
-                dest_dir = course_dir / "sources" / cat
-                own_prev = (course_dir / prev["local_path"]) if prev.get("local_path") else None
-                dest_path = _resolve_collision(
-                    dest_dir, clean_name, reserved_paths, tid, own_prev
-                )
-                rel_path = dest_path.relative_to(course_dir).as_posix()
-
-            reserved_paths[dest_path] = tid
-            if not args.dry_run and (prev.get("sha256") != sha or not dest_path.exists()):
-                dest_path.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(matched_dl, dest_path)
-
-            if prev.get("sha256") != sha:
-                primary_changed = True
-
-            new_items[tid] = {
-                "topic_id": tid,
-                "module_path": mod_path,
-                "title": topic["title"],
-                "type_identifier": t_type or "File",
-                "status": "downloaded",
-                "category": cat,
-                "original_filename": matched_dl.name,
-                "local_path": rel_path,
-                "source_url": t_url,
-                "sha256": sha,
-                "last_modified": topic["last_modified"],
-                "synced_at": now,
-                "locked": prev_locked,
-                "active_for_query": prev.get("active_for_query", True),
-                "is_primary_source": True,
-                "drive_file_id": prev.get("drive_file_id"),
-                "drive_synced_sha256": prev.get("drive_synced_sha256"),
-                "notebooklm_synced_sha256": prev.get("notebooklm_synced_sha256"),
-                "notes": f"Embedded title: {doc_title}" if doc_title else "",
-            }
-            actions_preview.append((tid, "downloaded", matched_dl.name, rel_path))
-            continue
-
-        # 4. External link stub
-        if _is_external_url(t_url, t_type):
-            stub_content = (
-                f"---\n"
-                f"title: {_yaml_quote(topic['title'])}\n"
-                f"module: {_yaml_quote(mod_path)}\n"
-                f"topic_id: {_yaml_quote(tid)}\n"
-                f"source_url: {_yaml_quote(t_url)}\n"
-                f"synced_at: {_yaml_quote(now)}\n"
-                f"---\n\n"
-                f"# {topic['title']}\n\n"
-                f"External resource: [{t_url}]({t_url})\n"
-            )
-            stub_bytes = stub_content.encode("utf-8")
-            sha = compute_sha256_bytes(stub_bytes)
-            if prev_locked and prev.get("local_path"):
-                rel_path = prev["local_path"]
-                dest_path = course_dir / rel_path
-            elif prev.get("sha256") == sha and prev.get("local_path") and (course_dir / prev["local_path"]).exists():
-                rel_path = prev["local_path"]
-                dest_path = course_dir / rel_path
-            else:
-                link_slug = slugify(topic["title"], fallback=f"link-{tid}")
-                own_prev = (course_dir / prev["local_path"]) if prev.get("local_path") else None
-                dest_path = _resolve_collision(
-                    course_dir / "pages" / "links",
-                    f"{link_slug}.md",
-                    reserved_paths,
-                    tid,
-                    own_prev,
-                )
-                rel_path = dest_path.relative_to(course_dir).as_posix()
-            reserved_paths[dest_path] = tid
-            if not args.dry_run and (prev.get("sha256") != sha or not dest_path.exists()):
-                dest_path.parent.mkdir(parents=True, exist_ok=True)
-                dest_path.write_bytes(stub_bytes)
-
-            new_items[tid] = {
-                "topic_id": tid,
-                "module_path": mod_path,
-                "title": topic["title"],
-                "type_identifier": t_type or "Link",
-                "status": "external_link_logged",
-                "category": "pages",
-                "original_filename": "",
-                "local_path": rel_path,
-                "source_url": t_url,
-                "sha256": sha,
-                "last_modified": topic["last_modified"],
-                "synced_at": now,
-                "locked": prev_locked,
-                "active_for_query": False,
-                "is_primary_source": False,
-                "drive_file_id": prev.get("drive_file_id"),
-                "drive_synced_sha256": prev.get("drive_synced_sha256"),
-                "notebooklm_synced_sha256": None,
-                "notes": "External URL logged as Markdown stub.",
-            }
-            actions_preview.append((tid, "external_link_logged", "-", rel_path))
-            continue
-
-        # 5. Missing file / DRM / LTI tool
-        note = "LTI or external tool requires manual browser access." if "lti" in t_type.lower() else "Missing local file or requires manual download."
-        new_items[tid] = {
-            "topic_id": tid,
-            "module_path": mod_path,
-            "title": topic["title"],
-            "type_identifier": t_type or "Unknown",
-            "status": "needs_manual_action",
-            "category": "99-Unsorted",
-            "original_filename": topic.get("filename", ""),
-            "local_path": "",
-            "source_url": t_url,
-            "sha256": "",
-            "last_modified": topic["last_modified"],
-            "synced_at": now,
-            "locked": prev_locked,
-            "active_for_query": False,
-            "is_primary_source": False,
-            "drive_file_id": None,
-            "drive_synced_sha256": None,
-            "notebooklm_synced_sha256": None,
-            "notes": note,
-        }
-        actions_preview.append((tid, "needs_manual_action", topic.get("filename", "") or "-", "-"))
-
-    if args.dry_run:
-        print("DRY RUN - proposed ingest actions:")
-        print(f"{'TOPIC_ID':<14} {'STATUS':<22} {'ORIGINAL':<32} {'TARGET'}")
-        for tid, st, orig, dest in actions_preview:
-            print(f"{tid:<14} {st:<22} {orig[:30]:<32} {dest}")
-        return 0
-
-    manifest["updated_at"] = now
-    manifest["items"] = new_items
-    save_json_atomic(course_dir / "manifest.json", manifest)
-
-    if primary_changed and config.get("sync", {}).get("notebooklm", {}).get("enabled"):
-        config.setdefault("sync", {}).setdefault("notebooklm", {})["sources_dirty_chat_reset_needed"] = True
-        save_json_atomic(course_dir / "course_config.json", config)
-
-    report_md = _build_sync_report(config.get("course_code", course_dir.name), manifest)
-    (course_dir / "sync_report.md").write_text(report_md, encoding="utf-8")
-    print(f"Ingested {len(actions_preview)} topics into {course_dir}")
-    return 0
 
 
 def build_custom_instructions(course_dir: Path, max_chars: int = 10000) -> str:
@@ -1352,20 +1685,13 @@ def build_custom_instructions(course_dir: Path, max_chars: int = 10000) -> str:
     return text[:max_chars]
 
 
-def _is_valid_primary_source_path(local_path: str) -> bool:
-    return local_path.startswith(("sources/", "pages/")) and not any(
-        local_path == p or local_path.startswith("style-guides/")
-        for p in NOTEBOOKLM_FORBIDDEN_PATHS
-    )
-
-
 def _is_notebooklm_eligible(item: dict[str, Any]) -> bool:
     if item.get("active_for_query") is not True:
         return False
     if item.get("is_primary_source") is not True:
         return False
     local_path = str(item.get("local_path") or "")
-    if not _is_valid_primary_source_path(local_path):
+    if not is_primary_local_path(local_path):
         return False
     if Path(local_path).suffix.lower() not in NOTEBOOKLM_ALLOWED_EXTENSIONS:
         return False
@@ -1412,8 +1738,10 @@ def compute_lock_status(course_dir: Path) -> dict[str, Any]:
         lp = str(item.get("local_path") or "")
         if item.get("is_primary_source") is not True:
             violations.append(f"Active item '{tid}' is not marked is_primary_source.")
-        if not _is_valid_primary_source_path(lp):
+        if not is_primary_local_path(lp):
             violations.append(f"Active item '{tid}' has non-primary local_path '{lp}'.")
+        elif Path(lp).suffix.lower() not in NOTEBOOKLM_ALLOWED_EXTENSIONS:
+            violations.append(f"Active item '{tid}' uses unsupported NotebookLM extension '{Path(lp).suffix}'.")
 
     is_securely_locked = len(violations) == 0
 
@@ -1436,6 +1764,8 @@ def compute_lock_status(course_dir: Path) -> dict[str, Any]:
         "active_count": active_count,
         "total_primary_count": total_primary_count,
         "pending_nlm_sync_count": pending_nlm_sync_count,
+        "over_nlm_cap": active_count > RECOMMENDED_MAX_NLM_SOURCES,
+        "screen_summary": manifest.get("screen_summary") or {},
         "quota_pool_label": quota_pool_label,
         "status_label": status_label,
         "violations": violations,
@@ -1479,12 +1809,17 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
             instructions, encoding="utf-8"
         )
 
-    payload = {
+    payload: dict[str, Any] = {
         "target": target,
         "course_code": config.get("course_code", course_dir.name),
         "count": len(pending),
         "items": pending,
     }
+    if target == "notebooklm":
+        total_eligible = sum(1 for i in items if _is_notebooklm_eligible(i))
+        payload["total_eligible_active"] = total_eligible
+        payload["recommended_max_sources"] = RECOMMENDED_MAX_NLM_SOURCES
+        payload["over_source_cap"] = total_eligible > RECOMMENDED_MAX_NLM_SOURCES
     print(json.dumps(payload, indent=2, ensure_ascii=False))
     return 0
 
@@ -1515,12 +1850,173 @@ def cmd_mark_synced(args: argparse.Namespace) -> int:
 
 
 def cmd_report(args: argparse.Namespace) -> int:
-    """Regenerate and print sync_report.md."""
+    """Regenerate and print sync_report.md, COURSE_INDEX.md, and module summaries."""
     course_dir = Path(args.course_dir)
     config, manifest = load_course_state(course_dir)
     report_md = _build_sync_report(config.get("course_code", course_dir.name), manifest)
     (course_dir / "sync_report.md").write_text(report_md, encoding="utf-8")
+    generate_course_index_and_summaries(course_dir, config, manifest)
     print(report_md)
+    return 0
+
+
+def cmd_profile_init(args: argparse.Namespace) -> int:
+    """Save personalized defaults to ~/.brightspace-study-sync/profile.json."""
+    existing = load_user_profile()
+    profile = {
+        "schema_version": "1.0",
+        "student_name": args.name or existing.get("student_name") or "",
+        "courses_root": args.root or existing.get("courses_root") or str(Path.home() / "Documents" / "Brightspace-Courses"),
+        "study_style": args.study_style or existing.get("study_style") or "balanced",
+        "default_google_drive_enabled": bool(args.drive_enabled) if args.drive_enabled is not None else bool(existing.get("default_google_drive_enabled", False)),
+        "default_notebooklm_enabled": bool(args.notebooklm_enabled) if args.notebooklm_enabled is not None else bool(existing.get("default_notebooklm_enabled", False)),
+        "default_lock_mode": args.lock_mode or existing.get("default_lock_mode") or "local_only",
+        "include_videos": bool(args.include_videos) if args.include_videos is not None else bool(existing.get("include_videos", False)),
+        "updated_at": utc_now_iso(),
+    }
+    out = save_user_profile(profile)
+    print(f"Saved user profile: {out}")
+    print(json.dumps(profile, indent=2))
+    return 0
+
+
+def cmd_profile_show(_: argparse.Namespace) -> int:
+    """Show the saved user profile JSON (or unconfigured status)."""
+    p = get_profile_path()
+    if not p.is_file():
+        print(json.dumps({"configured": False, "profile_path": str(p)}))
+        return 1
+    data = load_user_profile()
+    data["configured"] = True
+    data["profile_path"] = str(p)
+    print(json.dumps(data, indent=2))
+    return 0
+
+
+def cmd_setup(_: argparse.Namespace) -> int:
+    """Interactive 4-question terminal onboarding wizard."""
+    print("Brightspace Study Sync - Quick Personal Setup")
+    name = input("1. Your first name or nickname (optional): ").strip()
+    default_root = str(Path.home() / "Documents" / "Brightspace-Courses")
+    root = input(f"2. Local courses folder [{default_root}]: ").strip() or default_root
+    style = input("3. Preferred study style (exam_cram / deep_conceptual / flashcards / balanced) [balanced]: ").strip() or "balanced"
+    if style not in STUDY_STYLES:
+        style = "balanced"
+    drive_ans = input("4a. Enable opt-in Google Drive backup by default? (y/N): ").strip().lower() == "y"
+    nlm_ans = input("4b. Enable strict NotebookLM source-lock by default? (y/N): ").strip().lower() == "y"
+    profile = {
+        "schema_version": "1.0",
+        "student_name": name,
+        "courses_root": root,
+        "study_style": style,
+        "default_google_drive_enabled": drive_ans,
+        "default_notebooklm_enabled": nlm_ans,
+        "default_lock_mode": "strict_notebooklm" if nlm_ans else "local_only",
+        "include_videos": False,
+        "updated_at": utc_now_iso(),
+    }
+    out = save_user_profile(profile)
+    print(f"\nSaved personal profile to {out}. Paste any Brightspace link to start syncing!")
+    return 0
+
+
+def cmd_screen_toc(args: argparse.Namespace) -> int:
+    """Run Screen 1 pre-download audit on toc.json."""
+    course_dir = Path(args.course_dir)
+    toc_data = json.loads(Path(args.toc).read_text(encoding="utf-8"))
+    result = screen_toc(course_dir, toc_data, include_videos=bool(args.include_videos))
+    if args.table:
+        c = result["counts"]
+        print(
+            f"Screen 1 TOC Audit: total={c['total_topics']} docs={c['eligible_docs']} "
+            f"html={c['inline_html']} cached={c['skip_cached']} "
+            f"videos_bookmarked={c['video_bookmarked']} links={c['external_links']} "
+            f"excluded_assessments={c['excluded_assessment']}"
+        )
+    else:
+        print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_bundle_nlm(args: argparse.Namespace) -> int:
+    """Bundle extracted Markdown pages per module so NotebookLM stays <= max_sources."""
+    course_dir = Path(args.course_dir)
+    config, manifest = load_course_state(course_dir)
+    items = manifest.get("items", {})
+
+    by_mod: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    for tid, it in items.items():
+        if (
+            it.get("status") == "extracted_html"
+            and it.get("is_primary_source") is True
+            and str(it.get("local_path") or "").startswith("pages/")
+            and not str(it.get("local_path") or "").startswith("pages/_bundled/")
+        ):
+            top_mod = str(it.get("module_path") or "Course Content").split(" / ")[0]
+            by_mod.setdefault(top_mod, []).append((tid, it))
+
+    bundled_dir = course_dir / "pages" / "_bundled"
+    bundled_dir.mkdir(parents=True, exist_ok=True)
+    created = 0
+
+    for mod_idx, (mod_name, entries) in enumerate(by_mod.items(), start=1):
+        if len(entries) <= 1:
+            continue
+        mod_slug = slugify(mod_name, fallback=f"module-{mod_idx}")
+        out_name = f"M{mod_idx:02d}_{mod_slug}.md"
+        out_path = bundled_dir / out_name
+        chunks = [f"# {mod_name}", ""]
+        for tid, it in entries:
+            lp = course_dir / it["local_path"]
+            if not lp.is_file():
+                continue
+            body = re.sub(r"^---[\s\S]*?---\s*", "", lp.read_text(encoding="utf-8", errors="replace")).strip()
+            chunks.extend([f"## {it.get('title', tid)}", "", body, ""])
+            it["active_for_query"] = False
+
+        content_bytes = ("\n".join(chunks).rstrip() + "\n").encode("utf-8")
+        out_path.write_bytes(content_bytes)
+        bundle_tid = f"bundle-{mod_idx:02d}-{mod_slug[:24]}"
+        items[bundle_tid] = {
+            "topic_id": bundle_tid,
+            "module_path": mod_name,
+            "title": f"Module Bundle: {mod_name}",
+            "type_identifier": "ModuleBundle",
+            "status": "extracted_html",
+            "category": "pages",
+            "original_filename": out_name,
+            "local_path": f"pages/_bundled/{out_name}",
+            "source_url": "",
+            "sha256": compute_sha256_bytes(content_bytes),
+            "last_modified": utc_now_iso(),
+            "synced_at": utc_now_iso(),
+            "locked": True,
+            "active_for_query": True,
+            "is_primary_source": True,
+            "drive_file_id": None,
+            "drive_synced_sha256": None,
+            "notebooklm_synced_sha256": None,
+            "notes": f"Consolidated {len(entries)} extracted pages for NotebookLM 50-source limit.",
+        }
+        created += 1
+
+    manifest["updated_at"] = utc_now_iso()
+    save_json_atomic(course_dir / "manifest.json", manifest)
+    active_nlm = sum(1 for i in items.values() if _is_notebooklm_eligible(i))
+    print(f"Created {created} module bundle(s). Active NotebookLM-eligible sources: {active_nlm}/{args.max_sources}")
+    return 0
+
+
+def cmd_export_deadlines(args: argparse.Namespace) -> int:
+    """Write DEADLINES.md and course.ics from TOC and optional calendar events JSON."""
+    course_dir = Path(args.course_dir)
+    config, _ = load_course_state(course_dir)
+    topics = _flatten_toc(json.loads(Path(args.toc).read_text(encoding="utf-8"))) if args.toc else []
+    extra = json.loads(Path(args.events).read_text(encoding="utf-8")) if args.events else []
+    if isinstance(extra, dict):
+        extra = extra.get("Items") or extra.get("events") or []
+    count = export_deadlines(course_dir, config, topics, extra if isinstance(extra, list) else [])
+    print(f"Exported {count} deadline(s) to {course_dir / 'DEADLINES.md'}")
     return 0
 
 
@@ -1542,7 +2038,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_ingest.add_argument("--toc", required=True, help="Path to TOC JSON file.")
     p_ingest.add_argument("--downloads-dir", default="", help="Directory of downloaded files.")
     p_ingest.add_argument("--html-dir", default="", help="Directory of saved HTML pages.")
+    p_ingest.add_argument("--include-videos", action="store_true", help="Archive raw video files instead of bookmarking.")
     p_ingest.add_argument("--dry-run", action="store_true", help="Preview actions without writing.")
+
+    p_screen = sub.add_parser("screen-toc", help="Run Screen 1 pre-download audit on toc.json.")
+    p_screen.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    p_screen.add_argument("--toc", required=True, help="Path to TOC JSON file.")
+    p_screen.add_argument("--include-videos", action="store_true", help="Count raw videos as downloadable.")
+    p_screen.add_argument("--table", action="store_true", help="Print single-line summary instead of JSON.")
 
     p_plan = sub.add_parser("sync-plan", help="Generate pending sync plan JSON.")
     p_plan.add_argument("--course-dir", required=True, help="Path to course workspace.")
@@ -1558,8 +2061,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_mark.add_argument("--topic-id", required=True, help="Manifest topic_id.")
     p_mark.add_argument("--remote-id", default="", help="Remote file ID (Google Drive).")
 
-    p_report = sub.add_parser("report", help="Regenerate and print sync_report.md.")
+    p_report = sub.add_parser("report", help="Regenerate sync_report.md, COURSE_INDEX.md, and summaries.")
     p_report.add_argument("--course-dir", required=True, help="Path to course workspace.")
+
+    p_bundle = sub.add_parser("bundle-nlm", help="Consolidate extracted pages by module under NotebookLM cap.")
+    p_bundle.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    p_bundle.add_argument("--max-sources", type=int, default=RECOMMENDED_MAX_NLM_SOURCES, help="Target max sources.")
+
+    p_dead = sub.add_parser("export-deadlines", help="Write DEADLINES.md and course.ics.")
+    p_dead.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    p_dead.add_argument("--toc", default="", help="Optional TOC JSON path.")
+    p_dead.add_argument("--events", default="", help="Optional calendar/dropbox events JSON path.")
+
+    p_prof_init = sub.add_parser("profile-init", help="Save personal onboarding preferences.")
+    p_prof_init.add_argument("--name", default="", help="Display name.")
+    p_prof_init.add_argument("--root", default="", help="Default courses root directory.")
+    p_prof_init.add_argument("--study-style", default="", choices=sorted(STUDY_STYLES) + [""], help="Study style.")
+    p_prof_init.add_argument("--drive-enabled", action="store_true", default=None, help="Enable Drive by default.")
+    p_prof_init.add_argument("--notebooklm-enabled", action="store_true", default=None, help="Enable NotebookLM by default.")
+    p_prof_init.add_argument("--lock-mode", default="", choices=sorted(LOCK_MODES) + [""], help="Default lock mode.")
+    p_prof_init.add_argument("--include-videos", action="store_true", default=None, help="Download raw videos by default.")
+
+    sub.add_parser("profile-show", help="Show saved user profile.")
+    sub.add_parser("setup", help="Run interactive terminal onboarding wizard.")
 
     return parser
 
@@ -1567,17 +2091,21 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command == "init":
-        return cmd_init(args)
-    if args.command == "ingest":
-        return cmd_ingest(args)
-    if args.command == "sync-plan":
-        return cmd_sync_plan(args)
-    if args.command == "mark-synced":
-        return cmd_mark_synced(args)
-    if args.command == "report":
-        return cmd_report(args)
-    return 1
+    handlers = {
+        "init": cmd_init,
+        "ingest": cmd_ingest,
+        "screen-toc": cmd_screen_toc,
+        "sync-plan": cmd_sync_plan,
+        "mark-synced": cmd_mark_synced,
+        "report": cmd_report,
+        "bundle-nlm": cmd_bundle_nlm,
+        "export-deadlines": cmd_export_deadlines,
+        "profile-init": cmd_profile_init,
+        "profile-show": cmd_profile_show,
+        "setup": cmd_setup,
+    }
+    handler = handlers.get(args.command)
+    return handler(args) if handler else 1
 
 
 if __name__ == "__main__":

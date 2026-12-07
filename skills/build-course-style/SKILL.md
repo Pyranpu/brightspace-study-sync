@@ -52,7 +52,7 @@ Append a concise pointer in `<course_dir>/AGENTS.md` listing:
 Whenever you create a formatted version from an existing `.docx` draft, run:
 
 ```bash
-python "${PLUGIN_ROOT}/scripts/diff_docx.py" "<original.docx>" "<revised.docx>" --html-out "<course_dir>/notes/docx_diff.html"
+python ~/.gemini/config/plugins/brightspace-study-sync/scripts/diff_docx.py "<original.docx>" "<revised.docx>" --html-out "<course_dir>/notes/docx_diff.html"
 ```
 
 Report the printed summary (`Original`, `Revised`, `Unchanged`, `Modified`, `Added`, `Removed`) directly to the user. In format-only mode, `Modified`, `Added`, and `Removed` should be `0` unless explicit text fixes were approved.

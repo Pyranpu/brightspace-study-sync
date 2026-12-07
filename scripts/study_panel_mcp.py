@@ -14,8 +14,10 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from course_sync import (  # noqa: E402
+    NOTEBOOKLM_ALLOWED_EXTENSIONS,
     build_custom_instructions,
     compute_lock_status,
+    is_primary_local_path,
     load_course_state,
     save_json_atomic,
 )
@@ -152,22 +154,16 @@ def resolve_courses_root(courses_root: str | None = None) -> Path:
     return Path.home() / "Documents" / "Brightspace-Courses"
 
 
-def _is_primary_local_path(local_path: Any) -> bool:
-    if not isinstance(local_path, str):
-        return False
-    norm = local_path.strip().replace("\\", "/").lstrip("./")
-    if not norm or ".." in norm.split("/"):
-        return False
-    return norm.startswith("sources/") or norm.startswith("pages/")
-
-
 def _can_enable_item(item: dict[str, Any]) -> tuple[bool, str]:
     if item.get("status") == "excluded_assessment":
         return False, "Refusing to enable excluded_assessment item."
     if item.get("is_primary_source") is not True:
         return False, "Refusing to enable item with is_primary_source=False."
-    if not _is_primary_local_path(item.get("local_path")):
+    lp = item.get("local_path")
+    if not is_primary_local_path(lp):
         return False, "Refusing to enable item with local_path outside sources/ or pages/."
+    if Path(str(lp)).suffix.lower() not in NOTEBOOKLM_ALLOWED_EXTENSIONS:
+        return False, f"Extension {Path(str(lp)).suffix or '(none)'} is not supported by NotebookLM."
     return True, ""
 
 

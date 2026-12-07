@@ -63,6 +63,7 @@ Stored at `<course_dir>/manifest.json`. Tracks every discovered Brightspace topi
 | `schema_version` | string | Schema version (`"1.0"`). |
 | `course_code` | string | Matching `course_code` from `course_config.json`. |
 | `updated_at` | string (ISO 8601) | UTC timestamp of last manifest write. |
+| `screen_summary` | object | Counts and pass flag recorded by the 3-gate screening pipeline (`screen1_excluded_assessments`, `screen1_videos_bookmarked`, `screen2_integrity_failures`, `screen3_unsorted_count`, `screen3_nlm_eligible_count`, `screen3_over_nlm_cap`, `passed_all_screens`). |
 | `items` | object | Map of string `topic_id` to topic record object. |
 
 ### `items.<topic_id>` Fields
@@ -107,7 +108,7 @@ Stored at `<course_dir>/manifest.json`. Tracks every discovered Brightspace topi
 2. `sync.notebooklm.enabled == true`.
 3. `sync.notebooklm.notebook_url` is non-empty.
 4. `active_count > 0` (at least one manifest item has `active_for_query == true`).
-5. Every item with `active_for_query == true` has `is_primary_source == true` and a `local_path` starting with `"sources/"` or `"pages/"`.
+5. Every item with `active_for_query == true` has `is_primary_source == true`, a safe `local_path` starting with `"sources/"` or `"pages/"` (no `..` segments), and an extension in `NOTEBOOKLM_ALLOWED_EXTENSIONS`.
 
 If any condition fails, `is_securely_locked` is `false` and `violations` lists the specific reasons.
 
@@ -196,12 +197,36 @@ Regenerates `<course_dir>/sync_report.md` from the current `manifest.json`.
 python scripts/course_sync.py report --course-dir <dir>
 ```
 
+### `screen-toc` (Screen 1 Pre-Download Gate)
+
+Audits `toc.json` before browser downloads start, counting eligible documents, cached skips, bookmarked raw videos (`--include-videos` overrides), external links, and excluded assessments.
+
+```bash
+python scripts/course_sync.py screen-toc \
+  --course-dir <dir> \
+  --toc <toc.json> \
+  [--include-videos] \
+  [--table]
+```
+
+### `bundle-nlm` & `export-deadlines`
+
+- `bundle-nlm --course-dir <dir> [--max-sources 45]` merges extracted Markdown pages by module under `pages/_bundled/` and toggles individual micro-pages inactive so NotebookLM stays under its 50-source cap.
+- `export-deadlines --course-dir <dir> [--toc <toc.json>] [--events <events.json>]` writes `DEADLINES.md` and `course.ics`.
+
+### `profile-init`, `profile-show`, `setup`
+
+Manage `~/.brightspace-study-sync/profile.json` outside any course or git repo so `init` inherits each student's preferred courses folder, study style, and default opt-in sync settings.
+
 ---
 
 ## 5. Shared Python API (`scripts/course_sync.py`)
 
 Used directly by `scripts/study_panel_mcp.py` and available to Python extensions:
 
+- `is_primary_local_path(local_path: Any) -> bool`
+- `validate_downloaded_file(path: Path) -> tuple[bool, str]`
+- `screen_toc(course_dir: Path, toc_data: Any, include_videos: bool = False) -> dict`
 - `load_course_state(course_dir: Path) -> tuple[dict, dict]`
 - `save_json_atomic(path: Path, data: dict) -> None`
 - `build_custom_instructions(course_dir: Path, max_chars: int = 10000) -> str`

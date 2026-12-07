@@ -21,9 +21,22 @@ const PASSTHROUGH_SCHEMA = {
   },
 };
 
+const NLM_ALLOWED_EXTS = new Set([
+  ".pdf",
+  ".md",
+  ".txt",
+  ".docx",
+  ".pptx",
+  ".mp3",
+  ".m4a",
+  ".jpg",
+  ".png",
+]);
+
 const els = {
   lockBadge: document.getElementById("lock-badge"),
   poolBadge: document.getElementById("pool-badge"),
+  screensBadge: document.getElementById("screens-badge"),
   activeCount: document.getElementById("active-count"),
   controls: document.getElementById("controls"),
   courseSelect: document.getElementById("course-select"),
@@ -46,6 +59,7 @@ const els = {
   pinContextBtn: document.getElementById("pin-context-btn"),
   queryNlmBtn: document.getElementById("query-nlm-btn"),
   syncNlmBtn: document.getElementById("sync-nlm-btn"),
+  openIndexBtn: document.getElementById("open-index-btn"),
   instructionsBtn: document.getElementById("instructions-btn"),
 };
 
@@ -83,6 +97,12 @@ function normalizePath(p) {
   return String(p || "").replace(/\\/g, "/").replace(/^\.\//, "");
 }
 
+function fileExt(p) {
+  const b = basename(p);
+  const idx = b.lastIndexOf(".");
+  return idx >= 0 ? b.slice(idx).toLowerCase() : "";
+}
+
 function isEligiblePrimary(item) {
   if (!item || item.status === "excluded_assessment") return false;
   if (item.is_primary_source !== true) return false;
@@ -90,7 +110,8 @@ function isEligiblePrimary(item) {
   return (
     norm.length > 0 &&
     !norm.split("/").includes("..") &&
-    (norm.startsWith("sources/") || norm.startsWith("pages/"))
+    (norm.startsWith("sources/") || norm.startsWith("pages/")) &&
+    NLM_ALLOWED_EXTS.has(fileExt(norm))
   );
 }
 
@@ -117,6 +138,7 @@ function renderStatusStrip(state) {
     els.lockBadge.className = "badge badge-neutral";
     els.lockBadge.textContent = "UNLOCKED · No Course";
     els.poolBadge.textContent = "Antigravity Local";
+    els.screensBadge.classList.add("hidden");
     els.activeCount.textContent = "0 / 0 sources";
     return;
   }
@@ -138,6 +160,25 @@ function renderStatusStrip(state) {
 
   const mode = state.config?.source_lock_mode || lock.lock_mode || "local_only";
   els.poolBadge.textContent = lock.quota_pool_label || quotaPoolFallback(mode);
+
+  const screen = lock.screen_summary || state.manifest?.screen_summary || {};
+  if (Object.keys(screen).length > 0) {
+    els.screensBadge.classList.remove("hidden");
+    const fails = Number(screen.screen2_integrity_failures || 0);
+    if (fails > 0) {
+      els.screensBadge.className = "badge badge-warning";
+      els.screensBadge.textContent = `Screens: ${fails} rejected`;
+    } else if (screen.screen3_over_nlm_cap || lock.over_nlm_cap) {
+      els.screensBadge.className = "badge badge-warning";
+      els.screensBadge.textContent = "3/3 Screens · Over 45 Cap";
+    } else {
+      els.screensBadge.className = "badge badge-success";
+      els.screensBadge.textContent = "3/3 Screens OK";
+    }
+  } else {
+    els.screensBadge.classList.add("hidden");
+  }
+
   els.activeCount.textContent = `${lock.active_count || 0} / ${lock.total_primary_count || 0} sources`;
 }
 
@@ -320,6 +361,9 @@ function renderSources(state) {
         pills.appendChild(makePill("Link", ""));
       } else if (item.local_path) {
         pills.appendChild(makePill("Local", "ok"));
+        if (item.is_primary_source && !NLM_ALLOWED_EXTS.has(fileExt(item.local_path))) {
+          pills.appendChild(makePill("Non-NLM", ""));
+        }
       }
 
       if (item.drive_file_id) {
@@ -355,6 +399,7 @@ function renderFooter(state) {
   els.pinContextBtn.disabled = !hasCourse;
   els.queryNlmBtn.disabled = !hasCourse;
   els.syncNlmBtn.disabled = !hasCourse;
+  els.openIndexBtn.disabled = !hasCourse;
   els.instructionsBtn.disabled = !hasCourse;
 }
 
@@ -528,6 +573,11 @@ els.clearResetFlagBtn.addEventListener("click", () =>
 els.pinContextBtn.addEventListener("click", pinLockToChat);
 els.queryNlmBtn.addEventListener("click", queryLockedNotebookLM);
 els.syncNlmBtn.addEventListener("click", syncPendingToNotebookLM);
+els.openIndexBtn.addEventListener("click", () => {
+  if (currentState?.course_dir) {
+    openCourseFile(currentState.course_dir, "COURSE_INDEX.md");
+  }
+});
 els.instructionsBtn.addEventListener("click", openInstructionsDrawer);
 els.closeInstructionsBtn.addEventListener("click", () =>
   els.instructionsDrawer.classList.add("hidden"),

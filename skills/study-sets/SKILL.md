@@ -1,0 +1,33 @@
+---
+name: study-sets
+description: Generate flashcards (Anki CSV), practice drills, Socratic concept walkthroughs, and concise cheat sheets grounded strictly in synced primary course sources and module summaries.
+---
+
+# Study Sets
+
+Use this skill right after `brightspace-sync` (or anytime on an existing course workspace) to turn course slides, readings, and extracted HTML pages into interactive study sets saved inside `<course_dir>/notes/study-sets/`.
+
+## Guardrails
+
+- **Source-Lock Respect:** Check `<course_dir>/course_config.json`. If `source_lock_mode == "strict_notebooklm"` and `sync.notebooklm.enabled == true` with a valid `notebook_url`, route conceptual explanations and citations through `notebooklm` MCP (`notebook_ask`) against the locked notebook rather than guessing from model memory.
+- **No Graded Assessments:** Never generate materials from `excluded_assessment` topics or ask the browser to scrape active quizzes.
+- **Keep Study Sets Out of NotebookLM Sources:** Save generated study sets under `<course_dir>/notes/study-sets/` (never inside `sources/` or `pages/`).
+- **Respect Personal Profile:** Read `~/.brightspace-study-sync/profile.json` if present to match the student's preferred `study_style` (`exam_cram`, `deep_conceptual`, `flashcards`, or `balanced`).
+
+## Step 1: Load Fast Recall Context
+
+Read `<course_dir>/COURSE_INDEX.md` and the relevant `<course_dir>/notes/summaries/<module>.md` files first so you do not reload raw PDFs unnecessarily. Also read `<course_dir>/DEADLINES.md` if planning exam or assignment prep.
+
+## Step 2: Confirm Focus and Format
+
+If the user did not specify what to build, ask concisely (or suggest defaults from their profile):
+1. **Scope:** Whole course, specific module(s), or upcoming deadline/exam.
+2. **Format:**
+   - **Anki Flashcards (`.csv` + `.md`):** Two-column `Front,Back` CSV ready for Anki import plus readable Markdown cards, citing exact local filenames/pages.
+   - **Practice Drill (`.md`):** Multi-step problems and concept-check questions with collapsible/separate worked solutions anchored to primary sources.
+   - **Socratic Walkthrough (Interactive):** Step-by-step guided explanation checking understanding one concept at a time.
+   - **One-Page Cheat Sheet (`.md`):** High-density equations, definitions, assumptions, and failure traps per module.
+
+## Step 3: Write Output and Refresh Panel
+
+Write deliverables to `<course_dir>/notes/study-sets/<slug>.md` (and `.csv` for Anki exports). Cite exact source filenames from `sources/` or `pages/` on every key answer or card, and remind the student they can verify or toggle sources anytime in the **Study Sources** side-pane tab.

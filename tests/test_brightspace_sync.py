@@ -5,11 +5,13 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -584,6 +586,185 @@ class CourseSyncTests(unittest.TestCase):
         self.assertEqual(items["emb-6619446-1"]["status"], "downloaded")
         self.assertEqual(items["6619423"]["status"], "excluded_assessment")
         self.assertEqual(items["6619424"]["status"], "downloaded")
+        self.assertFalse(items["6619424"]["active_for_query"])
+
+    def test_v020_three_gate_screening_incremental_preserve_summaries_deadlines_and_bundler(self) -> None:
+        course_dir = self._init_course("CIV301")
+        dl_dir = self.tmp / "v020_dl"
+        dl_dir.mkdir(parents=True, exist_ok=True)
+        make_minimal_pdf(dl_dir / "lec1.pdf", title="Lecture 1")
+        # Bad SSO HTML masquerading as PDF + empty 0-byte file
+        (dl_dir / "sso_broken.pdf").write_text("<!DOCTYPE html><html><title>Sign in</title></html>", encoding="utf-8")
+        (dl_dir / "empty.docx").write_bytes(b"")
+
+        toc = {
+            "Modules": [
+                {
+                    "ModuleId": 10,
+                    "Title": "Week 1: Foundations",
+                    "Description": {"Html": "<p>Key concept: effective stress.</p>"},
+                    "Topics": [
+                        {
+                            "TopicId": "101",
+                            "Title": "Lecture 1 Slides",
+                            "TypeIdentifier": "File",
+                            "Url": "/content/enforced/10/lec1.pdf",
+                        },
+                        {
+                            "TopicId": "102",
+                            "Title": "Broken SSO PDF",
+                            "TypeIdentifier": "File",
+                            "Url": "/content/enforced/10/sso_broken.pdf",
+                        },
+                        {
+                            "TopicId": "103",
+                            "Title": "Empty Lab Doc",
+                            "TypeIdentifier": "File",
+                            "Url": "/content/enforced/10/empty.docx",
+                        },
+                        {
+                            "TopicId": "104",
+                            "Title": "Recording Part 1",
+                            "TypeIdentifier": "File",
+                            "Url": "/content/enforced/10/recording.mp4",
+                        },
+                        {
+                            "TopicId": "105",
+                            "Title": "Assignment 1",
+                            "TypeIdentifier": "Link",
+                            "DueDate": "2026-12-20T23:59:00Z",
+                            "Url": "https://example.edu/a1",
+                        },
+                    ],
+                },
+                {
+                    "ModuleId": 11,
+                    "Title": "Week 2: Consolidation",
+                    "Description": {"Html": "<p>Terzaghi 1D theory.</p>"},
+                    "Topics": [
+                        {
+                            "TopicId": "106",
+                            "Title": "Subpage 1",
+                            "TypeIdentifier": "Html",
+                            "inline_html": "<p>Drainage path H_dr.</p>",
+                        }
+                    ],
+                },
+            ]
+        }
+        toc_path = self.tmp / "v020_toc.json"
+        toc_path.write_text(json.dumps(toc), encoding="utf-8")
+
+        # Screen 1 pre-download audit
+        rc_s1, out_s1 = self._run_cli(["screen-toc", "--course-dir", str(course_dir), "--toc", str(toc_path)])
+        self.assertEqual(rc_s1, 0)
+        s1 = json.loads(out_s1)
+        self.assertEqual(s1["counts"]["video_bookmarked"], 1)
+        self.assertEqual(s1["counts"]["eligible_docs"], 4)
+
+        # Ingest with Screen 2 & Screen 3
+        rc_in, _ = self._run_cli(["ingest", "--course-dir", str(course_dir), "--toc", str(toc_path), "--downloads-dir", str(dl_dir)])
+        self.assertEqual(rc_in, 0)
+        _, m1 = course_sync.load_course_state(course_dir)
+        self.assertEqual(m1["items"]["101"]["status"], "downloaded")
+        self.assertEqual(m1["items"]["102"]["status"], "needs_manual_action")
+        self.assertIn("Screen 2", m1["items"]["102"]["notes"])
+        self.assertEqual(m1["items"]["103"]["status"], "needs_manual_action")
+        self.assertEqual(m1["items"]["104"]["status"], "external_link_logged")
+        self.assertFalse(m1["screen_summary"]["passed_all_screens"])
+        self.assertTrue((course_dir / "COURSE_INDEX.md").is_file())
+        self.assertTrue((course_dir / "notes/summaries/week-1-foundations.md").is_file())
+        self.assertTrue((course_dir / "DEADLINES.md").is_file())
+        self.assertIn("BEGIN:VCALENDAR", (course_dir / "course.ics").read_text(encoding="utf-8"))
+
+        # Incremental re-sync with EMPTY downloads-dir preserves Week 1 file 101!
+        empty_dl = self.tmp / "empty_dl"
+        empty_dl.mkdir()
+        rc_re, _ = self._run_cli(["ingest", "--course-dir", str(course_dir), "--toc", str(toc_path), "--downloads-dir", str(empty_dl)])
+        self.assertEqual(rc_re, 0)
+        _, m2 = course_sync.load_course_state(course_dir)
+        self.assertEqual(m2["items"]["101"]["status"], "downloaded")
+        self.assertEqual(m2["items"]["101"]["local_path"], m1["items"]["101"]["local_path"])
+
+        # Path traversal guard
+        self.assertFalse(course_sync.is_primary_local_path("sources/../AGENTS.md"))
+        self.assertFalse(course_sync.is_primary_local_path("notes/summaries/x.md"))
+        self.assertTrue(course_sync.is_primary_local_path("sources/01-Lectures/L01.pdf"))
+
+        # Bundle NLM pages under pages/_bundled
+        rc_b, _ = self._run_cli(["bundle-nlm", "--course-dir", str(course_dir), "--max-sources", "45"])
+        self.assertEqual(rc_b, 0)
+
+    def test_profile_init_show_and_init_inheritance(self) -> None:
+        prof_path = self.tmp / "profile.json"
+        custom_root = self.tmp / "MyCourses"
+        with mock.patch.dict(os.environ, {"BRIGHTSPACE_PROFILE_PATH": str(prof_path)}):
+            rc_missing, _ = self._run_cli(["profile-show"])
+            self.assertEqual(rc_missing, 1)
+            rc_p, _ = self._run_cli([
+                "profile-init",
+                "--name", "Alex",
+                "--root", str(custom_root),
+                "--study-style", "exam_cram",
+                "--notebooklm-enabled",
+                "--lock-mode", "strict_notebooklm",
+            ])
+            self.assertEqual(rc_p, 0)
+            rc_ok, out_show = self._run_cli(["profile-show"])
+            self.assertEqual(rc_ok, 0)
+            self.assertEqual(json.loads(out_show)["study_style"], "exam_cram")
+
+            rc_init, _ = self._run_cli(["init", "--course", "MECH100"])
+            self.assertEqual(rc_init, 0)
+            cfg, _ = course_sync.load_course_state(custom_root / "MECH100")
+            self.assertEqual(cfg["source_lock_mode"], "strict_notebooklm")
+            self.assertTrue(cfg["sync"]["notebooklm"]["enabled"])
+
+    def test_clean_filename_preserves_a_words_and_unicode_norm_key(self) -> None:
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "02-Tutorials-Labs",
+                "AI Workplace Survey",
+                "",
+                "AI_Workplace_Survey.xlsx",
+                "Tutorial 7",
+            ),
+            "T07_AI-Workplace-Survey.xlsx",
+        )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "01-Lectures",
+                "Activity Sheet",
+                "",
+                "Activity.pdf",
+                "",
+            ),
+            "L_Activity-Sheet.pdf",
+        )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "05-Unsorted",
+                "AllGroups Schedule",
+                "",
+                "AllGroups.pdf",
+                "",
+            ),
+            "U_AllGroups-Schedule.pdf",
+        )
+        self.assertEqual(
+            course_sync._norm_filename_key("CVG4108-2024-Module-07_\u03b1\u03bb and other examples.pdf"),
+            course_sync._norm_filename_key("CVG4108-2024-Module-07__and_other_examples.pdf"),
+        )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "00-Course-Info",
+                "Mid-Term Guidelines & Instructions",
+                "",
+                "guide.docx",
+                "",
+            ),
+            "INFO_Mid-Term-Guidelines-Instructions.docx",
+        )
 
 
 if __name__ == "__main__":

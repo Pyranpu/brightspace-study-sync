@@ -1,62 +1,83 @@
 ---
 name: brightspace-sync
-description: Scrape an authenticated Brightspace course into a clean, categorized local study workspace using the browser subagent and course_sync.py, excluding all graded assessments and refreshing the Study Sources panel.
+description: Interactively onboard a student, run Mandatory 3-Gate Screening on a Brightspace course, save and sort all study files with auto-summaries and deadlines, refresh Study Sources, and launch instant study sets.
 ---
 
 # Brightspace Sync
 
-Use this skill to download and organize a Brightspace course into an isolated local study workspace (`~/Documents/Brightspace-Courses/<COURSE_CODE>/`).
+Use this skill whenever a student pastes a Brightspace course URL to build a clean, isolated study workspace (`~/Documents/Brightspace-Courses/<COURSE_CODE>/`).
+
+> Plugin script path: use `~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py` on macOS/Linux or `"$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\course_sync.py"` on Windows PowerShell. (Do not rely on `${PLUGIN_ROOT}` inside shell commands; Antigravity only expands it inside `mcp_config.json`.)
 
 ## Guardrails
 
-- **Strict Assessment Boundary:** Never open, scrape, download, or automate graded quizzes, exams, tests, surveys, or active timed assessments. Skip every `Quiz`, `Exam`, and `Survey` topic (and any `/d2l/lms/quizzing/` URL) during browser extraction; keep its metadata in `toc.json` so `course_sync.py` logs it as `excluded_assessment`.
+- **Strict Assessment Boundary:** Never open, scrape, download, or automate graded quizzes, exams, tests, surveys, or active timed assessments. Skip every `Quiz`, `Exam`, `Survey`, `ActivityType: 4`, `/d2l/lms/quizzing/`, or `quickLink?...type=quiz` topic during browser extraction; keep its metadata in `toc.json` so `course_sync.py` logs it as `excluded_assessment`.
 - **No Credentials in Files:** Never save cookies, bearer tokens, or passwords to disk. Authentication happens interactively in the user's browser session.
 - **No Course Files in Plugin Repo:** Store all scraped files inside the target course workspace outside this plugin repository.
 
+## Step 0: Friendly Interactive Onboarding (First Run Only)
+
+Check if the student already has a personal profile saved:
+
+```bash
+python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py profile-show
+```
+
+If `profile-show` exits `1` (`configured: false`), warmly welcome them and ask 4 quick setup questions (using `ask_question` or a single friendly message) so the plugin feels tailored to them from day one:
+1. Preferred local courses folder (default `~/Documents/Brightspace-Courses`) and display name.
+2. Preferred study set style (`balanced`, `exam_cram`, `deep_conceptual`, or `flashcards`).
+3. Enable opt-in Google Drive backup by default? (`false` unless they say yes).
+4. Enable strict NotebookLM primary-source lock by default? (`false` unless they say yes).
+
+Save their choices immediately via:
+
+```bash
+python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py profile-init \
+  --name "<NAME>" --root "<ROOT>" --study-style "<STYLE>" [--drive-enabled] [--notebooklm-enabled --lock-mode strict_notebooklm]
+```
+
 ## Step 1: Confirm Course Inputs
 
-Confirm three inputs with the user before starting (or reuse values from an existing `course_config.json`):
-
-1. **Brightspace Course URL** (e.g., `https://lms.example.edu/d2l/home/123456` or `/d2l/le/content/123456/Home`)
-2. **Course Code** (e.g., `CS201`, `ENG1100`) and optional Course Title
-3. **Workspace Root** (default: `~/Documents/Brightspace-Courses`, yielding `~/Documents/Brightspace-Courses/<COURSE_CODE>/`)
-
-Extract `orgUnitId` from the course URL (`/home/<id>` or `/content/<id>/`).
+Extract `orgUnitId` from the pasted Brightspace URL (`/home/<id>`, `/content/<id>/`, or `/lessons/<id>/`). Confirm the **Course Code** (e.g., `CVG5314`) and optional **Course Title** if not obvious from the URL or course banner.
 
 ## Step 2: Initialize Course Workspace
 
-Run `course_sync.py init`:
-
 ```bash
-python "${PLUGIN_ROOT}/scripts/course_sync.py" init \
+python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py init \
   --course "<COURSE_CODE>" \
   --title "<COURSE_TITLE>" \
   --url "<BRIGHTSPACE_URL>" \
   --org-unit-id "<ORG_UNIT_ID>"
 ```
 
-Pass `--root "<ROOT>"` if the user chose a custom directory.
+## Step 3: Screen 1 (Pre-Download TOC Gate) + Browser Downloads
 
-## Step 3: Scrape TOC and Course Files (`browser` Subagent)
+Invoke the `browser` subagent with `Model: "flash"`:
 
-The `browser` subagent runs in an isolated sandbox without shell access or guest-page `page.evaluate` JS injection, and saves native browser downloads into its managed downloads folder. Invoke the `browser` subagent with `Model: "flash"` and give it these exact instructions:
+1. **Navigate & Authenticate:** Open `<BRIGHTSPACE_URL>`. If redirected to SSO or 2FA login, pause cleanly and ask the user to sign in inside the browser window, then resume.
+2. **Fetch TOC (Tier 1 -> Tier 2):**
+   - **Tier 1:** `page.goto("${origin}/d2l/api/le/1.40/${orgUnitId}/content/toc")` (fallback `1.34`, `1.28`).
+   - **Tier 2:** If all API versions return 401/403/404, open `${origin}/d2l/le/content/${orgUnitId}/Home` (or `/d2l/le/lessons/${orgUnitId}/...`), expand the module tree, and extract `{"Modules": [{"Title": ..., "Modules": [], "Topics": [{"TopicId": ..., "Title": ..., "TypeIdentifier": ..., "Url": ..., "LastModifiedDate": ...}]}]}`.
+   Save the full `toc.json` to `<course_dir>/.sync_staging/toc.json`.
+3. **Run Mandatory Screen 1 before downloading files:**
+   ```bash
+   python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py screen-toc \
+     --course-dir "<course_dir>" \
+     --toc "<course_dir>/.sync_staging/toc.json" \
+     --table
+   ```
+   Confirm quiz/exam exclusions and skip raw video files (`.mp4`, `.mov`, `.mkv`, etc.) unless the user asked for `--include-videos`.
+4. **Download Eligible Files & Extract HTML Pages (`browser` subagent):**
+   - **Direct File Topics & Embedded `/content/enforced/` Links:** Trigger Brightspace's native Download action (captured into the browser's downloads folder). If a professor disabled the Download button on an inline PDF viewer, inspect the embedded `<iframe>` `#document` source URL directly to download the raw PDF.
+   - **HTML Content Topics:** Note that Brightspace Lessons often stores lesson text and attachments inside `Module.Description.Html` (which `course_sync.py` already extracts automatically from `toc.json`). For standalone `.html` topics, capture page HTML into `<course_dir>/.sync_staging/html/<TopicId>.html`.
+   - **External Links / LTI Tools:** Leave in `toc.json` for `course_sync.py` to log.
 
-1. **Navigate & Authenticate:** Open `<BRIGHTSPACE_URL>`. If redirected to an institutional SSO or 2FA login page, pause cleanly and ask the user to complete login in the browser window, then resume once the Brightspace course page loads.
-2. **Tier 1 (Authenticated Valence API TOC):** Navigate directly (`page.goto`) to `${origin}/d2l/api/le/1.40/${orgUnitId}/content/toc` (falling back to `1.34`, then `1.28`). If the page renders JSON, return the raw TOC JSON in your reply so the parent agent can save `<course_dir>/.sync_staging/toc.json`.
-3. **Tier 2 (DOM Fallback TOC):** Only if all API versions return 401/403/404 or non-JSON, navigate to `${origin}/d2l/le/content/${orgUnitId}/Home` (or `${origin}/d2l/le/lessons/${orgUnitId}/...`), expand the Table of Contents module tree, and extract a normalized JSON object matching `{"Modules": [{"Title": ..., "Modules": [], "Topics": [{"TopicId": ..., "Title": ..., "TypeIdentifier": ..., "Url": ..., "LastModifiedDate": ...}]}]}` in your reply.
-4. **Enforce Assessment Exclusion:** Inspect every topic in the TOC. Do NOT visit or download any topic whose `TypeIdentifier` is `Quiz`, `Exam`, or `Survey` (case-insensitive) or whose `Url` contains `/d2l/lms/quizzing/`.
-5. **Download Files & Extract HTML Pages:**
-   - **Direct File Topics** (`TypeIdentifier` is `File`, or URL points to a document/archive like `.pdf`, `.pptx`, `.docx`, `.xlsx`, `.txt`, `.csv`, `.zip`): trigger Brightspace's native Download action (captured into the browser's downloads folder).
-   - **HTML Content Topics** (Brightspace `.html` reading pages): open the topic URL (or `/content/enforced/.../*.html`), capture the page HTML/text with its `TopicId` and title, and return it to the parent agent to save into `<course_dir>/.sync_staging/html/<TopicId>.html`.
-   - **External Links / LTI Tools:** Do not scrape external sites or LTI apps; leave them in `toc.json` for `course_sync.py` to log.
-6. Return which TOC tier succeeded, the TOC JSON, the exact local paths of all downloaded files (and downloads directory), the captured HTML topic contents, and any topics that failed to download (expired session, DRM, or access error).
+## Step 4: Screen 2 (Integrity Gate) + Screen 3 (Sort, Lock, Summaries & Deadlines)
 
-## Step 4: Preview and Ingest into Workspace
-
-Save the returned TOC JSON to `<course_dir>/.sync_staging/toc.json` and any captured HTML pages to `<course_dir>/.sync_staging/html/<TopicId>.html`. Then pass the browser's downloads directory to `--downloads-dir` and `<course_dir>/.sync_staging/html` to `--html-dir`. First run a dry-run preview:
+First preview with `--dry-run`, then run the full ingest (Screen 2 checks magic bytes and rejects empty or SSO-HTML redirects; Screen 3 sorts/renames files, preserves cached prior weeks, writes `manifest.json`, `sync_report.md`, `COURSE_INDEX.md`, `notes/summaries/*.md`, `DEADLINES.md`, and `course.ics`):
 
 ```bash
-python "${PLUGIN_ROOT}/scripts/course_sync.py" ingest \
+python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py ingest \
   --course-dir "<course_dir>" \
   --toc "<course_dir>/.sync_staging/toc.json" \
   --downloads-dir "<browser_downloads_dir>" \
@@ -64,26 +85,12 @@ python "${PLUGIN_ROOT}/scripts/course_sync.py" ingest \
   --dry-run
 ```
 
-If the user asked to review proposed renames, or if many files land in `99-Unsorted`, show the dry-run table before applying. Then run the real ingest:
+Then run without `--dry-run`. If any items fail Screen 2 or remain in `sources/99-Unsorted/`, surface them clearly (optionally renaming unsorted files with `locked: true`).
 
-```bash
-python "${PLUGIN_ROOT}/scripts/course_sync.py" ingest \
-  --course-dir "<course_dir>" \
-  --toc "<course_dir>/.sync_staging/toc.json" \
-  --downloads-dir "<browser_downloads_dir>" \
-  --html-dir "<course_dir>/.sync_staging/html"
-```
+## Step 5: Summarize, Open Study Sources, and Launch Study Sets
 
-## Step 5: Optional Targeted Rename Pass for `99-Unsorted/`
-
-Check `<course_dir>/sources/99-Unsorted/`. Only if files remain unsorted:
-
-1. Inspect the filenames and brief document titles of items in `sources/99-Unsorted/` (do not dump full documents into context).
-2. Propose cleaner prefixed names (`INFO_`, `L##_`, `T##_`, `A##_`, `R##_`, `REV_`) and target category folders (`00-Course-Info` through `05-Review`).
-3. After user confirmation, move/rename those files and update their `local_path`, `category`, and `locked: true` fields in `<course_dir>/manifest.json` so future `ingest` runs preserve your manual organization.
-
-## Step 6: Summarize Report and Open Study Sources
-
-1. Read `<course_dir>/sync_report.md` and present a concise summary of counts (`downloaded`, `extracted_html`, `external_link_logged`, `excluded_assessment`, and any `needs_manual_action` items requiring user attention).
-2. Call the `open_study_sources` MCP tool with `{"course_dir": "<course_dir>"}` so the **Study Sources** side-pane panel refreshes with the synced files and lock status.
-3. Ask the user whether they want to review any `needs_manual_action` items or run `course-cloud-sync` to push primary sources to Google Drive or NotebookLM.
+1. Read `<course_dir>/sync_report.md` and present a concise summary of all 3 screening gates, `COURSE_INDEX.md`, `notes/summaries/`, and any `needs_manual_action` items.
+2. Call `open_study_sources` with `{"course_dir": "<course_dir>"}` so the **Study Sources** side-pane tab updates immediately.
+3. Offer the student two instant next steps tailored to their profile:
+   - Run `/study-sets` now to generate Anki flashcards, practice problems, or a cheat sheet from the newly synced course.
+   - Run `/course-cloud-sync` if they want to mirror primary files to Google Drive or lock a NotebookLM notebook (and run `bundle-nlm` first if > 45 active sources).

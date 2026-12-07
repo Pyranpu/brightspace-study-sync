@@ -392,5 +392,39 @@ class StudyPanelMcpTests(unittest.TestCase):
             self.assertLessEqual(ci_res["char_count"], 10000)
 
 
+    def test_app_toggle_rejects_unsupported_nlm_extension(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cdir = _make_course_fixture(root, "DEMO101")
+            (cdir / "sources/99-Unsorted").mkdir(parents=True, exist_ok=True)
+            (cdir / "sources/99-Unsorted/U_Archive.zip").write_bytes(b"PK\x05\x06" + b"\x00" * 18)
+            _, manifest = course_sync.load_course_state(cdir)
+            manifest["items"]["t_zip"] = {
+                "topic_id": "t_zip",
+                "title": "Archive Zip",
+                "status": "downloaded",
+                "category": "99-Unsorted",
+                "original_filename": "archive.zip",
+                "local_path": "sources/99-Unsorted/U_Archive.zip",
+                "sha256": "zzz999",
+                "locked": False,
+                "active_for_query": False,
+                "is_primary_source": True,
+            }
+            course_sync.save_json_atomic(cdir / "manifest.json", manifest)
+            bad_zip = spm.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 99,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "app_toggle_source",
+                        "arguments": {"course_dir": str(cdir), "topic_id": "t_zip", "active": True},
+                    },
+                }
+            )["result"]
+            self.assertTrue(bad_zip.get("isError"))
+
+
 if __name__ == "__main__":
     unittest.main()
