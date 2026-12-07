@@ -2,6 +2,22 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.4.0] - 2026-12-07
+
+### Added
+- **Guided, Stateful `/setup` Onboarding:** Silently checks connected tools (`NotebookLM`, Google Drive, `agy-fast`, `Usage Monitor`, optional `Notion`, and saved Style Cards), walks through missing pieces one step at a time, creates the first Google Drive study folder automatically when needed, and keeps local downloads optional.
+- **Companion Plugin Links & Usage Guidance:** Added direct links and setup notes in `README.md` for `agy-fast`, `Usage Monitor` (sidebar icon check, opening a new chat, or `/compact`), and the optional `Notion` plugin (`antigravity-plugins-partners/plugin/notion`).
+- **Optional Notion Course Hub (`/brightspace-sync`):** Added clean separation between Notion (visual course directories, module checklists, and deadlines) and NotebookLM (strictly primary study sources).
+- **Built-In Research Foundation & Anti-AI Reference Pack:** Documented strict primary-source grounding (flagging missing or paywalled readings explicitly) and a 5-area Anti-AI Reference Pack covering prose, figures/charts, spreadsheets, slides, and typography.
+
+### Changed
+- **NotebookLM-First Flashcards (`/notebook-studio` vs `/study-sets`):** Made NotebookLM Studio the default path for flashcards and study guides on NotebookLM's separate quota, while keeping `/study-sets` Anki CSV generation ready as a lightweight backup when NotebookLM sync fails, on Claude, or when explicitly requested.
+- **Style-First Prerequisite (`/build-course-style`):** Highlighted running `/build-course-style` with a student's own lab report, rubric, or sample paper before generating notes, slides, figures, Word docs, or Excel sheets.
+- **Release Versioning & Docs Polish:** Updated `README.md` badges, release links, and prose to `v0.4.0` with zero em dashes and concise plain-language explanations.
+
+### Verified
+- Full `unittest` suite (`21/21` passing), live `/setup` dry-run + `/ponytail-review` critique, JSON validity on `plugin.json`, zero em dashes/en dashes across all modified files, and clickable verification of companion plugin and Anti-AI Reference Pack links.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added

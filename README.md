@@ -1,58 +1,194 @@
+<div align="center">
+
+<img src="assets/logo.svg" alt="Brightspace Study Sync" width="84" height="84" />
+
 # Brightspace Study Sync
 
-A study and research plugin for **Antigravity (AGY)** that connects **Google Drive**, **Gemini**, and **NotebookLM** in one place. Keep all your course files in a single Google Drive folder, toggle sources on or off from a clean sidebar, and generate grounded notes, study guides, and flashcards without burning through your weekly limit.
+**Turn any Brightspace course link and Google Drive folder into a clean, source-locked AI study workspace in minutes.**
+
+[![Latest Release](https://img.shields.io/badge/Release-v0.4.0-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
+[![Changelog](https://img.shields.io/badge/Release_Notes-CHANGELOG-2563eb?style=for-the-badge)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-64748b?style=for-the-badge)](LICENSE)
+[![Python Stdlib](https://img.shields.io/badge/Runtime-Python_3_Stdlib_Only-0f172a?style=for-the-badge)](scripts/course_sync.py)
+
+**[Download Latest Release (v0.4.0)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Release Notes](CHANGELOG.md)** | **[Extension Contract](docs/EXTENSIONS.md)** | **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**
+
+</div>
+
+---
+
+Professors scatter slides, PDFs, HTML pages, and embedded handouts with names like `lec3_v2_FINAL(1).pdf`. **Brightspace Study Sync** installs as a zero-dependency Antigravity plugin (and works with Claude Code), connects **Google Drive**, **Gemini**, and **NotebookLM** in one workflow, runs **Mandatory 3-Gate Screening** across your Brightspace course, auto-renames and sorts everything, and opens a live **Study Sources** side-pane tab right alongside Browser and `usage-monitor`.
+
+---
 
 ## Why This Uses 3 Google Tools
 
-If you are on a Google plan (instead of Claude), you get **three separate usage limits** across Gemini, NotebookLM, and Antigravity. Splitting your work across all three keeps you from hitting a wall mid-week:
+If you are on a Google plan (when you are not on Claude), you get **three separate usage limits** across Gemini, NotebookLM, and Antigravity. Splitting your work across all three keeps you from hitting a wall mid-week:
 
 1. **Gemini (Think and Plan):** Use Gemini to brainstorm, plan your study session, and write the exact prompt you will paste into Antigravity.
 2. **NotebookLM (Read and Study):** Keep your readings, slides, and PDFs synced here so heavy reading, study guides, and flashcard generation run on NotebookLM's separate quota.
 3. **Antigravity (Build and Edit Files):** Save your Antigravity quota for actual file work, syncing sources, formatting notes, and exporting finished materials.
 
+---
+
 ## Recommended Companion Plugins
 
-Install these two plugins alongside this one for the smoothest experience:
-- **AGI-fast:** Speeds up everyday tasks and works directly with this workflow.
-- **Usage Monitor:** Tracks your remaining weekly quota and current chat context right in the Antigravity sidebar (open the Usage Monitor icon in your sidebar menu to check both at any time). Keep your chat context low to save quota: start a **new chat** whenever the context meter starts filling up, or run /compact if you need to keep talking in the same thread while preserving your chat context.
+Install these companion plugins alongside **Brightspace Study Sync** for the smoothest setup:
 
-## Quick Install
+- **[`agy-fast`](https://github.com/INK-Q/agy-fast):** Speeds up everyday file searches, reads, and edits directly inside Antigravity.
+- **[Usage Monitor](https://github.com/yuhuan-dev/antigravity-usage-monitor):** Tracks your remaining weekly quota and current chat context right in the Antigravity sidebar. Click the **Usage Monitor** icon in the sidebar anytime to check both. When context starts filling up, open a **new chat**, or run `/compact` to keep talking in the same thread without wasting quota.
+- **[Notion Plugin](https://developers.notion.com/guides/mcp/overview) (Optional):** Install `antigravity-plugins-partners/plugin/notion` from the Antigravity Marketplace if you want a visual Notion Course Hub for course directories, module checklists, and due dates.
 
-1. Install this plugin inside Antigravity (along with AGI-fast and Usage Monitor):
-   - **Windows (PowerShell):** `irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex`
-   - **macOS / Linux:** `curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash`
-   - **Manual `git clone` (macOS / Linux):** `git clone https://github.com/Pyranpu/brightspace-study-sync.git ~/.gemini/config/plugins/brightspace-study-sync`
-   - **Manual `git clone` (Windows PowerShell):** `git clone https://github.com/Pyranpu/brightspace-study-sync.git "$HOME\.gemini\config\plugins\brightspace-study-sync"` (never use a directory junction `mklink /J`, because Antigravity's plugin scanner skips junctions)
-2. Enable **Brightspace Study Sync** in your Antigravity extensions menu.
-3. Open a **new chat** and paste this exact first message:
+---
+
+## 10-Second Install (Zero `pip` or `npm` Required)
+
+Everything runs on the Python 3 standard library (`ui/dist/panel.html` is pre-bundled). Pick your OS:
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex
+```
+
+**macOS / Linux:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash
+```
+
+<details>
+<summary>Manual install via git clone (all platforms)</summary>
+
+```bash
+git clone https://github.com/Pyranpu/brightspace-study-sync.git ~/.gemini/config/plugins/brightspace-study-sync
+```
+
+```powershell
+git clone https://github.com/Pyranpu/brightspace-study-sync.git "$HOME\.gemini\config\plugins\brightspace-study-sync"
+```
+
+> **Windows note:** Install via `git clone` or directory copy (`install.ps1`), never a Windows directory junction (`mklink /J`), because Antigravity's plugin scanner skips junctions.
+
+</details>
+
+Then enable **Brightspace Study Sync** in Antigravity's Plugins Manager, open a **new chat**, and paste this exact first message:
 
 ```text
 /setup
 ```
 
-## What Happens After You Run /setup
+---
 
-Running /setup walks you through the full setup in plain English:
-1. **Shows every slash command** so you know what each command does right away.
-2. **Checks your 3-tool setup** (Gemini and NotebookLM). If you have not connected NotebookLM yet, it prompts you to sync it immediately.
-3. **Connects Google Drive first** and syncs your files in the background so you can keep learning the plugin instead of waiting on a frozen chat.
-4. **Sets up your writing style** (with a trusted built-in starter style ready to use) before you start generating notes or flashcards.
+## Check Your Setup Anytime with `/setup`
 
-> **Local files stay optional:** You do not need to download your whole library onto your computer. Keep all your sources in one Google Drive folder, and only pull files locally when you are actively editing them on your computer.
+Running `/setup` gives you a guided, stateful check at any time:
 
-## Managing Sources in the Notebook Sidebar
+1. **Silently checks what is connected:** Detects NotebookLM sign-in, your Google Drive study folder, `agy-fast`, Usage Monitor, optional Notion access, and any saved Style Card.
+2. **Walks through missing pieces one step at a time:** Prompts only for what still needs attention and creates your first Google Drive study folder automatically if you need one.
+3. **Keeps local downloads optional:** Store your primary library in Google Drive and only pull files onto your computer when you need to edit or annotate them locally.
 
-Open the Notebook Sources sidebar in Antigravity to manage your class materials from one hub:
-- **Toggle sources on and off:** Turn whole folders/groups or single readings on and off with one click. Your last active selection stays saved automatically.
-- **Refresh Notebook:** Sync changes straight from Google Drive using NotebookLM's built-in Drive connection.
-- **Run Studio outputs:** Queue a new NotebookLM study guide, briefing, audio overview, or flashcard set, then view the finished output right inside Antigravity.
+---
+
+## Built-In Research Foundation
+
+Every summary, study guide, flashcard, and report follows strict source grounding:
+
+- **Primary Sources Only:** Every claim, number, and citation stays tied directly to your active primary sources.
+- **Explicit Gap Flagging:** Missing, truncated, or paywalled readings are flagged clearly so you know what to fetch, and are never guessed.
+
+---
+
+## Notion Course Hub, NotebookLM-First Flashcards & Style-First Rule
+
+### Notion Course Hub vs. NotebookLM
+- **Notion (`antigravity-plugins-partners/plugin/notion`):** Optional visual workspace updated by `/brightspace-sync` to organize course directories, module checklists, and deadlines.
+- **NotebookLM:** Dedicated strictly to active primary study sources so citations remain clean and tied to your course readings.
+
+### NotebookLM-First Flashcards
+- **Default (`/notebook-studio`):** Flashcards and study guides run on NotebookLM's separate compute quota by default so you preserve your weekly Antigravity budget.
+- **Lightweight Backup (`/study-sets`):** Anki CSV exports and local practice drills stay ready whenever NotebookLM sync hits trouble, when you are on Claude, or when you explicitly ask for an Anki deck.
+
+### Style-First Prerequisite (`/build-course-style`)
+Run `/build-course-style` before generating deliverables. Drop in a past lab report, assignment rubric, or sample paper so future notes, slides, figures, Word docs, and Excel sheets match your own voice and layout from the start.
+
+### Anti-AI Reference Pack
+Course deliverables follow practical human standards across five areas:
+
+| Area | Reference Standards |
+| :--- | :--- |
+| **Text / Prose** | [Wikipedia: Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing) & [Digital.gov Plain Language Guidelines](https://digital.gov/guides/plain-language) |
+| **Figures / Charts** | [Fundamentals of Data Visualization](https://clauswilke.com/dataviz/) & [Data Visualization: A Practical Introduction](https://socviz.co/) |
+| **Excel / Spreadsheets** | [FAST Standard](https://fast-standard.org/) & [ICAEW 20 Principles for Good Spreadsheet Practice](https://www.icaew.com/technical/technology/excel-community/20-principles-for-good-spreadsheet-practice-2024-edition) |
+| **Slides** | [Assertion-Evidence Approach](https://www.assertion-evidence.com/) & [Presentation Zen Tips](https://www.garrreynolds.com/preso-tips) |
+| **Text Formatting / Typography** | [Butterick's Practical Typography](https://practicaltypography.com/) |
+
+---
+
+## Key Features
+
+| Feature | What It Solves for Students |
+| :--- | :--- |
+| **Mandatory 3-Gate Screening** | **Screen 1 (`screen-toc`)** excludes quizzes/exams/surveys before downloading, skips cached weeks, and bookmarks multi-GB raw videos (`.mp4`/`.mov`) instead of filling your disk. **Screen 2** checks PDF/Office magic bytes and blocks expired SSO HTML login redirects disguised as PDFs. **Screen 3** audits sorting, lock hygiene, and generates instant recall summaries. |
+| **Deterministic Auto-Renaming** | Turns `lec3_v2_FINAL(1).pdf` into `L03_Topic-Name.pdf` inside `00-Course-Info` through `05-Review`, using Brightspace module titles plus embedded `.docx`/`.pptx`/`.pdf` title sniffing while preserving `locked: true` manual renames across weekly re-syncs. |
+| **Study Sources Side-Pane Tab** | Official Antigravity MCP App (`aux_pane` + `global`) compatible with `usage-monitor` (zero Electron CDP injection, zero port or DOM conflict). Shows live Lock Status (`LOCKED · NotebookLM Primary Sources` vs `UNLOCKED`), active quota pool (`NotebookLM API Pool` vs `Antigravity Local`), `3/3 Screens OK` status, and per-source toggles. |
+| **Fast-Recall Summaries & Notion Hub** | Auto-writes `COURSE_INDEX.md`, per-module digests in `notes/summaries/`, `DEADLINES.md`, and an importable `course.ics` calendar file, with optional sync to a Notion Course Hub via `/brightspace-sync`. |
+| **Opt-In Drive 2-Bucket Split & NotebookLM** | Splits Google Drive into flat `NotebookLM-Sources/` (1-click `Ctrl+A` Drive import or sequential Drive-ID linking) and categorized `Extra-Not-In-Notebook/`, keeps rules in `notebooklm_custom_instructions.txt`, and supports two-way `to_remove` + RPC `delete_chat_history`. |
+| **Studio Generate & 3-Pool Quota Router** | Collapsible Study Sources drawer triggers all 9 NotebookLM Studio outputs (Flashcards, Quiz, Mind Map, Audio, Video + 6 styles, Slides, Report, Infographic, Data Table) on NotebookLM's separate quota pool, displays cached `5h`/`Wk` usage, and coaches students to spread tasks across Antigravity, NotebookLM, and Gemini Web. |
+| **Anki Backup & Claude Code Parity** | `/study-sets` generates Anki CSV flashcards, drills, and cheat sheets as a lightweight backup or for Claude users; `course_sync.py init` auto-scaffolds `.claude/commands/` (`/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split`) for full local parity. |
+
+---
 
 ## Everyday Workflow (How to Save Your Quota)
 
-1. Open **Gemini** and ask it to prepare your task prompt: "Prepare a prompt I can paste into Antigravity to [your goal]."
+1. Open **Gemini** and ask it to prepare your task prompt: `"Prepare a prompt I can paste into Antigravity to [your goal]."`
 2. Paste that prompt into **Antigravity** to update files, refresh your Notebook, or pull in a Studio export.
-3. For big study jobs (like making hundreds of Anki flashcards), let **NotebookLM** do the heavy lifting first so you do not drain your weekly Antigravity budget.
+3. For flashcards and study guides, run `/notebook-studio` first on **NotebookLM** so heavy generation uses NotebookLM's separate quota. Keep `/study-sets` ready as your Anki CSV backup if NotebookLM sync fails, if you are on Claude, or if you want an Anki file directly.
 
-## Built-In Research Standards
+---
 
-Every summary, note, and flashcard follows strict source grounding: claims and numbers stay tied to your active Notebook sources, and missing or paywalled readings are flagged clearly instead of guessed.
+## Course Workspace Layout
+
+Each synced course lives in its own Antigravity Project folder outside the plugin repository (`~/Documents/Brightspace-Courses/<COURSE_CODE>/`):
+
+```text
+<COURSE_CODE>/
+|-- COURSE_INDEX.md               # Master syllabus, module, and file lookup map
+|-- DEADLINES.md                  # Parsed course due dates
+|-- course.ics                    # Importable calendar deadlines
+|-- sync_report.md                # Full 3-gate screening & topic verification summary
+|-- course_config.json            # Course metadata, lock mode, opt-in sync settings
+|-- manifest.json                 # Topic inventory, SHA-256 hashes, lock/sync state
+|-- AGENTS.md / CLAUDE.md         # Per-course AI rules & grounding guardrails
+|-- sources/
+|   |-- 00-Course-Info/           # INFO_ prefix (syllabi, schedules)
+|   |-- 01-Lectures/              # L01_ prefix (lecture slides, notes)
+|   |-- 02-Tutorials-Labs/        # T01_ prefix (tutorials, lab manuals)
+|   |-- 03-Assignments-Projects/  # A01_ prefix (assignments, rubrics)
+|   |-- 04-Readings-References/   # R01_ prefix (readings, references)
+|   |-- 05-Review/                # REV01_ prefix (past midterms, exam review)
+|   `-- 99-Unsorted/              # U01_ prefix (items awaiting manual sort)
+|-- pages/                        # Extracted Brightspace HTML pages & link stubs
+|-- notes/
+|   |-- summaries/                # Per-module Markdown digests (out of NLM Sources)
+|   `-- study-sets/               # Flashcards, Anki CSVs, practice drills, cheat sheets
+`-- style-guides/                 # Course formatting Style Cards & workflow guides
+```
+
+---
+
+## Strict Academic Integrity & Privacy Boundaries
+
+- **Graded Assessments Never Scraped:** Topics matching `Quiz`, `Exam`, `Survey`, `ActivityType: 4`, `/d2l/lms/quizzing/`, or `quickLink?...type=quiz` are blocked before download and logged as `excluded_assessment`.
+- **Zero Plaintext Passwords:** Authentication uses your own interactive browser SSO/2FA session.
+- **Zero Course Files in Git:** `.gitignore` inside both the plugin repo and every course workspace blocks course PDFs, slides, `.docx` files, `.env`, cookies, and tokens.
+
+---
+
+## Documentation, Extensions & Releases
+
+- **[Latest Release (`v0.4.0`)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Detailed Release Log (`CHANGELOG.md`)](CHANGELOG.md)**
+- **[Manifest & CLI Schema](docs/MANIFEST_SCHEMA.md)**: Exact v1 JSON contract for `course_config.json`, `manifest.json`, and `scripts/course_sync.py`.
+- **[Extensions Guide](docs/EXTENSIONS.md)**: Build and PR your own Anki exporters, quiz drills, Zotero sync, or custom style packs.
+- **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**: Use the exact same course workspace and scripts directly inside Claude Code.
+- **[Contributing Guide](CONTRIBUTING.md)**: Running tests, Python stdlib rules, and rebuilding `ui/dist/panel.html`.
+
+MIT License. See [LICENSE](LICENSE).

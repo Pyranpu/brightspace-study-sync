@@ -1,11 +1,11 @@
 ---
 name: brightspace-sync
-description: Interactively onboard a student, run Mandatory 3-Gate Screening on a Brightspace course, save and sort all study files with auto-summaries and deadlines, refresh Study Sources, and launch instant study sets.
+description: Run Mandatory 3-Gate Screening on a Brightspace course, sort study files with auto-summaries and deadlines, refresh Study Sources, optionally build a Notion Course Hub, and prepare NotebookLM study workflows.
 ---
 
 # Brightspace Sync
 
-Use this skill whenever a student pastes a Brightspace course URL to build a clean, isolated study workspace (`~/Documents/Brightspace-Courses/<COURSE_CODE>/`).
+Use this skill whenever a student pastes a Brightspace course URL to build a clean, isolated study workspace (`~/Documents/Brightspace-Courses/<COURSE_CODE>/`, or their configured `courses_root`).
 
 > Plugin script path: use `~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py` on macOS/Linux or `"$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\course_sync.py"` on Windows PowerShell. (Do not rely on `${PLUGIN_ROOT}` inside shell commands; Antigravity only expands it inside `mcp_config.json`.)
 
@@ -15,7 +15,7 @@ Use this skill whenever a student pastes a Brightspace course URL to build a cle
 - **No Credentials in Files:** Never save cookies, bearer tokens, or passwords to disk. Authentication happens interactively in the user's browser session.
 - **No Course Files in Plugin Repo:** Store all scraped files inside the target course workspace outside this plugin repository.
 
-> **First-Time Setup (Optional):** New users can run `/setup` once to configure their 3-tool study workflow (Gemini, NotebookLM, Antigravity) and save default preferences, or proceed directly with default local settings without blocking this sync.
+> **First-Time Setup (Optional):** New users can run `/setup` once to verify their connections and save default preferences, or proceed directly with default settings without blocking this sync.
 
 ## Step 1: Confirm Course Inputs
 
@@ -35,7 +35,7 @@ python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py in
 
 Invoke the `browser` subagent with `Model: "flash"`:
 
-1. **Navigate & Authenticate:** Open `<BRIGHTSPACE_URL>`. If redirected to SSO or 2FA login, pause cleanly and ask the user to sign in inside the browser window, then resume.
+1. **Open & Authenticate:** Open `<BRIGHTSPACE_URL>`. If redirected to SSO or 2FA login, pause cleanly and ask the user to sign in inside the browser window, then resume.
 2. **Fetch TOC (Tier 1 -> Tier 2):**
    - **Tier 1:** `page.goto("${origin}/d2l/api/le/1.40/${orgUnitId}/content/toc")` (fallback `1.34`, `1.28`).
    - **Tier 2:** If all API versions return 401/403/404, open `${origin}/d2l/le/content/${orgUnitId}/Home` (or `/d2l/le/lessons/${orgUnitId}/...`), expand the module tree, and extract `{"Modules": [{"Title": ..., "Modules": [], "Topics": [{"TopicId": ..., "Title": ..., "TypeIdentifier": ..., "Url": ..., "LastModifiedDate": ...}]}]}`.
@@ -68,10 +68,14 @@ python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py in
 
 Then run without `--dry-run`. If any items fail Screen 2 or remain in `sources/99-Unsorted/`, surface them clearly (optionally renaming unsorted files with `locked: true`).
 
-## Step 5: Summarize, Open Study Sources, and Launch Study Sets
+## Step 5: Summarize, Open Study Sources, and Optional Notion Course Hub
 
 1. Read `<course_dir>/sync_report.md` and present a concise summary of all 3 screening gates, `COURSE_INDEX.md`, `notes/summaries/`, and any `needs_manual_action` items.
 2. Call `open_study_sources` with `{"course_dir": "<course_dir>"}` so the **Study Sources** side-pane tab updates immediately.
-3. Offer the student two instant next steps tailored to their profile:
-   - Run `/study-sets` now to generate Anki flashcards, practice problems, or a cheat sheet from the newly synced course.
-   - Run `/course-cloud-sync` if they want to mirror primary files to Google Drive or lock a NotebookLM notebook (and run `bundle-nlm` first if > 45 active sources).
+3. **Optional Notion Course Hub:** If the Notion plugin (`antigravity-plugins-partners/plugin/notion`, hosted Notion MCP `https://mcp.notion.com/mcp`) is available and the user wants a visual course dashboard, read `<course_dir>/COURSE_INDEX.md` and `<course_dir>/DEADLINES.md` and offer to build or update a clean Notion Course Hub using `notion-create-pages`, `notion-create-database`, `notion-create-view`, and `notion-update-data-source`:
+   - Organize modules, sorted file links, and a due-date calendar or board view inside Notion so the student has one clear visual directory and checklist.
+   - Keep **NotebookLM** strictly focused on active primary readings (never sync Notion hub exports or course trackers into NotebookLM Sources).
+4. Offer clear, student-friendly next steps in priority order:
+   - **Match your style first (`/build-course-style`):** If the course has rubrics, sample reports, or past assignments (or if the student wants notes, slides, figures, Word docs, or Excel sheets tailored to their own style), build a Style Card first before generating study deliverables.
+   - **Sync and study on NotebookLM (`/course-cloud-sync` + `/notebook-studio`):** Mirror primary files to Google Drive and lock a NotebookLM notebook (running `bundle-nlm` first if > 45 active sources), then generate flashcards, quizzes, mind maps, or audio overviews on NotebookLM's separate quota.
+   - **Anki fallback rule (agent-only):** Only suggest `/study-sets` for Anki flashcards if NotebookLM sync hits trouble and the user still wants flashcards, if the active runtime is Claude, or if the student specifically asks for an Anki deck.

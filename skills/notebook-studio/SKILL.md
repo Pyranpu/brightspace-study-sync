@@ -3,9 +3,14 @@ name: notebook-studio
 description: Trigger NotebookLM Studio generators (flashcards, quiz, mind map, audio/video overview, presentation, report, infographic, data table) with optional fields using NotebookLM's separate compute quota pool, and coach low-budget students across NotebookLM, Gemini Web, and Antigravity.
 ---
 
-# NotebookLM Studio & 3-Pool Quota Optimizer
+# NotebookLM Studio & 3-Pool Quota Router
 
-Use this skill when generating study aids or multimedia outputs from a locked course notebook (`sync.notebooklm.notebook_url`) while preserving your Antigravity quota.
+Use this skill when generating flashcards, quizzes, mind maps, or multimedia study outputs from a locked course notebook (`sync.notebooklm.notebook_url`) while preserving your Antigravity quota.
+
+## Guardrails
+
+- **Style-First Prerequisite:** Before generating any study set, note, slide, figure, report, or Excel sheet, check whether the student has a custom Style Card (`<course_dir>/style-guides/*.md` or personal style plugin). If none exists yet, prompt the student to share a past assignment, rubric, or sample report via `/build-course-style` so outputs match their preferences first, or confirm using `skills/build-course-style/references/default-starter-style.md` (backed by the 5-area Anti-AI Reference Pack).
+- **NotebookLM-First Flashcards:** Prefer `generate_study_aid` (`kind: "flashcards"`) here over local Anki generation unless NotebookLM sync is failing, the student is on Claude, or they specifically request an Anki CSV.
 
 ## Step 1: Check & Cache Live NotebookLM Quota
 
@@ -26,7 +31,7 @@ Use this skill when generating study aids or multimedia outputs from a locked co
 
 ## Step 2: Route to the Right Generator (All Optional Fields)
 
-Apply formatting rules from `skills/build-course-style/references/default-starter-style.md` inside `focus` and `custom_instructions` for Studio flashcards and study outputs unless custom local course style files override them.
+Apply formatting rules from `<course_dir>/style-guides/*.md` (when present) or `skills/build-course-style/references/default-starter-style.md` inside `focus` and `custom_instructions` for Studio flashcards, slides, reports, and data tables.
 
 - **RPC Fast Study Aids (`generate_study_aid`):**
   - `kind`: `"flashcards"` or `"quiz"`
@@ -35,7 +40,7 @@ Apply formatting rules from `skills/build-course-style/references/default-starte
   - Optional: `title`, `focus`, `language`
 - **Studio Content (`content_generate`):**
   - `content_type`: `"audio_overview"`, `"video"`, `"presentation"`, `"report"`, `"infographic"`, `"data_table"`
-  - Optional: `custom_instructions` (audience, depth, exam scope), `language` (81 supported languages), `video_style` (`"classroom"`, `"documentary"`, `"animated"`, `"corporate"`, `"cinematic"`, `"minimalist"` when `content_type == "video"`)
+  - Optional: `custom_instructions` (audience, depth, exam scope, style rules), `language` (81 supported languages), `video_style` (`"classroom"`, `"documentary"`, `"animated"`, `"corporate"`, `"cinematic"`, `"minimalist"` when `content_type == "video"`)
 
 ## Step 3: Export Safely Out of Primary Sources
 

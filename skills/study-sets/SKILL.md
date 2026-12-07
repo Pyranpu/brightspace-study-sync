@@ -1,6 +1,6 @@
 ---
 name: study-sets
-description: Generate flashcards (Anki CSV), practice drills, Socratic concept walkthroughs, and concise cheat sheets grounded strictly in synced primary course sources and module summaries.
+description: Generate practice drills, Socratic concept walkthroughs, concise cheat sheets, and Anki fallback flashcards grounded strictly in synced primary course sources and module summaries.
 ---
 
 # Study Sets
@@ -9,11 +9,13 @@ Use this skill right after `brightspace-sync` (or anytime on an existing course 
 
 ## Guardrails
 
-- **Source-Lock Respect:** Check `<course_dir>/course_config.json`. If `source_lock_mode == "strict_notebooklm"` and `sync.notebooklm.enabled == true` with a valid `notebook_url`, route conceptual explanations through `notebook_ask` and route flashcards/quizzes/mind maps through `/notebook-studio` (`generate_study_aid` / `generate_mind_map`) on NotebookLM's separate quota pool (switching back to **Antigravity Local** if NotebookLM usage hits `>= 80%`).
+- **Style-First Prerequisite:** Before generating any study set, note, slide, figure, report, or Excel sheet, check whether the student has a custom Style Card (`<course_dir>/style-guides/*.md` or personal style plugin). If none exists yet, prompt the student to share a past assignment, rubric, or sample report via `/build-course-style` so outputs match their habits first, or confirm proceeding with `skills/build-course-style/references/default-starter-style.md` (backed by the 5-area Anti-AI Reference Pack).
+- **NotebookLM-First Flashcards (3-Case Anki Rule):** Route flashcards to **NotebookLM** (`/notebook-studio`) by default so generation runs on NotebookLM's separate quota. Only suggest or generate **Anki** flashcards here in three cases: (1) the user hits trouble syncing NotebookLM and still wants flashcards, (2) the active session is running on **Claude**, or (3) the user explicitly asks for an Anki deck.
+- **Source-Lock Respect:** Check `<course_dir>/course_config.json`. If `source_lock_mode == "strict_notebooklm"` and `sync.notebooklm.enabled == true` with a valid `notebook_url`, route conceptual explanations through `notebook_ask` and route flashcards, quizzes, and mind maps through `/notebook-studio` (`generate_study_aid` / `generate_mind_map`) on NotebookLM's separate quota pool (switching back to **Antigravity Local** if NotebookLM usage hits `>= 80%`).
 - **No Graded Assessments:** Never generate materials from `excluded_assessment` topics or ask the browser to scrape active quizzes.
 - **Keep Study Sets Out of NotebookLM Sources:** Save generated study sets under `<course_dir>/notes/study-sets/` (never inside `sources/` or `pages/`).
 - **Respect Personal Profile:** Read `~/.brightspace-study-sync/profile.json` if present to match the student's preferred `study_style` (`exam_cram`, `deep_conceptual`, `flashcards`, or `balanced`).
-- **Starter Style Formatting:** Follow `skills/build-course-style/references/default-starter-style.md` unless the course defines custom local style files. Apply Section 2 (Flashcard and Study-Output Rules), Section 3 (Hard Anti-AI Bans), and Section 1 (Prose Rules) to Anki flashcards, notes, and summaries.
+- **Starter Style Formatting:** Follow `skills/build-course-style/references/default-starter-style.md` unless the course defines custom local style files. Apply all relevant rules (Text/Prose, Figures, Excel, Slides, Typography, Flashcards, and Hard Anti-AI Bans) to every deliverable.
 
 ## Pre-Flight Quota Guard
 
@@ -39,10 +41,10 @@ Read `<course_dir>/COURSE_INDEX.md` and the relevant `<course_dir>/notes/summari
 If the user did not specify what to build, ask concisely (or suggest defaults from their profile):
 1. **Scope:** Whole course, specific module(s), or upcoming deadline/exam.
 2. **Format:**
-   - **Anki Flashcards (`.csv` + `.md`):** Two-column `Front,Back` CSV ready for Anki import plus readable Markdown cards, citing exact local filenames/pages.
    - **Practice Drill (`.md`):** Multi-step problems and concept-check questions with collapsible/separate worked solutions anchored to primary sources.
    - **Socratic Walkthrough (Interactive):** Step-by-step guided explanation checking understanding one concept at a time.
    - **One-Page Cheat Sheet (`.md`):** High-density equations, definitions, assumptions, and failure traps per module.
+   - **Anki Flashcards (`.csv` + `.md`, fallback or explicit request):** Two-column `Front,Back` CSV ready for Anki import plus readable Markdown cards, citing exact local filenames/pages.
 
 ## Step 3: Write Output and Refresh Panel
 

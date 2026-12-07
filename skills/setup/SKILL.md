@@ -1,66 +1,76 @@
 ---
 name: setup
-description: Interactive first-time setup for the 3-tool study workflow (Gemini, NotebookLM, Antigravity), showing all active slash commands and saving your personal preferences.
+description: Friendly guided setup and live connection check for your study workspace; silently verifies NotebookLM, Google Drive, Notion, companion plugins, and your Style Reference, then walks you through only what needs attention.
 ---
 
 # Setup
 
-Use this skill when the user invokes `/setup` or asks to configure the 3-tool study workflow for the first time.
+Use this skill when the user invokes `/setup` or asks to verify, fix, or configure their study workflow.
 
 > Plugin script path: use `~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py` on macOS/Linux or `"$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\course_sync.py"` on Windows PowerShell.
 
-## Step 1: Print the Welcome and Quick Setup Check
+**Strict Agent-Only Guardrail:** Everything inside Step A, Step C branching logic, and tool call notes is strictly internal to the agent. NEVER print internal instructions, tool names, conditional hints, or parenthetical branching notes (such as `(If no, launch...)`, `(Start syncing...)`, or `(Only suggest Anki if...)`) in your reply to the user. Run all checks silently first, then write a warm, clear, student-friendly response.
 
-When `/setup` is invoked, output the **exact** message below verbatim so the user sees all active slash commands and the 4 setup questions immediately:
+## Step A: Mandatory Silent Checks (Before Printing Anything)
 
-```markdown
-**Welcome! Let's get your 3-tool study workflow running.**
+Run all five checks silently before writing a single word to the user:
 
-**How Your 3 Google Tools Work Together**
-If you are on a Google plan (instead of Claude), you get **three separate usage limits**:
-1. **Gemini (Think and Plan):** Brainstorm and ask Gemini to write the exact prompt to paste into Antigravity.
-2. **NotebookLM (Read and Study):** Keep your readings synced here so heavy reading, study guides, and flashcards run on NotebookLM's separate quota.
-3. **Antigravity (Build and Edit Files):** Save AGY quota strictly for actionable file work, syncing, and formatting.
+1. **Runtime platform:** Detect whether the active session is running **Gemini on a Google plan** (Antigravity Gemini tools, `notebooklm` MCP, `list_plugin_accounts`, Gemini system context) or **Claude** (`CLAUDE.md` / Claude Code environment). Never ask "Are you using Gemini on a Google plan, or are you running on Claude?" as a survey question.
+2. **NotebookLM connection:** Call `notebooklm` MCP `server_health` to check whether the server is reachable and `authenticated` is `true`. If `authenticated` is `true`, also call `notebook_list` to confirm live access. Never ask the user to tell you to check NotebookLM.
+3. **Companion plugins (`usage-monitor` and `agy-fast`):** Check whether `~/.gemini/config/plugins/usage-monitor` and `~/.gemini/config/plugins/agy-fast` exist on disk.
+4. **Notion plugin availability:** Check whether `~/.gemini/config/plugins/notion` exists or whether `notion-search` / `notion-create-pages` tools are available in the session.
+5. **Google Drive, saved profile, and Style Reference:**
+   - Call `list_plugin_accounts` to check if `gdrive` is signed in.
+   - Run `python "<plugin>/scripts/course_sync.py" profile-show` (using the platform path above) to inspect `courses_root`, `study_style`, `drive_enabled`, `notebooklm_enabled`, and `lock_mode`.
+   - Check the active workspace or `courses_root` for any existing `course_config.json` with a linked `drive_folder_id` or `drive_folder_name`.
+   - Check for any existing Style Card (`style-guides/*.md` in the course workspace or `~/.gemini/config/plugins/match-my-writing-style`), and confirm `skills/build-course-style/references/default-starter-style.md` is ready as the built-in fallback.
 
-*Tip: Open the **Usage Monitor** icon in your Antigravity sidebar to keep an eye on your weekly quota and chat context. Keep chat context low by starting a new chat when it fills up, or run /compact to keep talking in the same thread.*
+## Step B: Crisp Live Status Snapshot & Clean Commands
 
-**Available Slash Commands**
-- `/setup`: Walks through this 4-step workflow setup and saves your study defaults. Example: `/setup`
-- `/brightspace-sync`: Pulls a Brightspace course into a clean workspace, skips graded quizzes, and writes module summaries and deadlines. Example: `/brightspace-sync https://your-school.brightspace.com/d2l/home/123456`
-- `/course-cloud-sync`: Mirrors your primary course files to Google Drive and links them into a NotebookLM notebook. Example: `/course-cloud-sync`
-- `/notebook-studio`: Runs flashcards, quizzes, mind maps, audio, slides, or reports on NotebookLM's separate quota. Example: `/notebook-studio generate flashcards for weeks 1 to 4`
-- `/study-sets`: Builds Anki CSV flashcards, practice drills, walkthroughs, or cheat sheets from your synced readings. Example: `/study-sets build a midterm cheat sheet`
-- `/build-course-style`: Turns course rubrics or sample reports into a reusable formatting Style Card and checks `.docx` edits. Example: `/build-course-style`
+Present a warm, readable, student-friendly snapshot built from the real Step A findings. Include these parts in order, keeping every line natural and free of developer jargon:
 
-**Built-In Research Foundation**
-This plugin is built on strict source grounding: every claim, figure, and citation stays tied to your active Notebook sources, and missing or paywalled readings are flagged clearly instead of guessed.
+1. **System Check:** Show a concise status list (`Ready`, `Needs setup`, or `Optional / not installed` plus a short, helpful detail such as connected email, folder name, or missing item) for:
+   - **NotebookLM**
+   - **Google Drive**
+   - **Notion Course Hub (Optional)** (mention Marketplace ID `antigravity-plugins-partners/plugin/notion` only if Notion is missing and relevant)
+   - **Usage Monitor** (if missing, include `https://github.com/yuhuan-dev/antigravity-usage-monitor` with a crisp 1-line reason: shows your remaining weekly quota and current chat context right in the Antigravity sidebar)
+   - **`agy-fast`** (if missing, include `https://github.com/INK-Q/agy-fast` with a crisp 1-line reason: batches searches, reads, and edits so everyday Antigravity tasks run faster and use less quota)
+   - **Style Reference** (note whether a custom Style Card is active or the built-in starter style is ready)
+2. **Quota & Context Tip (3 short lines max, tailored to the detected runtime):**
+   - **If Gemini on a Google plan is detected:** Gemini plans your prompts, NotebookLM handles heavy course reading and Studio outputs on its own quota, and Antigravity handles your local files. Check **Usage Monitor** in the sidebar to keep an eye on weekly quota and chat context. Start a **new chat** when context gets full, or run `/compact` to keep going in the same thread.
+   - **If Claude is detected:** Claude plans prompts and handles local course workspaces and study outputs; keep heavy course readings organized in synced local folders or Google Drive, check your context usage, and start a fresh chat or run `/compact` before a long study session.
+3. **What You Can Do Next (Clean Student Commands):**
+   Do NOT list `/setup` inside this command list, and do NOT include `/study-sets` in the default pitch. Keep the descriptions warm and concrete:
+   - **`/build-course-style`**: Drop in a past lab report, assignment rubric, or slide deck so the plugin learns your writing and formatting habits for future notes, slides, figures, Word docs, and Excel sheets. (Your style reference is always checked first before generating any study material.)
+   - **`/brightspace-sync` + `/course-cloud-sync`**: Pull your Brightspace course files into a clean workspace with auto-summaries and deadlines, optionally mirror them to a visual **Notion Course Hub** (module checklists and due-date boards), and keep active readings synced in **NotebookLM**.
+   - **`/notebook-studio`**: Create flashcards, quizzes, mind maps, audio overviews, slides, or reports directly on NotebookLM's separate compute quota.
+4. **Short Footer Line:** End the overview section with one brief line letting the student know they can run `/setup` anytime to check connections or update preferences.
 
-**Quick Setup Check (Reply with your answers below):**
-1. Are you using **Gemini** on a Google plan, or are you running on **Claude**?
-2. Do you already have **NotebookLM** connected, or should we sync and connect it right now? *(If no, immediately launch the NotebookLM sync/connect flow right here before moving on.)*
-3. Which **single Google Drive folder** holds your course or research sources? *(Start syncing Drive in the background right away so the user can keep learning the plugin without waiting on a frozen chat. Keep local file downloads optional.)*
-4. Would you like to start with the built-in trusted writing style right away, or add your own local writing-style reference files first?
-```
+**Agent Rule for Flashcards & Anki (Never Print as a Rule):**
+- Route flashcards to **NotebookLM** (`/notebook-studio`) by default.
+- Only casually suggest Anki (`/study-sets`) in three cases: (a) the user hits trouble syncing NotebookLM and still wants flashcards, (b) the user is detected on **Claude**, or (c) the user explicitly asks for an Anki deck.
 
-## Step 2: Handle the User's Replies
+**Do NOT include** any "Built-In Research Foundation" or "Source Grounding" blocks in `/setup` output (those live in `README.md`).
 
-Process the 4 replies in order without blocking the chat on long transfers:
+## Step C: Guided One-Step-at-a-Time Setup (Never a Multi-Question Survey)
 
-1. **Q1 (Gemini vs. Claude plan):** Record their AI plan preference in your session response. Remind Gemini users to draft prompts in Gemini Web, study in NotebookLM, and save Antigravity for file work.
-2. **Q2 (NotebookLM connection):**
-   - If the user says they are not connected yet (`no`), immediately call `notebooklm` MCP `server_health` before moving on.
-   - If `authenticated` is `false` or the server needs login, call `auth_setup(show_browser=true)` right away so they can sign in, then verify with `server_health`.
-   - If already connected, run a quick `server_health` check if needed and continue.
-3. **Q3 (Single Google Drive folder):**
-   - When the user names or pastes a single Google Drive folder, locate it via `gdrive readonly ls` and start syncing or indexing it in the background right away so the user can keep reading and using the plugin without waiting on a frozen chat.
-   - Keep local file downloads optional unless the user explicitly asks to download files to disk.
-4. **Q4 (Writing style preference):**
-   - If they pick the built-in trusted writing style, record it and point them to `skills/build-course-style/references/default-starter-style.md` (they can run `/build-course-style` anytime to tailor a course-specific Style Card).
-   - If they prefer their own local reference files, ask for those paths (or scan the folder they provide) to build their local Style Card.
+Only guide the user through what still needs attention from Step A. Handle **one clear step at a time**, waiting for their reply before moving to the next item:
 
-## Step 3: Save Personal Defaults
+1. **If NotebookLM is not connected:**
+   Make connecting NotebookLM **Step 1** right away. Offer to open sign-in right now, and when they say yes, call `auth_setup(show_browser=true)` and re-check `server_health` once they finish signing in.
+2. **If NotebookLM is ready, and Google Drive or a Drive study folder is missing:**
+   - If `gdrive` is not signed in yet, ask the student to connect Google Drive in the Plugins Manager first, then continue once connected.
+   - If `gdrive` is signed in but no study folder is linked yet, never assume they already have one. Propose creating their first study folder automatically (for example, `Brightspace Study Hub`), and simply ask whether they want it created right at the top of Drive or inside an existing folder. Once confirmed, create it with `gdrive mutate mkdir`, save it to their profile or `course_config.json`, and run any background sync cleanly while keeping local file downloads optional unless they want copies on disk.
+3. **Optional Notion Course Hub & Personal Style Reference:**
+   Once NotebookLM and Drive are sorted (or already ready), guide them through the two optional pieces cleanly:
+   - Ask if they would like to connect or turn on the optional **Notion Course Hub** (`antigravity-plugins-partners/plugin/notion`) for visual module checklists and deadline boards while NotebookLM holds their active course readings.
+   - Invite them to drop in a past assignment, rubric, or slide deck for `/build-course-style`, or let them know they can jump straight in using the built-in starter style backed by the 5-area Anti-AI Reference Pack.
+4. **If everything is already `Ready`:**
+   Confirm everything is connected and ready, and ask which course they want to sync first (or whether they want to update a saved preference such as `courses_root` or `study_style`).
 
-Check any existing profile first with `course_sync.py profile-show`, then save the user's preferences using only valid flags supported by `course_sync.py profile-init`:
+## Step D: Save Personal Defaults (When Updating Settings)
+
+Whenever the user asks to save or update defaults (`courses_root`, `study_style`, Drive or NotebookLM flags), run `course_sync.py profile-init` using only supported flags:
 
 ```bash
 python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py profile-init \
@@ -72,4 +82,4 @@ python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py pr
   [--include-videos]
 ```
 
-Valid `--study-style` values are `balanced`, `deep_conceptual`, `exam_cram`, and `flashcards`. Valid `--lock-mode` values are `local_only`, `local_and_notebooklm`, and `strict_notebooklm`. Pass `--drive-enabled` when they configure a Google Drive folder, and pass `--notebooklm-enabled --lock-mode strict_notebooklm` when they want NotebookLM source locking enabled by default.
+Valid `--study-style` values are `balanced`, `deep_conceptual`, `exam_cram`, and `flashcards`. Valid `--lock-mode` values are `local_only`, `local_and_notebooklm`, and `strict_notebooklm`.

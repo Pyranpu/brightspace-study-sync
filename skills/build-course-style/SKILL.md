@@ -1,13 +1,13 @@
 ---
 name: build-course-style
-description: Extract formatting rules, section architectures, and submission checklists from course rubrics and sample reports into reusable Style Cards and workflow guides, while enforcing format-only protection and diff_docx.py checks on existing .docx drafts.
+description: Drop in a past assignment, rubric, slide deck, or sample report so future study notes, slides, figures, Word docs, and Excel sheets match your writing voice and layout, while keeping existing .docx drafts protected with format-only edits and diff checks.
 ---
 
 # Build Course Style
 
-Use this skill to turn a synced course's rubrics, guidelines, and sample reports into a reusable formatting Style Card, an optional workflow guide, and an optional reference `.docx` template inside `<course_dir>/style-guides/`.
+Use this skill before generating study materials whenever you want your outputs to match how you write and format coursework. Drop in a past lab report, assignment rubric, slide deck, or sample spreadsheet from `<course_dir>/sources/` (or any file you share), and this skill turns those habits into a reusable Style Card inside `<course_dir>/style-guides/` so future notes, slides, figures, Word docs, and Excel sheets stay consistent.
 
-> **Built-In Starter Style:** When a user has not added custom local style files or course rubrics yet, apply [default-starter-style.md](references/default-starter-style.md) as the default starter style.
+> **Style-First Prerequisite:** Check for a custom Style Card (or run `/build-course-style` with a sample assignment or rubric) before generating new study sets, notes, slides, figures, reports, or spreadsheets. When no custom style files or course rubrics exist yet, apply [default-starter-style.md](references/default-starter-style.md), which covers prose, figures, spreadsheets, slides, typography, and flashcards using the 5-area Anti-AI Reference Pack.
 
 ## Guardrails
 
@@ -17,18 +17,19 @@ Use this skill to turn a synced course's rubrics, guidelines, and sample reports
 
 ## Step 1: Locate Course Rubrics and Exemplars
 
-Scan `<course_dir>/sources/` (especially `00-Course-Info/`, `03-Assignments-Projects/`, `04-Readings-References/`) and `<course_dir>/pages/` for:
+Scan `<course_dir>/sources/` (especially `00-Course-Info/`, `03-Assignments-Projects/`, `04-Readings-References/`) and `<course_dir>/pages/`, or inspect any sample assignment, lab report, slide deck, or spreadsheet the student shares for:
 - Assignment instructions, formatting rubrics, and grading sheets
-- Sample reports, lab templates, or citation/style guidelines
+- Sample reports, lab templates, slide decks, spreadsheets, or citation guidelines
 
-Read only the relevant sections needed to capture structural, typographic, citation, and grading rules.
+Read only the relevant sections needed to capture voice, structural, typographic, figure/table, citation, and grading rules.
 
 ## Step 2: Generate the Style Card
 
 Create `<course_dir>/style-guides/<style-id>.md` using [sample-report-style.md](examples/sample-report-style.md) as a structural guide. Document concrete, verifiable specifications:
+- **Voice & Writing Tone:** Sentence length, perspective (first-person walkthrough vs. third-person formal report), level of technical detail, and formatting preferences across notes, slides, figures, and spreadsheets.
 - **Page & Section Architecture:** Orientation (Portrait vs. Landscape for wide appendices), page size in dxa, margins, header/footer rules, and page numbering restarts (suppressed cover, Roman front matter, Arabic body).
 - **Typography & Styles (`word/styles.xml`):** Exact font family, point sizes (`sz` in half-points), line spacing, alignment, indentation, and heading numbering hierarchy (`Heading1`, `Heading2`, `Caption`, `Table`, `References`).
-- **Table & Figure Conventions:** Border weights, header shading hex color, `<w:tblHeader/>`, `<w:cantSplit/>`, caption placement (`keepNext` on table captions), and figure numbering.
+- **Table & Figure Conventions:** Border weights, header shading hex color, `<w:tblHeader/>`, `<w:cantSplit/>`, caption placement (`keepNext` on table captions), and figure numbering and axis/unit rules.
 - **Citation & Section Requirements:** Required sections (e.g., Executive Summary, Methodology, Contribution/Disclosure appendix), citation style (IEEE, APA 7th, ASCE, etc.), and rubric-specific constraints.
 
 ## Step 3: Optional Workflow Guide & Reference `.docx` Template

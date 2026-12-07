@@ -1,8 +1,8 @@
 {
   "name": "brightspace-study-sync",
   "displayName": "Brightspace Study Sync",
-  "version": "0.3.0",
-  "description": "Sync Brightspace courses and Google Drive folders into grounded study workspaces for Gemini, NotebookLM, and Antigravity, with 3-gate screening, Studio study aids, Style Cards, and a Study Sources panel.",
+  "version": "0.4.0",
+  "description": "Sync Brightspace courses and Google Drive folders into clean study workspaces with 3-gate screening, optional Notion Course Hubs, NotebookLM source locking, and personal Style Cards.",
   "author": {
     "name": "Pyranpu",
     "url": "https://github.com/Pyranpu"
@@ -10,9 +10,9 @@
   "repository": "https://github.com/Pyranpu/brightspace-study-sync",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "Run /setup to configure my 3-tool study workflow",
-    "Sync one of my Brightspace courses into a clean local study workspace",
+    "Run /setup to check my connections and get started",
+    "Sync my Brightspace course and optionally build a Notion Course Hub",
     "Open the Study Sources panel to manage my NotebookLM source lock",
-    "Build a reusable formatting Style Card and workflow guide from my course rubrics"
+    "Match my writing and formatting style from a past assignment or rubric"
   ]
 }
