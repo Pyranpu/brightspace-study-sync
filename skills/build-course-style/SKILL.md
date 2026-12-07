@@ -7,6 +7,8 @@ description: Extract formatting rules, section architectures, and submission che
 
 Use this skill to turn a synced course's rubrics, guidelines, and sample reports into a reusable formatting Style Card, an optional workflow guide, and an optional reference `.docx` template inside `<course_dir>/style-guides/`.
 
+> **Built-In Starter Style:** When a user has not added custom local style files or course rubrics yet, apply [default-starter-style.md](references/default-starter-style.md) as the default starter style.
+
 ## Guardrails
 
 - **Format-Only Mode is ON by Default:** When formatting or revising an existing `.docx` draft (especially a group report), preserve 100% of teammates' wording, headings, arguments, and citations. Only adjust prose if the user explicitly asks to edit text.

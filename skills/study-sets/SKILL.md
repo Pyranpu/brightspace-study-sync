@@ -13,6 +13,22 @@ Use this skill right after `brightspace-sync` (or anytime on an existing course 
 - **No Graded Assessments:** Never generate materials from `excluded_assessment` topics or ask the browser to scrape active quizzes.
 - **Keep Study Sets Out of NotebookLM Sources:** Save generated study sets under `<course_dir>/notes/study-sets/` (never inside `sources/` or `pages/`).
 - **Respect Personal Profile:** Read `~/.brightspace-study-sync/profile.json` if present to match the student's preferred `study_style` (`exam_cram`, `deep_conceptual`, `flashcards`, or `balanced`).
+- **Starter Style Formatting:** Follow `skills/build-course-style/references/default-starter-style.md` unless the course defines custom local style files. Apply Section 2 (Flashcard and Study-Output Rules), Section 3 (Hard Anti-AI Bans), and Section 1 (Prose Rules) to Anki flashcards, notes, and summaries.
+
+## Pre-Flight Quota Guard
+
+Run this check before generating bulk Anki flashcard decks or multi-document study sets directly in Antigravity. Small single-topic notes or cards bypass this check, and an explicit `"Proceed in Antigravity anyway"` reply overrides it.
+
+When triggered, pause before running local bulk generation and display this exact warning copy:
+
+```markdown
+**Quota Check: Pause Before Running Bulk Generation in Antigravity**
+Running large tasks (like generating hundreds of flashcards) directly in Antigravity can burn through your weekly quota in one session.
+
+**Recommended next step:** Sync your active sources to **NotebookLM** first (using the Notebook Sources sidebar) and queue the study output or flashcard set in NotebookLM Studio so it runs on NotebookLM's separate quota. Once ready, pull the exported output straight into Antigravity.
+
+Reply **Sync to NotebookLM** (recommended) or **Proceed in Antigravity anyway** if you want to override this guard.
+```
 
 ## Step 1: Load Fast Recall Context
 

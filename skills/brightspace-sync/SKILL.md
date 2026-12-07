@@ -15,26 +15,7 @@ Use this skill whenever a student pastes a Brightspace course URL to build a cle
 - **No Credentials in Files:** Never save cookies, bearer tokens, or passwords to disk. Authentication happens interactively in the user's browser session.
 - **No Course Files in Plugin Repo:** Store all scraped files inside the target course workspace outside this plugin repository.
 
-## Step 0: Friendly Interactive Onboarding (First Run Only)
-
-Check if the student already has a personal profile saved:
-
-```bash
-python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py profile-show
-```
-
-If `profile-show` exits `1` (`configured: false`), warmly welcome them and ask 4 quick setup questions (using `ask_question` or a single friendly message) so the plugin feels tailored to them from day one:
-1. Preferred local courses folder (default `~/Documents/Brightspace-Courses`) and display name.
-2. Preferred study set style (`balanced`, `exam_cram`, `deep_conceptual`, or `flashcards`).
-3. Enable opt-in Google Drive backup by default? (`false` unless they say yes).
-4. Enable strict NotebookLM primary-source lock by default? (`false` unless they say yes).
-
-Save their choices immediately via:
-
-```bash
-python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py profile-init \
-  --name "<NAME>" --root "<ROOT>" --study-style "<STYLE>" [--drive-enabled] [--notebooklm-enabled --lock-mode strict_notebooklm]
-```
+> **First-Time Setup (Optional):** New users can run `/setup` once to configure their 3-tool study workflow (Gemini, NotebookLM, Antigravity) and save default preferences, or proceed directly with default local settings without blocking this sync.
 
 ## Step 1: Confirm Course Inputs
 

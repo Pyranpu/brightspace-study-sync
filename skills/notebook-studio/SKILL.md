@@ -22,8 +22,11 @@ Use this skill when generating study aids or multimedia outputs from a locked co
 3. **3-Pool Quota Router (low-budget rule):**
    - If NotebookLM `five_hour` or `weekly` usage is `< 80%`, generate flashcards, quizzes, mind maps, audio, video, slides, reports, infographics, and data tables on the **NotebookLM API Pool**.
    - If NotebookLM quota is `>= 80%` (`is_exhausted: true`), switch to **Antigravity Local** (`study-sets` skill against `COURSE_INDEX.md` + `notes/summaries/`) or **Gemini Web** for general ideation until NotebookLM resets.
+   - Align quota checks with the Antigravity sidebar **Usage Monitor** icon. Remind users to watch weekly Antigravity quota and context fill, and suggest starting a new chat or running `/compact` when context gets high.
 
 ## Step 2: Route to the Right Generator (All Optional Fields)
+
+Apply formatting rules from `skills/build-course-style/references/default-starter-style.md` inside `focus` and `custom_instructions` for Studio flashcards and study outputs unless custom local course style files override them.
 
 - **RPC Fast Study Aids (`generate_study_aid`):**
   - `kind`: `"flashcards"` or `"quiz"`
