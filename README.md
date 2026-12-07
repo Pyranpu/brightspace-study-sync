@@ -64,7 +64,7 @@ If you use Google AI tools on a student or Pro plan, Gemini web, NotebookLM, and
 ### Antigravity Companion Plugins
 - **[`agy-fast`](https://github.com/INK-Q/agy-fast):** Batches file searches, outlines, and edits inside Antigravity.
 - **[Usage Monitor](https://github.com/yuhuan-dev/antigravity-usage-monitor):** Displays remaining quota and current chat context size in the Antigravity sidebar so you can open a fresh chat or run `/compact` cleanly.
-- **Ponytail (Optional):** Adds `/ponytail` and `/ponytail-review` for fast code review (Study Sources enables `/ponytail-review` automatically when Ponytail is installed).
+- **[Ponytail (Optional)](https://github.com/DietrichGebert/ponytail/tree/main/):** Adds `/ponytail` and `/ponytail-review` for fast code review (Study Sources enables `/ponytail-review` automatically when Ponytail is installed).
 - **Notion Plugin (`antigravity-plugins-partners/plugin/notion`, Optional):** Powers `/notion-hub` to mirror course galleries and deadlines into Notion while NotebookLM stays limited to primary readings.
 - **Built-in `/grill-me`:** Interviews you to resolve design decisions before execution.
 
