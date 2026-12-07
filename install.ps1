@@ -112,8 +112,8 @@ if (Test-Path -LiteralPath $PluginDir) {
             Install-FromZipArchive -TargetDir $PluginDir -ArchiveUrl $ZipUrl
             $done = $true
         }
-    } elseif (Test-Path -LiteralPath (Join-Path $PluginDir "plugin.json")) {
-        Write-Host "Upgrading existing non-git plugin copy in place at $PluginDir..."
+    } elseif ((Test-Path -LiteralPath (Join-Path $PluginDir "plugin.json")) -or ((Get-ChildItem -LiteralPath $PluginDir -Force | Measure-Object).Count -eq 0)) {
+        Write-Host "Upgrading existing plugin directory in place at $PluginDir..."
         if ($hasGit -and (Invoke-GitSafe -C $PluginDir init)) {
             $hasOrigin = Invoke-GitSafe -C $PluginDir remote get-url origin
             if ($hasOrigin) {
@@ -134,8 +134,15 @@ if (Test-Path -LiteralPath $PluginDir) {
         }
     } else {
         $backupDir = "$PluginDir.bak-$(Get-Date -Format 'yyyyMMddHHmmss')"
-        Write-Host "Moving existing non-plugin folder aside to $backupDir..."
-        Move-Item -LiteralPath $PluginDir -Destination $backupDir
+        Write-Host "Moving existing non-plugin files aside to $backupDir..."
+        try {
+            Move-Item -LiteralPath $PluginDir -Destination $backupDir
+        } catch {
+            New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+            Get-ChildItem -LiteralPath $PluginDir -Force | Move-Item -Destination $backupDir -Force
+            Install-FromZipArchive -TargetDir $PluginDir -ArchiveUrl $ZipUrl
+            $done = $true
+        }
     }
 }
 
