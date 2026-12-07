@@ -38,6 +38,18 @@ Install these companion plugins alongside **Brightspace Study Sync** for the smo
 - **[`agy-fast`](https://github.com/INK-Q/agy-fast):** Speeds up everyday file searches, reads, and edits directly inside Antigravity.
 - **[Usage Monitor](https://github.com/yuhuan-dev/antigravity-usage-monitor):** Tracks your remaining weekly quota and current chat context right in the Antigravity sidebar. Click the **Usage Monitor** icon in the sidebar anytime to check both. When context starts filling up, open a **new chat**, or run `/compact` to keep talking in the same thread without wasting quota.
 - **[Notion Plugin](https://developers.notion.com/guides/mcp/overview) (Optional):** Install `antigravity-plugins-partners/plugin/notion` from the Antigravity Marketplace if you want a visual Notion Course Hub for course directories, module checklists, and due dates.
+- **Built-in `/grill-me` (No Install Needed):** `/grill-me` is a built-in Antigravity slash command (not a separate plugin) that interviews you to resolve plan or design decisions before execution.
+
+---
+
+## Study Sources Panel Toggles
+
+- **Refine in Gemini:**
+  - **Thread mode (`Reuse Gemini thread` / `New chat`):** Continues your existing Gemini web conversation or starts a fresh one.
+  - **Trigger pills (`/plan`, `/ponytail-review`, `/grill-me`, `@match-my-writing-style`):** Toggles which bare Antigravity triggers Gemini should include in the returned prompt so Antigravity links them automatically.
+- **Queue Studio:**
+  - **Output Format:** Selects the NotebookLM Studio artifact to generate (such as `Briefing Report / Study Guide`, flashcards, quiz, or mind map).
+  - **Language & Focus Topic (optional):** Sets the output language and narrows generation to specific lectures, modules, or exam topics.
 
 ---
 
