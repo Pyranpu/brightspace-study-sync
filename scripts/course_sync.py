@@ -1486,6 +1486,8 @@ def _default_config(
         "sync": {
             "google_drive": {
                 "enabled": bool(prof.get("default_google_drive_enabled", False)),
+                "root_folder_id": prof.get("drive_folder_id") or None,
+                "root_folder_name": str(prof.get("drive_folder_name") or ""),
                 "folder_id": None,
                 "folder_name": course_code,
                 "last_indexed_at": None,
@@ -1989,6 +1991,8 @@ def cmd_profile_init(args: argparse.Namespace) -> int:
         "courses_root": args.root or existing.get("courses_root") or str(Path.home() / "Documents" / "Brightspace-Courses"),
         "study_style": args.study_style or existing.get("study_style") or "balanced",
         "default_google_drive_enabled": bool(args.drive_enabled) if args.drive_enabled is not None else bool(existing.get("default_google_drive_enabled", False)),
+        "drive_folder_id": args.drive_folder_id or existing.get("drive_folder_id") or "",
+        "drive_folder_name": args.drive_folder_name or existing.get("drive_folder_name") or "",
         "default_notebooklm_enabled": bool(args.notebooklm_enabled) if args.notebooklm_enabled is not None else bool(existing.get("default_notebooklm_enabled", False)),
         "default_lock_mode": args.lock_mode or existing.get("default_lock_mode") or "local_only",
         "include_videos": bool(args.include_videos) if args.include_videos is not None else bool(existing.get("include_videos", False)),
@@ -2010,33 +2014,6 @@ def cmd_profile_show(_: argparse.Namespace) -> int:
     data["configured"] = True
     data["profile_path"] = str(p)
     print(json.dumps(data, indent=2))
-    return 0
-
-
-def cmd_setup(_: argparse.Namespace) -> int:
-    """Interactive 4-question terminal onboarding wizard."""
-    print("Brightspace Study Sync - Quick Personal Setup")
-    name = input("1. Your first name or nickname (optional): ").strip()
-    default_root = str(Path.home() / "Documents" / "Brightspace-Courses")
-    root = input(f"2. Local courses folder [{default_root}]: ").strip() or default_root
-    style = input("3. Preferred study style (exam_cram / deep_conceptual / flashcards / balanced) [balanced]: ").strip() or "balanced"
-    if style not in STUDY_STYLES:
-        style = "balanced"
-    drive_ans = input("4a. Enable opt-in Google Drive backup by default? (y/N): ").strip().lower() == "y"
-    nlm_ans = input("4b. Enable strict NotebookLM source-lock by default? (y/N): ").strip().lower() == "y"
-    profile = {
-        "schema_version": "1.0",
-        "student_name": name,
-        "courses_root": root,
-        "study_style": style,
-        "default_google_drive_enabled": drive_ans,
-        "default_notebooklm_enabled": nlm_ans,
-        "default_lock_mode": "strict_notebooklm" if nlm_ans else "local_only",
-        "include_videos": False,
-        "updated_at": utc_now_iso(),
-    }
-    out = save_user_profile(profile)
-    print(f"\nSaved personal profile to {out}. Paste any Brightspace link to start syncing!")
     return 0
 
 
@@ -2228,12 +2205,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_prof_init.add_argument("--root", default="", help="Default courses root directory.")
     p_prof_init.add_argument("--study-style", default="", choices=sorted(STUDY_STYLES) + [""], help="Study style.")
     p_prof_init.add_argument("--drive-enabled", action="store_true", default=None, help="Enable Drive by default.")
+    p_prof_init.add_argument("--drive-folder-id", default="", help="Root Google Drive study folder ID.")
+    p_prof_init.add_argument("--drive-folder-name", default="", help="Root Google Drive study folder name.")
     p_prof_init.add_argument("--notebooklm-enabled", action="store_true", default=None, help="Enable NotebookLM by default.")
     p_prof_init.add_argument("--lock-mode", default="", choices=sorted(LOCK_MODES) + [""], help="Default lock mode.")
     p_prof_init.add_argument("--include-videos", action="store_true", default=None, help="Download raw videos by default.")
 
     sub.add_parser("profile-show", help="Show saved user profile.")
-    sub.add_parser("setup", help="Run interactive terminal onboarding wizard.")
 
     p_usage = sub.add_parser("record-nlm-usage", help="Cache NotebookLM get_usage percentages.")
     p_usage.add_argument("--course-dir", required=True, help="Path to course workspace.")
@@ -2260,7 +2238,6 @@ def main(argv: list[str] | None = None) -> int:
         "record-nlm-usage": cmd_record_nlm_usage,
         "profile-init": cmd_profile_init,
         "profile-show": cmd_profile_show,
-        "setup": cmd_setup,
     }
     handler = handlers.get(args.command)
     return handler(args) if handler else 1

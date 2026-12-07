@@ -93,8 +93,14 @@ class CourseSyncTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="bss_test_"))
         self.root = self.tmp / "Brightspace-Courses"
         self.fixture_toc = REPO_ROOT / "tests" / "fixtures" / "sample_toc.json"
+        self._profile_patch = mock.patch.dict(
+            os.environ,
+            {"BRIGHTSPACE_PROFILE_PATH": str(self.tmp / "default_profile.json")},
+        )
+        self._profile_patch.start()
 
     def tearDown(self) -> None:
+        self._profile_patch.stop()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _run_cli(self, argv: list[str]) -> tuple[int, str]:
@@ -706,19 +712,29 @@ class CourseSyncTests(unittest.TestCase):
                 "--name", "Alex",
                 "--root", str(custom_root),
                 "--study-style", "exam_cram",
+                "--drive-enabled",
+                "--drive-folder-id", "drv-root-123",
+                "--drive-folder-name", "Brightspace Study Hub",
                 "--notebooklm-enabled",
                 "--lock-mode", "strict_notebooklm",
             ])
             self.assertEqual(rc_p, 0)
             rc_ok, out_show = self._run_cli(["profile-show"])
             self.assertEqual(rc_ok, 0)
-            self.assertEqual(json.loads(out_show)["study_style"], "exam_cram")
+            shown = json.loads(out_show)
+            self.assertEqual(shown["study_style"], "exam_cram")
+            self.assertEqual(shown["drive_folder_id"], "drv-root-123")
+            self.assertEqual(shown["drive_folder_name"], "Brightspace Study Hub")
 
             rc_init, _ = self._run_cli(["init", "--course", "MECH100"])
             self.assertEqual(rc_init, 0)
             cfg, _ = course_sync.load_course_state(custom_root / "MECH100")
             self.assertEqual(cfg["source_lock_mode"], "strict_notebooklm")
             self.assertTrue(cfg["sync"]["notebooklm"]["enabled"])
+            self.assertTrue(cfg["sync"]["google_drive"]["enabled"])
+            self.assertEqual(cfg["sync"]["google_drive"]["root_folder_id"], "drv-root-123")
+            self.assertEqual(cfg["sync"]["google_drive"]["root_folder_name"], "Brightspace Study Hub")
+            self.assertIsNone(cfg["sync"]["google_drive"]["folder_id"])
 
     def test_clean_filename_preserves_a_words_and_unicode_norm_key(self) -> None:
         self.assertEqual(

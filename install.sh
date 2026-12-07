@@ -96,7 +96,14 @@ EOF
 )"
 fi
 
+STARTER_DIR="${HOME}/Documents/Brightspace-Courses"
+mkdir -p "${STARTER_DIR}"
+
 echo ""
 echo "Installed Brightspace Study Sync v${INSTALLED_VERSION} to ${PLUGIN_DIR}"
-echo "Optional terminal setup: ${PY_CMD} \"${PLUGIN_DIR}/scripts/course_sync.py\" setup"
-echo "Or open Antigravity, enable 'Brightspace Study Sync' in Plugins Manager, and paste any Brightspace course URL with /brightspace-sync."
+echo "Starter workspace ready at: ${STARTER_DIR}"
+echo ""
+echo "Next steps in Antigravity:"
+echo "  1. Open ${STARTER_DIR} as your initial project folder in Antigravity (File -> Open Folder)."
+echo "  2. Enable 'Brightspace Study Sync' in Antigravity's Plugins Manager."
+echo "  3. Open a new chat and run /setup to connect NotebookLM, set your root Google Drive study folder, and link per-course projects."

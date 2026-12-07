@@ -2,6 +2,22 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.4.1] - 2026-12-07
+
+### Added
+- **Two-Layer Onboarding Guide (`README.md`, `skills/setup/SKILL.md`, `skills/brightspace-sync/SKILL.md`):** Documented the two-step new-user workflow: Step 1 opens the starter `Brightspace-Courses` folder in Antigravity to enable the plugin and run `/setup`, and Step 2 opens each synced `<COURSE_CODE>/` folder as its own Antigravity project so **Study Sources**, `manifest.json`, `course_config.json`, and `AGENTS.md` stay isolated per course.
+- **Root Google Drive Hub Persistence (`scripts/course_sync.py`):** Added `--drive-folder-id` and `--drive-folder-name` to `profile-init`, persisted them in `~/.brightspace-study-sync/profile.json`, and inherited `root_folder_id` and `root_folder_name` into newly initialized `course_config.json` files without colliding per-course `folder_id` values.
+
+### Changed
+- **Antigravity-Only Installer Flow (`install.ps1`, `install.sh`):** Auto-created the starter `~/Documents/Brightspace-Courses` (`Documents\Brightspace-Courses` on Windows) folder during install, removed the legacy `course_sync.py setup` terminal prompt, and printed clear 3-step Antigravity setup instructions.
+- **Google Drive as Priority 1 Storage in `/setup` (`skills/setup/SKILL.md`):** Elevated dedicating the root Google Drive study folder (for example, `Brightspace Study Hub`) above local `courses_root` selection while keeping local per-course folders lightweight.
+
+### Removed
+- **Legacy Terminal Setup Wizard (`scripts/course_sync.py`, `docs/MANIFEST_SCHEMA.md`):** Removed `cmd_setup` and the `course_sync.py setup` CLI subcommand so Antigravity `/setup` is the sole onboarding flow.
+
+### Verified
+- Full `unittest` suite passing with root Google Drive profile persistence and `init` inheritance assertions, JSON and PowerShell parser validation, zero em dashes or en dashes across modified Markdown files, and `/ponytail-review` diff audit.
+
 ## [0.4.0] - 2026-12-07
 
 ### Added

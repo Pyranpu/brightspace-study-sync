@@ -21,8 +21,8 @@ Run all five checks silently before writing a single word to the user:
 4. **Notion plugin availability:** Check whether `~/.gemini/config/plugins/notion` exists or whether `notion-search` / `notion-create-pages` tools are available in the session.
 5. **Google Drive, saved profile, and Style Reference:**
    - Call `list_plugin_accounts` to check if `gdrive` is signed in.
-   - Run `python "<plugin>/scripts/course_sync.py" profile-show` (using the platform path above) to inspect `courses_root`, `study_style`, `drive_enabled`, `notebooklm_enabled`, and `lock_mode`.
-   - Check the active workspace or `courses_root` for any existing `course_config.json` with a linked `drive_folder_id` or `drive_folder_name`.
+   - Run `python "<plugin>/scripts/course_sync.py" profile-show` (using the platform path above) to inspect `courses_root`, `study_style`, `drive_enabled`, `drive_folder_id`, `drive_folder_name`, `notebooklm_enabled`, and `lock_mode`.
+   - Check the active workspace or `courses_root` for any existing `course_config.json` with a linked `root_folder_id` / `drive_folder_id` or `drive_folder_name`.
    - Check for any existing Style Card (`style-guides/*.md` in the course workspace or `~/.gemini/config/plugins/match-my-writing-style`), and confirm `skills/build-course-style/references/default-starter-style.md` is ready as the built-in fallback.
 
 ## Step B: Crisp Live Status Snapshot & Clean Commands
@@ -58,19 +58,22 @@ Only guide the user through what still needs attention from Step A. Handle **one
 
 1. **If NotebookLM is not connected:**
    Make connecting NotebookLM **Step 1** right away. Offer to open sign-in right now, and when they say yes, call `auth_setup(show_browser=true)` and re-check `server_health` once they finish signing in.
-2. **If NotebookLM is ready, and Google Drive or a Drive study folder is missing:**
+2. **If NotebookLM is ready, set up the root Google Drive study folder (Priority 1 storage setup, ahead of local `courses_root`):**
    - If `gdrive` is not signed in yet, ask the student to connect Google Drive in the Plugins Manager first, then continue once connected.
-   - If `gdrive` is signed in but no study folder is linked yet, never assume they already have one. Propose creating their first study folder automatically (for example, `Brightspace Study Hub`), and simply ask whether they want it created right at the top of Drive or inside an existing folder. Once confirmed, create it with `gdrive mutate mkdir`, save it to their profile or `course_config.json`, and run any background sync cleanly while keeping local file downloads optional unless they want copies on disk.
-3. **Optional Notion Course Hub & Personal Style Reference:**
-   Once NotebookLM and Drive are sorted (or already ready), guide them through the two optional pieces cleanly:
+   - If `gdrive` is signed in but no root study folder (`drive_folder_id`) is saved in their profile yet, make dedicating a root **Google Drive** study folder (for example, `Brightspace Study Hub`) the primary storage step for all courses. Ask whether they want it created at the top of Drive or inside an existing folder. Once confirmed, create it with `gdrive mutate mkdir`, save it to their profile via `course_sync.py profile-init --drive-enabled --drive-folder-id "<ID>" --drive-folder-name "<NAME>"` (and to any active `course_config.json`), and keep local file downloads optional unless they want copies on disk.
+3. **Local per-course project folders (secondary storage step, after Drive):**
+   - Confirm or note their local `courses_root` (default `~/Documents/Brightspace-Courses`) as the lightweight local folder for per-course Antigravity projects.
+   - Briefly explain the two-layer setup: Google Drive holds their main synced library across all courses, while each synced course gets its own small local `<COURSE_CODE>/` folder opened as its own Antigravity project (`File -> Open Folder`) so **Study Sources**, `manifest.json`, `course_config.json`, and `AGENTS.md` stay isolated per course.
+4. **Optional Notion Course Hub & Personal Style Reference:**
+   Once NotebookLM, Google Drive, and local project expectations are sorted, guide them through the two optional pieces cleanly:
    - Ask if they would like to connect or turn on the optional **Notion Course Hub** (`antigravity-plugins-partners/plugin/notion`) for visual module checklists and deadline boards while NotebookLM holds their active course readings.
    - Invite them to drop in a past assignment, rubric, or slide deck for `/build-course-style`, or let them know they can jump straight in using the built-in starter style backed by the 5-area Anti-AI Reference Pack.
-4. **If everything is already `Ready`:**
-   Confirm everything is connected and ready, and ask which course they want to sync first (or whether they want to update a saved preference such as `courses_root` or `study_style`).
+5. **If everything is already `Ready`:**
+   Confirm everything is connected and ready, remind them to open each course's `<COURSE_CODE>/` folder as its own Antigravity project so **Study Sources** stays isolated, and ask which course they want to sync first (or whether they want to update a saved preference such as `drive_folder_name`, `courses_root`, or `study_style`).
 
 ## Step D: Save Personal Defaults (When Updating Settings)
 
-Whenever the user asks to save or update defaults (`courses_root`, `study_style`, Drive or NotebookLM flags), run `course_sync.py profile-init` using only supported flags:
+Whenever the user asks to save or update defaults (`drive_folder_id`, `drive_folder_name`, `courses_root`, `study_style`, Drive or NotebookLM flags), run `course_sync.py profile-init` using only supported flags:
 
 ```bash
 python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py profile-init \
@@ -78,6 +81,7 @@ python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py pr
   --root "<COURSES_ROOT>" \
   --study-style "<balanced|exam_cram|deep_conceptual|flashcards>" \
   [--drive-enabled] \
+  [--drive-folder-id "<DRIVE_FOLDER_ID>" --drive-folder-name "<DRIVE_FOLDER_NAME>"] \
   [--notebooklm-enabled --lock-mode strict_notebooklm] \
   [--include-videos]
 ```

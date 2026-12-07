@@ -31,6 +31,8 @@ python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py in
   --org-unit-id "<ORG_UNIT_ID>"
 ```
 
+After `init` creates `<course_dir>` (`<COURSE_CODE>/`), remind first-time users to open that `<COURSE_CODE>/` folder as its own Antigravity project (`File -> Open Folder`) when studying that course so **Study Sources**, `manifest.json`, `course_config.json`, and `AGENTS.md` stay isolated per course.
+
 ## Step 3: Screen 1 (Pre-Download TOC Gate) + Browser Downloads
 
 Invoke the `browser` subagent with `Model: "flash"`:
@@ -71,7 +73,7 @@ Then run without `--dry-run`. If any items fail Screen 2 or remain in `sources/9
 ## Step 5: Summarize, Open Study Sources, and Optional Notion Course Hub
 
 1. Read `<course_dir>/sync_report.md` and present a concise summary of all 3 screening gates, `COURSE_INDEX.md`, `notes/summaries/`, and any `needs_manual_action` items.
-2. Call `open_study_sources` with `{"course_dir": "<course_dir>"}` so the **Study Sources** side-pane tab updates immediately.
+2. Call `open_study_sources` with `{"course_dir": "<course_dir>"}` so the **Study Sources** side-pane tab updates immediately. If the user is still working from the parent `Brightspace-Courses` setup folder, remind them to open `<course_dir>` (`<COURSE_CODE>/`) as its own Antigravity project so **Study Sources** tracks that course cleanly.
 3. **Optional Notion Course Hub:** If the Notion plugin (`antigravity-plugins-partners/plugin/notion`, hosted Notion MCP `https://mcp.notion.com/mcp`) is available and the user wants a visual course dashboard, read `<course_dir>/COURSE_INDEX.md` and `<course_dir>/DEADLINES.md` and offer to build or update a clean Notion Course Hub using `notion-create-pages`, `notion-create-database`, `notion-create-view`, and `notion-update-data-source`:
    - Organize modules, sorted file links, and a due-date calendar or board view inside Notion so the student has one clear visual directory and checklist.
    - Keep **NotebookLM** strictly focused on active primary readings (never sync Notion hub exports or course trackers into NotebookLM Sources).

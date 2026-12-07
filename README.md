@@ -6,12 +6,12 @@
 
 **Turn any Brightspace course link and Google Drive folder into a clean, source-locked AI study workspace in minutes.**
 
-[![Latest Release](https://img.shields.io/badge/Release-v0.4.0-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v0.4.1-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
 [![Changelog](https://img.shields.io/badge/Release_Notes-CHANGELOG-2563eb?style=for-the-badge)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-64748b?style=for-the-badge)](LICENSE)
 [![Python Stdlib](https://img.shields.io/badge/Runtime-Python_3_Stdlib_Only-0f172a?style=for-the-badge)](scripts/course_sync.py)
 
-**[Download Latest Release (v0.4.0)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Release Notes](CHANGELOG.md)** | **[Extension Contract](docs/EXTENSIONS.md)** | **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**
+**[Download Latest Release (v0.4.1)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Release Notes](CHANGELOG.md)** | **[Extension Contract](docs/EXTENSIONS.md)** | **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**
 
 </div>
 
@@ -70,11 +70,14 @@ git clone https://github.com/Pyranpu/brightspace-study-sync.git "$HOME\.gemini\c
 
 </details>
 
-Then enable **Brightspace Study Sync** in Antigravity's Plugins Manager, open a **new chat**, and paste this exact first message:
+### First-Time Antigravity Setup
 
-```text
-/setup
-```
+The installer creates a starter folder at `~/Documents/Brightspace-Courses` (Windows: `Documents\Brightspace-Courses`) automatically. Continue setup directly inside Antigravity in two steps:
+
+1. **Step 1 (Initial Plugin Setup Project):** Open that `Brightspace-Courses` folder in Antigravity (`File -> Open Folder`), enable **Brightspace Study Sync** in Plugins Manager, open a **new chat**, and paste `/setup`. `/setup` connects NotebookLM first, sets up your root **Google Drive** study folder (for example, `Brightspace Study Hub`) as your default library across all courses, and configures your preferences.
+2. **Step 2 (Separate Local Folder per Course Project):** Brightspace Study Sync uses a two-layer layout so courses never mix together:
+   - **Google Drive (default library across all courses):** One root Drive hub stores your synced course libraries so heavy local file copies stay optional.
+   - **One Antigravity project folder per course:** Each synced course gets its own small local folder (`<COURSE_CODE>/`) opened as its own Antigravity project (`File -> Open Folder`). Keeping each course in its own project folder keeps the **Study Sources** side pane, `manifest.json`, `course_config.json`, and `AGENTS.md` isolated to that course.
 
 ---
 
@@ -82,9 +85,9 @@ Then enable **Brightspace Study Sync** in Antigravity's Plugins Manager, open a 
 
 Running `/setup` gives you a guided, stateful check at any time:
 
-1. **Silently checks what is connected:** Detects NotebookLM sign-in, your Google Drive study folder, `agy-fast`, Usage Monitor, optional Notion access, and any saved Style Card.
-2. **Walks through missing pieces one step at a time:** Prompts only for what still needs attention and creates your first Google Drive study folder automatically if you need one.
-3. **Keeps local downloads optional:** Store your primary library in Google Drive and only pull files onto your computer when you need to edit or annotate them locally.
+1. **Silently checks what is connected:** Detects NotebookLM sign-in, your root Google Drive study folder, `agy-fast`, Usage Monitor, optional Notion access, and any saved Style Card.
+2. **Walks through missing pieces one step at a time:** Connects NotebookLM first, makes dedicating your root **Google Drive** study folder the top storage step across all courses, and keeps local `courses_root` setup as the lightweight secondary step for per-course project folders.
+3. **Keeps local files lightweight:** Store your primary library in Google Drive by default, and open each course's small `<COURSE_CODE>/` folder as its own Antigravity project when studying or editing files locally.
 
 ---
 
@@ -147,7 +150,7 @@ Course deliverables follow practical human standards across five areas:
 
 ## Course Workspace Layout
 
-Each synced course lives in its own Antigravity Project folder outside the plugin repository (`~/Documents/Brightspace-Courses/<COURSE_CODE>/`):
+Your primary library lives in your root Google Drive study folder across all courses, while each synced course gets a small local folder (`~/Documents/Brightspace-Courses/<COURSE_CODE>/`) opened as its own Antigravity project so **Study Sources** and course metadata stay isolated:
 
 ```text
 <COURSE_CODE>/
@@ -185,7 +188,7 @@ Each synced course lives in its own Antigravity Project folder outside the plugi
 
 ## Documentation, Extensions & Releases
 
-- **[Latest Release (`v0.4.0`)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Detailed Release Log (`CHANGELOG.md`)](CHANGELOG.md)**
+- **[Latest Release (`v0.4.1`)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Detailed Release Log (`CHANGELOG.md`)](CHANGELOG.md)**
 - **[Manifest & CLI Schema](docs/MANIFEST_SCHEMA.md)**: Exact v1 JSON contract for `course_config.json`, `manifest.json`, and `scripts/course_sync.py`.
 - **[Extensions Guide](docs/EXTENSIONS.md)**: Build and PR your own Anki exporters, quiz drills, Zotero sync, or custom style packs.
 - **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**: Use the exact same course workspace and scripts directly inside Claude Code.

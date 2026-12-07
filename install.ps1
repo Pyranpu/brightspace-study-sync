@@ -175,8 +175,15 @@ if (Test-Path -LiteralPath $pluginJsonPath) {
     $installedVersion = (Get-Content -LiteralPath $pluginJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json).version
 }
 
+$StarterDir = Join-Path $HOME "Documents\Brightspace-Courses"
+New-Item -ItemType Directory -Force -Path $StarterDir | Out-Null
+
 Write-Host ""
 Write-Host "Installed Brightspace Study Sync v$installedVersion to $PluginDir"
-Write-Host "Optional terminal setup: $pyCmd `"$PluginDir\scripts\course_sync.py`" setup"
-Write-Host "Or open Antigravity, enable 'Brightspace Study Sync' in Plugins Manager, and paste any Brightspace course URL with /brightspace-sync."
+Write-Host "Starter workspace ready at: $StarterDir"
+Write-Host ""
+Write-Host "Next steps in Antigravity:"
+Write-Host "  1. Open $StarterDir as your initial project folder in Antigravity (File -> Open Folder)."
+Write-Host "  2. Enable 'Brightspace Study Sync' in Antigravity's Plugins Manager."
+Write-Host "  3. Open a new chat and run /setup to connect NotebookLM, set your root Google Drive study folder, and link per-course projects."
 $global:LASTEXITCODE = 0

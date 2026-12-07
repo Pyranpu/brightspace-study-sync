@@ -234,9 +234,9 @@ python scripts/course_sync.py screen-toc \
 - `bundle-nlm --course-dir <dir> [--max-sources 45]` merges extracted Markdown pages by module under `pages/_bundled/` and toggles individual micro-pages inactive so NotebookLM stays under its 50-source cap.
 - `export-deadlines --course-dir <dir> [--toc <toc.json>] [--events <events.json>]` writes `DEADLINES.md` and `course.ics`.
 
-### `profile-init`, `profile-show`, `setup`
+### `profile-init` & `profile-show`
 
-Manage `~/.brightspace-study-sync/profile.json` outside any course or git repo so `init` inherits each student's preferred courses folder, study style, and default opt-in sync settings.
+Manage `~/.brightspace-study-sync/profile.json` outside any course or git repo so `init` inherits each student's root Google Drive study folder (`drive_folder_id`, `drive_folder_name`), local `courses_root`, study style, and default opt-in sync settings.
 
 ---
 
