@@ -6,7 +6,7 @@ Extensions build on the per-course workspace contract (`course_config.json` and 
 
 ## Packaging Options
 
-1. **Workspace adapter or helper inside `extensions/<name>/`**: Best for lightweight scripts, prompt adapters (such as `extensions/claude-code/CLAUDE.md`, `.claude-plugin/`, and `/course-init`), or standalone CLI utilities that read `<course_dir>/manifest.json`.
+1. **Workspace adapter or helper inside `extensions/<name>/`**: Best for lightweight scripts, prompt adapters (such as `extensions/claude-code/CLAUDE.md`, `.claude-plugin/`, `hooks/hooks.json`, and `extensions/claude-code/skills/`), or standalone CLI utilities that read `<course_dir>/manifest.json`.
 2. **Separate Antigravity plugin or MCP server**: Best for tools that add external integrations (such as AnkiConnect or Zotero APIs) while targeting `~/Documents/Brightspace-Courses/<COURSE_CODE>/`.
 
 ## Required Workspace Contract
@@ -17,8 +17,9 @@ Every extension must read `<course_dir>/course_config.json` and `<course_dir>/ma
 2. **Respect primary source boundaries**: Only items with `is_primary_source == true` and `local_path` starting with `sources/` or `pages/` are primary course materials.
 3. **Respect `locked: true`**: Never rename, move, or overwrite the `local_path` or `category` of any manifest item where `locked` is `true`.
 4. **Keep NotebookLM Sources clean**: Write generated outputs (flashcards, practice drills, review notes, style guides) to `notes/` or `style-guides/`, never into `sources/` or `pages/`.
-5. **Respect `source_lock_mode`**: When `course_config.json` sets `source_lock_mode` to `"strict_notebooklm"`, route grounded course Q&A through the locked NotebookLM notebook rather than mixing unverified local notes into answers.
-6. **Use atomic writes**: If your extension modifies `manifest.json` or `course_config.json`, reuse `load_course_state` and `save_json_atomic` from `scripts/course_sync.py` (or use `course_sync.py` CLI subcommands directly).
+5. **Respect `strictness_level` & `03-Discovery-Reports` quarantine**: Enforce `level_1_open`, `level_2_research`, or `level_3_locked` rubric quotas, keep `sources/03-Discovery-Reports/` (`is_discovery_quarantined: true`) excluded from Level 3 refereed quotas, and verify Configure Chat instructions (`<= 9,500` chars) remain in `NOTEBOOKLM_FORBIDDEN_PATHS`.
+6. **SEP-1865 MCP App Security**: Keep `_meta.ui.csp` empty (`{"connectDomains": [], "resourceDomains": []}`) in `study_panel_mcp.py` and sanitize untrusted course/source names before writing context into model prompts.
+7. **Use atomic writes**: Reuse `load_course_state` and `save_json_atomic` from `scripts/course_sync.py` (or `course_sync.py` CLI subcommands directly).
 
 ## Common Extension Patterns
 

@@ -1,6 +1,9 @@
 ---
 name: course-cloud-sync
-description: Incrementally sync primary Brightspace course files to Google Drive (gdrive CLI) and NotebookLM (notebooklm MCP) after explicit opt-in, enforcing source isolation and refreshing the Study Sources lock panel.
+description: Incrementally sync primary Brightspace course files to Google Drive (gdrive CLI) and NotebookLM (notebooklm MCP) after explicit opt-in, enforcing source isolation and Configure Chat refresh.
+argument-hint: "<course_dir>"
+disable-model-invocation: true
+allowed-tools: Bash, Read
 ---
 
 # Course Cloud Sync
@@ -70,7 +73,10 @@ For courses with 15+ files, you can delegate Steps 2 and 3 to the `brightspace-s
      --topic-id "<topic_id>" \
      --removed
    ```
-6. Read `<course_dir>/notebooklm_custom_instructions.txt` (strictly capped at 10,000 characters) and show it to the user so they can paste it into NotebookLM **Notebook configuration > Configure Chat > Custom**.
+6. Push updated `<course_dir>/notebooklm_custom_instructions.txt` (strictly capped at `<= 9,500` characters by `scripts/instructions_builder.py`) using the **3 Configure Chat Push Tiers**:
+   - **Tier 1 (MCP First via `chat_configure`):** Call `chat_configure` passing ALL three parameters together every time (`goal="custom"`, `custom_prompt=<instructions>`, `response_length=<default|longer|shorter>`) so `notebooklm-py` never resets omitted settings. Afterward, run `course_sync.py instructions --course-dir "<course_dir>" build --mark-synced`.
+   - **Tier 2 (Authenticated Browser Modal):** If `chat_configure` is unavailable, open **Notebook configuration > Configure Chat > Custom** via the Antigravity `browser` subagent (or optional Claude in Chrome), paste `notebooklm_custom_instructions.txt`, verify persistence by reopening the modal, and run `--mark-synced`.
+   - **Tier 3 (Clipboard Fallback):** Run `python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py instructions --course-dir "<course_dir>" build --copy` so the student can paste the verified text manually.
 7. If any Sources were added, removed, or toggled (`sources_dirty_chat_reset_needed == true` or items were changed in this run), automatically call `delete_chat_history` (RPC-backed) on the course notebook URL so prior turns never leak stale bracketed passage numbers, and clear the dirty flag:
    ```bash
    python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py mark-synced \

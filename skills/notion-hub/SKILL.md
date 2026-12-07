@@ -1,6 +1,9 @@
 ---
 name: notion-hub
 description: Build and incrementally sync one visual Master Notion Semester Hub across all synced Brightspace courses using native Notion MCP styling, relational Courses/Modules/Deadlines databases, Swamp/Frog Pond or Clean Minimal themes, or an existing Notion Marketplace starter template.
+argument-hint: "[--courses-root path]"
+disable-model-invocation: true
+allowed-tools: Bash, Read
 ---
 
 # Notion Master Semester Hub

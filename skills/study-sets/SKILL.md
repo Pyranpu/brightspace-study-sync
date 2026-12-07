@@ -1,6 +1,8 @@
 ---
 name: study-sets
 description: Generate practice drills, Socratic concept walkthroughs, concise cheat sheets, and Anki fallback flashcards grounded strictly in synced primary course sources and module summaries.
+argument-hint: "<topic or module>"
+allowed-tools: Bash, Read, Write
 ---
 
 # Study Sets
@@ -11,7 +13,7 @@ Use this skill right after `brightspace-sync` (or anytime on an existing course 
 
 - **Style-First Prerequisite:** Before generating any study set, note, slide, figure, report, or Excel sheet, check whether the student has a custom Style Card (`<course_dir>/style-guides/*.md` or personal style plugin). If none exists yet, prompt the student to share a past assignment, rubric, or sample report via `/build-course-style` so outputs match their habits first, or confirm proceeding with `skills/build-course-style/references/default-starter-style.md` (backed by the 5-area Anti-AI Reference Pack).
 - **NotebookLM-First Flashcards (3-Case Anki Rule):** Route flashcards to **NotebookLM** (`/notebook-studio`) by default so generation runs on NotebookLM's separate quota. Only suggest or generate **Anki** flashcards here in three cases: (1) the user hits trouble syncing NotebookLM and still wants flashcards, (2) the active session is running on **Claude**, or (3) the user explicitly asks for an Anki deck.
-- **Source-Lock Respect:** Check `<course_dir>/course_config.json`. If `source_lock_mode == "strict_notebooklm"` and `sync.notebooklm.enabled == true` with a valid `notebook_url`, route conceptual explanations through `notebook_ask` and route flashcards, quizzes, and mind maps through `/notebook-studio` (`generate_study_aid` / `generate_mind_map`) on NotebookLM's separate quota pool (switching back to **Antigravity Local** if NotebookLM usage hits `>= 80%`).
+- **Source-Lock & 3-Level Strictness Respect:** Check `<course_dir>/course_config.json` (`strictness_level` / `source_lock_mode`). Under `level_2_research` or `level_3_locked`, enforce rubric full-text quotas before generating deliverables and print the verbatim Hard-Stop Brick Banner if required primary/secondary PDFs are missing. When `level_3_locked` (`strict_notebooklm`) with an active `notebook_url`, route conceptual explanations through `notebook_ask` and flashcards/quizzes/mind maps through `/notebook-studio` unless NotebookLM quota hits `>= 80%`.
 - **No Graded Assessments:** Never generate materials from `excluded_assessment` topics or ask the browser to scrape active quizzes.
 - **Keep Study Sets Out of NotebookLM Sources:** Save generated study sets under `<course_dir>/notes/study-sets/` (never inside `sources/` or `pages/`).
 - **Respect Personal Profile:** Read `~/.brightspace-study-sync/profile.json` if present to match the student's preferred `study_style` (`exam_cram`, `deep_conceptual`, `flashcards`, or `balanced`).

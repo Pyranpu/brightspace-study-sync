@@ -15,7 +15,14 @@ Stored at `<course_dir>/course_config.json`. Controls course metadata, source lo
 | `course_title` | string | Human-readable course title. |
 | `brightspace_url` | string | Course home URL on Brightspace. |
 | `org_unit_id` | string | Brightspace numeric OrgUnit ID (as string, or empty string if unknown). |
-| `source_lock_mode` | string | Enum: `"strict_notebooklm"`, `"local_and_notebooklm"`, `"local_only"`. |
+| `source_lock_mode` | string | Legacy compatibility enum synced with `strictness_level`: `"local_only"`, `"local_and_notebooklm"`, `"strict_notebooklm"`. |
+| `strictness_level` | string | Enum: `"level_1_open"`, `"level_2_research"`, `"level_3_locked"`. |
+| `strictness_migrated_from` | string | Records original legacy `source_lock_mode` value captured during first migration. |
+| `rubric_quotas` | object | Level 3 quotas: `min_base_papers`, `min_secondary_refereed`, `min_total_primary`. |
+| `provenance_loss_confirmed` | boolean | Explicit confirmation flag required when leaving `level_3_locked`. |
+| `custom_instructions_hash` | string | SHA-256 hex digest of generated `notebooklm_custom_instructions.txt`. |
+| `custom_instructions_synced_at` | string or null | UTC ISO 8601 timestamp when instructions were pushed to NotebookLM (`null` when stale). |
+| `custom_instructions_length_mode` | string | Configure Chat length mode: `"Default"`, `"Longer"`, or `"Shorter"`. |
 | `sync.google_drive.enabled` | boolean | Opt-in flag for Google Drive sync (default `false`). |
 | `sync.google_drive.folder_id` | string or null | Single target `<COURSE_CODE>` Google Drive folder ID. |
 | `sync.google_drive.folder_name` | string | Target Google Drive folder name. |

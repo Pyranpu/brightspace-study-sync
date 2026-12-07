@@ -1,13 +1,21 @@
 {
   "name": "brightspace-study-sync",
-  "version": "0.5.4",
-  "description": "Turn any Brightspace course workspace into a clean, source-grounded local study workspace with 3-gate screening, Google Drive upload, study sets, and format-only .docx diff checks.",
+  "version": "0.6.0",
+  "description": "Turn any Brightspace course workspace into a clean, source-locked local study workspace with 3-gate screening, 3-level strictness, Google Drive upload, selective Deep Research, hooks, and .docx diff checks.",
   "author": {
     "name": "Pyranpu",
     "url": "https://github.com/Pyranpu"
   },
   "repository": "https://github.com/Pyranpu/brightspace-study-sync",
   "license": "MIT",
-  "commands": "./extensions/claude-code/.claude/commands",
-  "agents": "./extensions/claude-code/.claude/agents"
+  "skills": "./extensions/claude-code/skills",
+  "agents": "./extensions/claude-code/.claude/agents",
+  "hooks": "./hooks/hooks.json",
+  "userConfig": {
+    "python_bin": {
+      "type": "string",
+      "description": "Optional Python 3.10+ executable override for Brightspace Study Sync hooks and CLI.",
+      "default": ""
+    }
+  }
 }

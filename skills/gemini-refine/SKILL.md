@@ -1,6 +1,9 @@
 ---
 name: gemini-refine
-description: Package your latest Antigravity output and rough feedback comments locally, refine them into a bare-trigger Antigravity prompt on Gemini web's separate quota via the authenticated browser session, and pause for your approval before running.
+description: Package your latest output and rough feedback locally, refine prompts via Gemini web or Claude fallback, and route selective Deep Research plus full-text PDF verification.
+argument-hint: "<comments or topic>"
+disable-model-invocation: true
+allowed-tools: Bash, Read, Write
 ---
 
 # Gemini Prompt-Refinement Bridge (`/gemini-refine`)
@@ -11,7 +14,8 @@ Use this skill when the user invokes `/gemini-refine` or clicks **Send to Gemini
 
 ## Guardrails
 
-- **Zero Paid API Keys:** Use the user's authenticated Google session in Antigravity's built-in `browser` subagent (`Model: "flash"`). Never ask for or store a Gemini API key or plaintext credentials.
+- **Zero Saved API Keys:** Prefer the user's authenticated Google session (`browser` subagent with `Model: "flash"`) or local `--claude-fallback --copy`. Never write `GEMINI_API_KEY` or credentials to disk; paid Deep Research API calls require `--confirm-paid-api` plus an in-memory environment variable only.
+- **Selective 3-Tier Deep Research + Wikipedia Rule:** Route topic discovery via `course_sync.py deep-research`: `tier_0_skip` (direct Scopus/Omni/Zotero), `tier_1_consumer` (free Gemini web discovery prompt), or opt-in `tier_2_api` (`deep-research-preview-04-2026` with `--confirm-paid-api`). Quarantine all AI discovery reports inside `sources/03-Discovery-Reports/` (`is_discovery_quarantined=True`) and run `course_sync.py retrieve-plan` to verify references via CrossRef/OpenAlex and retrieve full-text PDFs (OpenAlex OA, Unpaywall, arXiv, Omni, Scopus, IEEE Xplore EZproxy, Dimensions.ai OA, or ILL; never shadow libraries).
 - **Bare Triggers Only:** Slash commands (`/plan`, `/ponytail-review`, `/grill-me`) and `@` mentions (`@match-my-writing-style`) in the returned prompt must stay completely bare (never wrapped in backticks or quotes) so Antigravity links them immediately. Omit `/ponytail-review` if the optional Ponytail companion plugin is not installed.
 - **Handoff Header & Skill Ping:** `gemini_refine.py package` starts every handoff packet with a short instruction asking Gemini to apply the `agy-prompt-refiner` skill and keep all returned triggers bare.
 - **Quick Refine (No Folder Context):** When opened outside a course folder under `Brightspace-Courses` or the main `Brightspace Link to Antigravity` plugin repo, let the user run **Quick Refine (No Folder Context)** with optional pasted snippets instead of blocking them.
@@ -33,6 +37,7 @@ Use this skill when the user invokes `/gemini-refine` or clicks **Send to Gemini
      --mode "<continue|new>" \
      --triggers "/plan,/ponytail-review,/grill-me,@match-my-writing-style"
    ```
+   - Pass `--workspace-dir` (alias of `--workspace`) and `--mode reuse|fresh` (or `continue|new`) identically. On Claude Code, headless, ZDR, WSL, or browser-less sessions, pass `--claude-fallback --copy` so the student can paste the packet into Gemini web cleanly.
    *(Pass `--input-file "<path>"` instead of `--output-text` when refining a specific local file or diff.)*
 3. Note `entry_id`, `handoff_path`, `handoff_packet`, and `thread_url` from the JSON output. If inside a course workspace (`course_config.json` exists), refresh Study Sources (`open_study_sources`) so the status pill shows **Waiting for Gemini**.
 

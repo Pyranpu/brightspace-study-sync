@@ -30,9 +30,13 @@
 
       <div class="cta-row">
         <button id="refresh-notebook-btn" class="btn btn-primary cta-main" type="button">Refresh Notebook</button>
-        <button id="studio-btn" class="btn btn-secondary" type="button">Queue Studio</button>
-        <button id="gemini-btn" class="btn btn-secondary" type="button">Refine in Gemini</button>
       </div>
+
+      <nav class="view-nav" role="tablist" aria-label="Study Sources Views">
+        <button id="sources-nav-btn" class="view-tab is-active" type="button" role="tab" aria-selected="true" data-view="sources">Sources</button>
+        <button id="studio-btn" class="view-tab" type="button" role="tab" aria-selected="false" data-view="studio">Queue Studio</button>
+        <button id="gemini-btn" class="view-tab" type="button" role="tab" aria-selected="false" data-view="gemini">Refine in Gemini</button>
+      </nav>
     </header>
 
     <div id="chat-reset-banner" class="banner banner-warn hidden">
@@ -43,24 +47,53 @@
     <div id="violations-box" class="banner banner-info hidden"></div>
     <div id="notice-bar" class="banner banner-info hidden" role="status"></div>
 
-    <section id="settings-drawer" class="drawer hidden">
+    <section id="settings-drawer" class="drawer panel-view hidden">
       <div class="drawer-head">
         <span class="drawer-title">Workspace &amp; Sync Settings</span>
-        <button id="close-settings-btn" class="btn btn-ghost btn-sm" type="button">Done</button>
+        <button id="close-settings-btn" class="btn btn-ghost btn-sm" type="button">Back to Sources</button>
       </div>
       <div class="settings-grid">
         <label class="field">
-          <span class="field-label">Lock Mode</span>
-          <select id="lock-mode-select">
-            <option value="strict_notebooklm">Strict NotebookLM</option>
-            <option value="local_and_notebooklm">Local + NotebookLM</option>
-            <option value="local_only">Local Only</option>
+          <span class="field-label">Strictness Level</span>
+          <select id="strictness-level-select">
+            <option value="level_1_open">Level 1: Open / Local Exploration</option>
+            <option value="level_2_research">Level 2: Research + Full-Text Lock</option>
+            <option value="level_3_locked">Level 3: Strict Rubric Lock</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Configure Chat Response Length</span>
+          <select id="length-mode-select">
+            <option value="Default">Default</option>
+            <option value="Longer">Longer</option>
+            <option value="Shorter">Shorter</option>
           </select>
         </label>
         <label class="field">
           <span class="field-label">Single Google Drive Folder ID</span>
           <input id="gdrive-folder-id" type="text" placeholder="Drive folder ID for this course">
         </label>
+      </div>
+      <div class="quota-grid">
+        <label class="field">
+          <span class="field-label">Min Base Papers</span>
+          <input id="quota-min-base" type="number" min="0" value="1">
+        </label>
+        <label class="field">
+          <span class="field-label">Min Secondary</span>
+          <input id="quota-min-secondary" type="number" min="0" value="2">
+        </label>
+        <label class="field">
+          <span class="field-label">Min Total Primary</span>
+          <input id="quota-min-total" type="number" min="0" value="3">
+        </label>
+      </div>
+      <div id="provenance-confirm-box" class="banner banner-warn hidden">
+        <span>Leaving Level 3 allows broader searches and weakens provenance lock. Confirm downgrade?</span>
+        <div class="drawer-actions">
+          <button id="confirm-downgrade-btn" class="btn btn-primary btn-sm" type="button">Confirm Downgrade</button>
+          <button id="cancel-downgrade-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+        </div>
       </div>
       <div class="settings-toggles">
         <label class="inline-check">
@@ -83,21 +116,22 @@
       </div>
     </section>
 
-    <section id="instructions-drawer" class="drawer hidden">
+    <section id="instructions-drawer" class="drawer panel-view hidden">
       <div class="drawer-head">
-        <span class="drawer-title">Custom Instructions (<span id="instructions-chars">0</span> / 10000)</span>
+        <span class="drawer-title">Custom Instructions (<span id="instructions-chars">0</span> / 9500)</span>
         <div class="drawer-actions">
+          <span id="instructions-drift-badge" class="sync-tag">Synced</span>
           <button id="copy-instructions-btn" class="btn btn-secondary btn-sm" type="button">Copy</button>
-          <button id="close-instructions-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+          <button id="close-instructions-btn" class="btn btn-ghost btn-sm" type="button">Back to Settings</button>
         </div>
       </div>
       <textarea id="instructions-text" readonly rows="6"></textarea>
     </section>
 
-    <section id="studio-drawer" class="drawer hidden">
+    <section id="studio-drawer" class="drawer panel-view hidden">
       <div class="drawer-head">
         <span class="drawer-title">Queue Studio Output</span>
-        <button id="close-studio-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+        <button id="close-studio-btn" class="btn btn-ghost btn-sm" type="button">Back to Sources</button>
       </div>
       <div class="studio-grid">
         <label class="field">
@@ -137,21 +171,31 @@
       </div>
     </section>
 
-    <section id="gemini-drawer" class="drawer hidden">
+    <section id="gemini-drawer" class="drawer panel-view hidden">
       <div class="drawer-head">
         <span class="drawer-title">Refine in Gemini</span>
         <div class="drawer-actions">
           <span id="gemini-scope-badge" class="sync-tag">Course Folder</span>
           <span id="gemini-thread-badge" class="sync-tag hidden">Thread pinned</span>
-          <button id="close-gemini-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+          <button id="close-gemini-btn" class="btn btn-ghost btn-sm" type="button">Back to Sources</button>
         </div>
       </div>
 
+      <div id="gemini-context-status" class="context-status-bar"></div>
       <div id="gemini-scope-notice" class="scope-notice hidden"></div>
 
+      <details id="gemini-info-dropdown" class="info-dropdown">
+        <summary>How thread reuse &amp; context work</summary>
+        <ul>
+          <li><strong>Reuse pinned thread</strong> returns to this workspace's saved <code>thread_url</code> (<code>course_config.json</code> or <code>.brightspace-sync/gemini_state.json</code>), not whichever chat is newest in Gemini's sidebar.</li>
+          <li>When <code>thread_url</code> is empty, the first run opens a new Gemini chat and pins its URL for future runs in this workspace.</li>
+          <li>If Chrome remote debugging is off, the run saves a <code>fallback_local</code> handoff file for manual paste into Gemini web.</li>
+        </ul>
+      </details>
+
       <div class="gemini-mode-row" role="group" aria-label="Gemini session mode">
-        <button id="gemini-mode-continue" class="mode-pill is-active" type="button" data-mode="continue">Reuse Gemini thread</button>
-        <button id="gemini-mode-new" class="mode-pill" type="button" data-mode="new">New chat</button>
+        <button id="gemini-mode-continue" class="mode-pill is-active" type="button" data-mode="continue">Reuse pinned thread</button>
+        <button id="gemini-mode-new" class="mode-pill" type="button" data-mode="new">Start new chat</button>
       </div>
 
       <div class="gemini-triggers" aria-label="Bare AGY triggers">
@@ -169,8 +213,10 @@
 
       <label class="field">
         <span class="field-label">Feedback comments for Gemini</span>
-        <textarea id="gemini-comments" rows="2" placeholder="Describe what to change from the last output, then click Refine in Gemini to get a clean follow-up prompt"></textarea>
+        <textarea id="gemini-comments" rows="3" placeholder="Describe what to change from the last output, then click Send to Gemini for a clean follow-up prompt"></textarea>
       </label>
+
+      <p id="gemini-command-preview" class="mode-summary"></p>
 
       <div class="drawer-actions">
         <button id="gemini-send-btn" class="btn btn-primary btn-sm" type="button">Send to Gemini</button>
@@ -192,7 +238,7 @@
       </div>
     </section>
 
-    <section id="viewer-drawer" class="drawer viewer-drawer hidden">
+    <section id="viewer-drawer" class="drawer viewer-drawer panel-view hidden">
       <div class="drawer-head">
         <div class="viewer-title-wrap">
           <span id="viewer-kind" class="type-badge">GUIDE</span>
@@ -201,36 +247,38 @@
         <div class="drawer-actions">
           <button id="viewer-copy-btn" class="btn btn-ghost btn-sm" type="button">Copy</button>
           <button id="viewer-open-pane-btn" class="btn btn-ghost btn-sm" type="button">Open File</button>
-          <button id="viewer-close-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+          <button id="viewer-close-btn" class="btn btn-ghost btn-sm" type="button">Back to Sources</button>
         </div>
       </div>
       <div id="viewer-body" class="viewer-body"></div>
     </section>
 
-    <div class="directory-toolbar">
-      <span class="section-eyebrow">SOURCE DIRECTORY</span>
-      <input id="source-filter" class="filter-input" type="search" placeholder="Filter sources..." aria-label="Filter sources">
+    <div id="sources-view" class="sources-view">
+      <div class="directory-toolbar">
+        <span class="section-eyebrow">SOURCE DIRECTORY</span>
+        <input id="source-filter" class="filter-input" type="search" placeholder="Filter sources..." aria-label="Filter sources">
+      </div>
+
+      <main id="sources-container" class="sources-container">
+        <div id="empty-state" class="empty-state">
+          <p class="empty-title">No course workspace connected</p>
+          <p class="empty-sub">Sync a Brightspace course or connect a Drive folder to manage sources here.</p>
+        </div>
+      </main>
+
+      <section id="studio-outputs-section" class="outputs-section hidden">
+        <div class="section-head">
+          <span class="section-eyebrow">STUDIO OUTPUTS</span>
+          <span id="outputs-count" class="count-readout">0 ready</span>
+        </div>
+        <div id="outputs-list" class="outputs-list"></div>
+      </section>
+
+      <footer id="custom-chat-bar" class="ask-bar hidden">
+        <input id="custom-chat-input" type="text" placeholder="Ask locked NotebookLM..." aria-label="Ask locked NotebookLM">
+        <button id="send-chat-btn" class="btn btn-primary btn-sm" type="button">Ask</button>
+      </footer>
     </div>
-
-    <main id="sources-container" class="sources-container">
-      <div id="empty-state" class="empty-state">
-        <p class="empty-title">No course workspace connected</p>
-        <p class="empty-sub">Sync a Brightspace course or connect a Drive folder to manage sources here.</p>
-      </div>
-    </main>
-
-    <section id="studio-outputs-section" class="outputs-section hidden">
-      <div class="section-head">
-        <span class="section-eyebrow">STUDIO OUTPUTS</span>
-        <span id="outputs-count" class="count-readout">0 ready</span>
-      </div>
-      <div id="outputs-list" class="outputs-list"></div>
-    </section>
-
-    <footer id="custom-chat-bar" class="ask-bar hidden">
-      <input id="custom-chat-input" type="text" placeholder="Ask locked NotebookLM..." aria-label="Ask locked NotebookLM">
-      <button id="send-chat-btn" class="btn btn-primary btn-sm" type="button">Ask</button>
-    </footer>
   </div>
   <script>/*__INLINE_JS__*/</script>
 </body>

@@ -1,6 +1,8 @@
 ---
 name: setup
-description: Friendly guided setup and live connection check for your study workspace; silently verifies NotebookLM, Google Drive, Notion, companion plugins, and your Style Reference, then walks you through only what needs attention.
+description: Guided setup and live connection check for your study workspace; checks NotebookLM, Google Drive, Zotero, Notion, companion plugins, Claude MCP configs, and Style Reference.
+argument-hint: "[optional checks]"
+allowed-tools: Bash, Read
 ---
 
 # Setup
@@ -33,7 +35,9 @@ Run all six checks silently before writing a single word to the user:
 Present a warm, readable, student-friendly snapshot built from the real Step A findings. Include these parts in order, keeping every line natural and free of developer jargon:
 
 1. **System Check:** Show a concise status list (`Ready`, `Needs setup`, or `Optional / not installed` plus a short, helpful detail such as connected email, folder name, or missing item) for:
-   - **NotebookLM**
+   - **NotebookLM (`notebooklm-mcp-cli`):** Show `Ready`, `Cookie refresh needed (every 2-4 weeks)`, or setup steps pointing to maintained **`notebooklm-mcp-cli`** (replacing archived `PleasePrompto` packages).
+   - **Zotero (`54yyyu/zotero-mcp` Optional):** Check for Zotero + **`54yyyu/zotero-mcp`** (`zotero-mcp install-skill`, Streamable HTTP or stdio transport) plus `zotero-format-metadata` / `ZoteroCiteLinker` for clean DOI/CSL metadata hygiene.
+   - **Claude Code & Desktop MCP Configs:** On Claude Code/Desktop, note exact MCP config paths (`~/.claude.json` for user/local MCP config and `./.mcp.json` for project-shared servers), plus optional GA **Claude in Chrome** (vs. `.sync_staging/` and `gemini_refine.py --claude-fallback --copy` on API-key/WSL/ZDR setups; NEVER write `CLAUDE_CODE_ENABLE_CFC=1` into project settings).
    - **Gemini Web Bridge** (show `Ready` when a Gemini thread or browser bridge is available, `Sign-in on first use` when no session is cached yet, or `Local packager fallback` on Claude Code)
    - **Google Drive**
    - **Notion Master Semester Hub (Optional)** (mention Marketplace ID `antigravity-plugins-partners/plugin/notion` only if Notion is missing and relevant; note saved theme or hub URL when configured)

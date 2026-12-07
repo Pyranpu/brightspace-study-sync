@@ -1,6 +1,8 @@
 ---
 name: build-course-style
 description: Drop in a past assignment, rubric, slide deck, or sample report so future study notes, slides, figures, Word docs, and Excel sheets match your writing voice and layout, while keeping existing .docx drafts protected with format-only edits and diff checks.
+argument-hint: "<sample file path>"
+allowed-tools: Bash, Read, Write, Edit
 ---
 
 # Build Course Style

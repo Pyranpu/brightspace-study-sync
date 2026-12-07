@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -17,15 +19,25 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from course_sync import (  # noqa: E402
+    MAX_CUSTOM_INSTRUCTIONS_CHARS,
     NOTEBOOKLM_FORBIDDEN_PATHS,
+    STRICTNESS_LEVELS,
+    VALID_LENGTH_MODES,
     build_custom_instructions,
+    build_custom_instructions_bundle,
     compute_lock_status,
+    is_discovery_quarantined,
     is_item_nlm_supported,
     load_course_state,
     load_user_profile,
+    migrate_strictness_config,
+    parse_gdrive_ls_output,
+    resolve_source_group,
     save_json_atomic,
     save_user_profile,
+    set_strictness_level,
     utc_now_iso,
+    write_custom_instructions_file,
 )
 from gemini_refine import (  # noqa: E402
     VALID_SESSION_MODES,
@@ -41,12 +53,30 @@ from gemini_refine import (  # noqa: E402
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
 PANEL_HTML_PATH = SCRIPTS_DIR.parent / "ui" / "dist" / "panel.html"
 VALID_LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
-SERVER_INFO = {"name": "brightspace-study-sync-panel", "version": "0.5.4"}
+SERVER_INFO = {"name": "brightspace-study-sync-panel", "version": "0.6.0"}
 VIEWABLE_STUDIO_EXTS = {".md", ".txt", ".csv", ".json", ".html"}
 MAX_VIEWER_BYTES = 120_000
+CSP_META = {"connectDomains": [], "resourceDomains": []}
 
 _DRIVE_SYNC_LOCK = threading.Lock()
+_STATE_IO_LOCK = threading.RLock()
 _DRIVE_SYNC_STATUS: dict[str, dict[str, Any]] = {}
+
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_INJECTION_HINT_RE = re.compile(
+    r"(?i)(?:ignore\s+(?:all\s+)?previous\s+instructions|system\s+prompt|"
+    r"<\|im_start\|>|<!--|-->|```)"
+)
+
+
+def _sanitize_context_text(text: Any, max_len: int = 160) -> str:
+    """Sanitize untrusted course titles and filenames before surfacing to model context (OWASP LLM01)."""
+    raw = str(text or "")
+    cleaned = _CONTROL_CHARS_RE.sub(" ", raw)
+    cleaned = _INJECTION_HINT_RE.sub("", cleaned)
+    cleaned = re.sub(r"^[#>\-*`\s]+", "", cleaned.strip())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned[:max_len]
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
@@ -93,15 +123,25 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "app_set_lock_mode",
-        "description": "Update source_lock_mode and NotebookLM sync settings in course_config.json.",
+        "description": "Update strictness_level, rubric_quotas, source_lock_mode, and sync settings in course_config.json.",
         "inputSchema": {
             "type": "object",
-            "required": ["course_dir", "lock_mode"],
+            "required": ["course_dir"],
             "properties": {
                 "course_dir": {"type": "string"},
                 "lock_mode": {
                     "type": "string",
                     "enum": sorted(VALID_LOCK_MODES),
+                },
+                "strictness_level": {
+                    "type": "string",
+                    "enum": list(STRICTNESS_LEVELS),
+                },
+                "provenance_loss_confirmed": {"type": "boolean"},
+                "rubric_quotas": {"type": "object"},
+                "custom_instructions_length_mode": {
+                    "type": "string",
+                    "enum": list(VALID_LENGTH_MODES),
                 },
                 "notebooklm_enabled": {"type": "boolean"},
                 "notebook_url": {"type": "string"},
@@ -146,12 +186,16 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "app_get_custom_instructions",
-        "description": "Build NotebookLM Configure Chat custom instructions for the active course.",
+        "description": "Build NotebookLM Configure Chat custom instructions (<=9500 chars) for the active course.",
         "inputSchema": {
             "type": "object",
             "required": ["course_dir"],
             "properties": {
                 "course_dir": {"type": "string"},
+                "mode": {"type": "string", "enum": ["private_course", "public_demo_readonly"]},
+                "length_mode": {"type": "string", "enum": list(VALID_LENGTH_MODES)},
+                "write_file": {"type": "boolean"},
+                "mark_synced": {"type": "boolean"},
             },
         },
         "_meta": {"ui": {"visibility": ["app"]}},
@@ -200,6 +244,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "course_dir": {"type": "string"},
+                "workspace_dir": {"type": "string"},
                 "session_mode": {
                     "type": "string",
                     "enum": sorted(VALID_SESSION_MODES),
@@ -221,7 +266,7 @@ RESOURCE_DEFINITION: dict[str, Any] = {
     "name": "Study Sources Panel",
     "description": "Interactive source lock and sync manager for Brightspace courses.",
     "mimeType": "text/html;profile=mcp-app",
-    "_meta": {"ui": {"prefersBorder": False}},
+    "_meta": {"ui": {"prefersBorder": False, "csp": CSP_META}},
 }
 
 
@@ -388,6 +433,12 @@ def build_state(
         Path(workspace_dir).expanduser() if workspace_dir else None
     )
 
+    use_repo_gemini = (
+        workspace_scope.get("scope") == "main_plugin_repo"
+        and workspace_scope.get("root_dir")
+        and (workspace_dir is not None or requested is None)
+    )
+
     if requested is not None:
         if not (requested / "course_config.json").is_file():
             raise FileNotFoundError(f"course_config.json not found in {requested}")
@@ -400,6 +451,17 @@ def build_state(
         resolved_last = str(Path(last_dir).expanduser().resolve()) if last_dir else ""
         selected = discovered_by_resolved.get(resolved_last, Path(courses[0]["course_dir"]))
     else:
+        if use_repo_gemini:
+            repo_dir = Path(workspace_scope["root_dir"])
+            gemini_state = load_gemini_state(repo_dir)
+            if not companions["ponytail"]:
+                gemini_state["default_triggers"] = [
+                    tok for tok in gemini_state.get("default_triggers", []) if tok != "/ponytail-review"
+                ]
+            gemini_history = list_refinement_history(repo_dir, limit=5)
+        else:
+            gemini_state = default_gemini_state(ponytail_installed=companions["ponytail"])
+            gemini_history = []
         return {
             "courses_root": str(root),
             "courses": [],
@@ -412,34 +474,61 @@ def build_state(
             "studio_outputs": [],
             "companions": companions,
             "workspace_scope": workspace_scope,
-            "gemini": default_gemini_state(ponytail_installed=companions["ponytail"]),
-            "gemini_history": [],
+            "gemini": gemini_state,
+            "gemini_history": gemini_history,
         }
 
     _persist_last_course_dir(selected)
-    config, manifest = load_course_state(selected)
+    with _STATE_IO_LOCK:
+        raw_config, manifest = load_course_state(selected)
+    config = migrate_strictness_config(raw_config)
     lock_status = compute_lock_status(selected)
-    instructions = build_custom_instructions(selected)
-    gemini_state = load_gemini_state(selected)
-    if not companions["ponytail"]:
-        gemini_state["default_triggers"] = [
-            tok for tok in gemini_state.get("default_triggers", []) if tok != "/ponytail-review"
-        ]
+    inst_bundle = build_custom_instructions_bundle(selected)
+    gemini_dir = Path(workspace_scope["root_dir"]) if use_repo_gemini else selected
+    if workspace_scope.get("scope") == "out_of_folder" and requested is None:
+        gemini_state = default_gemini_state(ponytail_installed=companions["ponytail"])
+        gemini_history = []
+    else:
+        gemini_state = load_gemini_state(gemini_dir)
+        if not companions["ponytail"]:
+            gemini_state["default_triggers"] = [
+                tok for tok in gemini_state.get("default_triggers", []) if tok != "/ponytail-review"
+            ]
+        gemini_history = list_refinement_history(gemini_dir, limit=5)
+
+    manifest_view = copy.deepcopy(manifest)
+    for it in manifest_view.get("items", {}).values():
+        if isinstance(it, dict):
+            it["group"] = resolve_source_group(it)
+            it["is_discovery_quarantined"] = is_discovery_quarantined(it)
 
     return {
         "courses_root": str(root),
         "courses": courses,
         "course_dir": str(selected),
         "config": config,
-        "manifest": manifest,
+        "manifest": manifest_view,
         "lock_status": lock_status,
-        "custom_instructions_length": len(instructions),
+        "strictness_level": config["strictness_level"],
+        "rubric_quotas": config["rubric_quotas"],
+        "provenance_loss_confirmed": config["provenance_loss_confirmed"],
+        "quota_status": lock_status.get("quota_status"),
+        "custom_instructions_length": inst_bundle["char_count"],
+        "custom_instructions_meta": {
+            "char_count": inst_bundle["char_count"],
+            "max_chars": MAX_CUSTOM_INSTRUCTIONS_CHARS,
+            "hash": inst_bundle["hash"],
+            "drift_detected": inst_bundle["drift_detected"],
+            "length_mode": inst_bundle["length_mode"],
+            "synced_at": inst_bundle["synced_at"],
+            "truncated_sections": inst_bundle["truncated_sections"],
+        },
         "drive_sync": _get_drive_sync_status(str(selected)),
         "studio_outputs": list_studio_outputs(selected),
         "companions": companions,
         "workspace_scope": workspace_scope,
         "gemini": gemini_state,
-        "gemini_history": list_refinement_history(selected, limit=5),
+        "gemini_history": gemini_history,
     }
 
 
@@ -451,12 +540,13 @@ def _format_summary(state: dict[str, Any]) -> str:
         )
     cfg = state["config"]
     lock = state.get("lock_status") or {}
-    code = cfg.get("course_code") or Path(state["course_dir"]).name
-    title = cfg.get("course_title") or ""
+    code = _sanitize_context_text(cfg.get("course_code") or Path(state["course_dir"]).name, 48)
+    title = _sanitize_context_text(cfg.get("course_title") or "", 96)
     header = f"{code} ({title})" if title else code
     return (
         f"Study Sources for {header}: "
         f"{lock.get('status_label', 'UNKNOWN')} | "
+        f"Strictness: {state.get('strictness_level', lock.get('strictness_level', 'level_1_open'))} | "
         f"Pool: {lock.get('quota_pool_label', 'Unknown')} | "
         f"Active: {lock.get('active_count', 0)}/{lock.get('total_primary_count', 0)} | "
         f"Pending NLM sync: {lock.get('pending_nlm_sync_count', 0)}"
@@ -491,43 +581,86 @@ def _tool_app_get_state(args: dict[str, Any]) -> dict[str, Any]:
 def _tool_app_set_lock_mode(args: dict[str, Any]) -> dict[str, Any]:
     course_dir = args.get("course_dir")
     lock_mode = args.get("lock_mode")
+    strictness_arg = args.get("strictness_level")
     if not course_dir:
         raise ValueError("course_dir is required.")
-    if lock_mode not in VALID_LOCK_MODES:
+    if lock_mode is not None and lock_mode not in VALID_LOCK_MODES:
         raise ValueError(f"Invalid lock_mode: {lock_mode!r}")
+    if strictness_arg is not None and strictness_arg not in STRICTNESS_LEVELS:
+        raise ValueError(f"Invalid strictness_level: {strictness_arg!r}")
 
     cdir = Path(course_dir).expanduser()
-    config, _ = load_course_state(cdir)
-    config["source_lock_mode"] = lock_mode
+    with _STATE_IO_LOCK:
+        raw_config, _ = load_course_state(cdir)
+        config = migrate_strictness_config(raw_config)
 
-    sync_cfg = config.setdefault("sync", {})
-    if not isinstance(sync_cfg, dict):
-        sync_cfg = {}
-        config["sync"] = sync_cfg
-    nlm_cfg = sync_cfg.setdefault("notebooklm", {})
-    if not isinstance(nlm_cfg, dict):
-        nlm_cfg = {}
-        sync_cfg["notebooklm"] = nlm_cfg
+        rubric_quotas = args.get("rubric_quotas") if isinstance(args.get("rubric_quotas"), dict) else None
+        if strictness_arg is not None:
+            config, err = set_strictness_level(
+                config,
+                str(strictness_arg),
+                provenance_loss_confirmed=bool(args.get("provenance_loss_confirmed", False)),
+                rubric_quotas=rubric_quotas,
+            )
+            if err:
+                raise ValueError(err)
+        elif lock_mode is not None:
+            lock_to_level = {
+                "local_only": "level_1_open",
+                "local_and_notebooklm": "level_2_research",
+                "strict_notebooklm": "level_3_locked",
+            }
+            config, err = set_strictness_level(
+                config,
+                lock_to_level[str(lock_mode)],
+                provenance_loss_confirmed=bool(args.get("provenance_loss_confirmed", True)),
+                rubric_quotas=rubric_quotas,
+            )
+            if err:
+                raise ValueError(err)
+        elif rubric_quotas is not None:
+            config, err = set_strictness_level(
+                config,
+                config["strictness_level"],
+                rubric_quotas=rubric_quotas,
+            )
+            if err:
+                raise ValueError(err)
 
-    if args.get("notebooklm_enabled") is not None:
-        nlm_cfg["enabled"] = bool(args["notebooklm_enabled"])
-    if args.get("notebook_url") is not None:
-        nlm_cfg["notebook_url"] = str(args["notebook_url"]).strip()
-    if args.get("sources_dirty_chat_reset_needed") is not None:
-        nlm_cfg["sources_dirty_chat_reset_needed"] = bool(
-            args["sources_dirty_chat_reset_needed"]
-        )
+        length_mode = args.get("custom_instructions_length_mode")
+        if length_mode is not None:
+            if length_mode not in VALID_LENGTH_MODES:
+                raise ValueError(f"Invalid custom_instructions_length_mode: {length_mode!r}")
+            config["custom_instructions_length_mode"] = str(length_mode)
 
-    gdrive_cfg = sync_cfg.setdefault("google_drive", {})
-    if not isinstance(gdrive_cfg, dict):
-        gdrive_cfg = {}
-        sync_cfg["google_drive"] = gdrive_cfg
-    if args.get("google_drive_enabled") is not None:
-        gdrive_cfg["enabled"] = bool(args["google_drive_enabled"])
-    if args.get("google_drive_folder_id") is not None:
-        gdrive_cfg["folder_id"] = str(args["google_drive_folder_id"]).strip() or None
+        sync_cfg = config.setdefault("sync", {})
+        if not isinstance(sync_cfg, dict):
+            sync_cfg = {}
+            config["sync"] = sync_cfg
+        nlm_cfg = sync_cfg.setdefault("notebooklm", {})
+        if not isinstance(nlm_cfg, dict):
+            nlm_cfg = {}
+            sync_cfg["notebooklm"] = nlm_cfg
 
-    save_json_atomic(cdir / "course_config.json", config)
+        if args.get("notebooklm_enabled") is not None:
+            nlm_cfg["enabled"] = bool(args["notebooklm_enabled"])
+        if args.get("notebook_url") is not None:
+            nlm_cfg["notebook_url"] = str(args["notebook_url"]).strip()
+        if args.get("sources_dirty_chat_reset_needed") is not None:
+            nlm_cfg["sources_dirty_chat_reset_needed"] = bool(
+                args["sources_dirty_chat_reset_needed"]
+            )
+
+        gdrive_cfg = sync_cfg.setdefault("google_drive", {})
+        if not isinstance(gdrive_cfg, dict):
+            gdrive_cfg = {}
+            sync_cfg["google_drive"] = gdrive_cfg
+        if args.get("google_drive_enabled") is not None:
+            gdrive_cfg["enabled"] = bool(args["google_drive_enabled"])
+        if args.get("google_drive_folder_id") is not None:
+            gdrive_cfg["folder_id"] = str(args["google_drive_folder_id"]).strip() or None
+
+        save_json_atomic(cdir / "course_config.json", config)
     return _ok_result(build_state(str(cdir)))
 
 
@@ -545,30 +678,31 @@ def _tool_app_toggle_source(args: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("course_dir, topic_id, and active are required.")
 
     cdir = Path(course_dir).expanduser()
-    config, manifest = load_course_state(cdir)
-    items = manifest.get("items", {})
-    tid = str(topic_id)
-    if tid not in items:
-        raise ValueError(f"Unknown topic_id: {tid}")
+    with _STATE_IO_LOCK:
+        config, manifest = load_course_state(cdir)
+        items = manifest.get("items", {})
+        tid = str(topic_id)
+        if tid not in items:
+            raise ValueError(f"Unknown topic_id: {tid}")
 
-    item = items[tid]
-    active = bool(args["active"])
-    if active:
-        allowed, reason = _can_enable_item(item)
-        if not allowed:
-            raise ValueError(reason)
+        item = items[tid]
+        active = bool(args["active"])
+        if active:
+            allowed, reason = _can_enable_item(item)
+            if not allowed:
+                raise ValueError(reason)
 
-    if item.get("active_for_query") != active:
-        item["active_for_query"] = active
-        save_json_atomic(cdir / "manifest.json", manifest)
-        _mark_dirty_if_nlm_enabled(cdir, config)
+        if item.get("active_for_query") != active:
+            item["active_for_query"] = active
+            save_json_atomic(cdir / "manifest.json", manifest)
+            _mark_dirty_if_nlm_enabled(cdir, config)
 
     return _ok_result(build_state(str(cdir)))
 
 
 def _matches_category(item: dict[str, Any], category: str) -> bool:
     item_cat = str(item.get("category") or "")
-    if item_cat == category:
+    if item_cat == category or resolve_source_group(item) == category:
         return True
     if category == "pages":
         norm = str(item.get("local_path") or "").replace("\\", "/").lstrip("./")
@@ -587,25 +721,26 @@ def _tool_app_bulk_toggle_sources(args: dict[str, Any]) -> dict[str, Any]:
     category = args.get("category")
     id_set = {str(t) for t in topic_ids} if topic_ids is not None else None
 
-    config, manifest = load_course_state(cdir)
-    items = manifest.get("items", {})
-    changed = False
+    with _STATE_IO_LOCK:
+        config, manifest = load_course_state(cdir)
+        items = manifest.get("items", {})
+        changed = False
 
-    for tid, item in items.items():
-        if id_set is not None and str(tid) not in id_set:
-            continue
-        if category is not None and not _matches_category(item, str(category)):
-            continue
-        allowed, _ = _can_enable_item(item)
-        if not allowed:
-            continue
-        if item.get("active_for_query") != active:
-            item["active_for_query"] = active
-            changed = True
+        for tid, item in items.items():
+            if id_set is not None and str(tid) not in id_set:
+                continue
+            if category is not None and not _matches_category(item, str(category)):
+                continue
+            allowed, _ = _can_enable_item(item)
+            if not allowed:
+                continue
+            if item.get("active_for_query") != active:
+                item["active_for_query"] = active
+                changed = True
 
-    if changed:
-        save_json_atomic(cdir / "manifest.json", manifest)
-        _mark_dirty_if_nlm_enabled(cdir, config)
+        if changed:
+            save_json_atomic(cdir / "manifest.json", manifest)
+            _mark_dirty_if_nlm_enabled(cdir, config)
 
     return _ok_result(build_state(str(cdir)))
 
@@ -615,9 +750,25 @@ def _tool_app_get_custom_instructions(args: dict[str, Any]) -> dict[str, Any]:
     if not course_dir:
         raise ValueError("course_dir is required.")
     cdir = Path(course_dir).expanduser()
-    instructions = build_custom_instructions(cdir)
-    payload = {"instructions": instructions, "char_count": len(instructions)}
-    return _ok_result(payload)
+    mode = str(args.get("mode") or "private_course")
+    length_mode = args.get("length_mode")
+    if args.get("write_file"):
+        with _STATE_IO_LOCK:
+            bundle = write_custom_instructions_file(
+                cdir,
+                max_chars=MAX_CUSTOM_INSTRUCTIONS_CHARS,
+                mode=mode,
+                length_mode=str(length_mode) if length_mode else None,
+                mark_synced=bool(args.get("mark_synced", False)),
+            )
+    else:
+        bundle = build_custom_instructions_bundle(
+            cdir,
+            max_chars=MAX_CUSTOM_INSTRUCTIONS_CHARS,
+            mode=mode,
+            length_mode=str(length_mode) if length_mode else None,
+        )
+    return _ok_result(bundle)
 
 
 def _classify_gdrive_error(err_text: str) -> tuple[str, str]:
@@ -640,45 +791,14 @@ def _classify_gdrive_error(err_text: str) -> tuple[str, str]:
     return "offline", "Offline or Google Drive sync unavailable. Local toggles still work."
 
 
-def _parse_gdrive_ls_output(stdout: str) -> list[dict[str, str]]:
-    text = stdout.strip()
-    if not text:
-        return []
-    if text[0] in "[{":
-        try:
-            raw = json.loads(text)
-            rows = raw.get("files", []) if isinstance(raw, dict) else raw
-            if isinstance(rows, list):
-                parsed = []
-                for row in rows:
-                    if isinstance(row, dict) and row.get("id") and row.get("name"):
-                        parsed.append({
-                            "id": str(row["id"]).strip(),
-                            "name": str(row["name"]).strip(),
-                            "mimeType": str(row.get("mimeType") or ""),
-                        })
-                return parsed
-        except json.JSONDecodeError:
-            pass
-    files: list[dict[str, str]] = []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.lower().startswith(("id\t", "id ", "---")):
-            continue
-        parts = line.split("\t", 1) if "\t" in line else line.split(None, 1)
-        if len(parts) == 2 and parts[0] and parts[1]:
-            files.append({"id": parts[0].strip(), "name": parts[1].strip(), "mimeType": ""})
-    return files
-
-
 def _run_drive_sync_worker(course_dir_str: str, folder_id: str) -> None:
     cdir = Path(course_dir_str)
     try:
         proc = subprocess.run(
-            ["gdrive", "readonly", "ls", folder_id],
+            ["gdrive", "readonly", "ls", folder_id, "--max", "0", "--json"],
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=60,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
         _set_drive_sync_status(
@@ -693,48 +813,54 @@ def _run_drive_sync_worker(course_dir_str: str, folder_id: str) -> None:
         _set_drive_sync_status(course_dir_str, status, msg)
         return
 
-    drive_files = _parse_gdrive_ls_output(proc.stdout or "")
     try:
-        config, manifest = load_course_state(cdir)
-        items = manifest.setdefault("items", {})
-        by_drive_id = {
-            str(it.get("drive_file_id")): tid
-            for tid, it in items.items()
-            if it.get("drive_file_id")
-        }
-        added = 0
-        for df in drive_files:
-            fid = df["id"]
-            fname = df["name"]
-            mime = df.get("mimeType", "")
-            if mime == "application/vnd.google-apps.folder" or fname in NOTEBOOKLM_FORBIDDEN_PATHS:
-                continue
-            if fid in by_drive_id:
-                existing = items[by_drive_id[fid]]
-                if not existing.get("original_filename"):
-                    existing["original_filename"] = fname
-                continue
-            tid = f"drive_{fid}"
-            items[tid] = {
-                "topic_id": tid,
-                "title": Path(fname).stem.replace("_", " ").replace("-", " ").strip() or fname,
-                "status": "drive_indexed",
-                "category": "99-Unsorted",
-                "original_filename": fname,
-                "local_path": None,
-                "sha256": None,
-                "locked": False,
-                "active_for_query": False,
-                "is_primary_source": True,
-                "drive_file_id": fid,
-                "drive_synced_sha256": None,
-                "notebooklm_synced_sha256": None,
+        drive_files = parse_gdrive_ls_output(proc.stdout or "")
+    except json.JSONDecodeError as exc:
+        _set_drive_sync_status(course_dir_str, "offline", f"Invalid gdrive ls JSON: {exc}")
+        return
+
+    try:
+        with _STATE_IO_LOCK:
+            config, manifest = load_course_state(cdir)
+            items = manifest.setdefault("items", {})
+            by_drive_id = {
+                str(it.get("drive_file_id")): tid
+                for tid, it in items.items()
+                if it.get("drive_file_id")
             }
-            added += 1
-        config.setdefault("sync", {}).setdefault("google_drive", {})["last_indexed_at"] = utc_now_iso()
-        manifest["updated_at"] = utc_now_iso()
-        save_json_atomic(cdir / "course_config.json", config)
-        save_json_atomic(cdir / "manifest.json", manifest)
+            added = 0
+            for df in drive_files:
+                fid = df["id"]
+                fname = df["name"]
+                mime = df.get("mimeType", "")
+                if mime == "application/vnd.google-apps.folder" or fname in NOTEBOOKLM_FORBIDDEN_PATHS:
+                    continue
+                if fid in by_drive_id:
+                    existing = items[by_drive_id[fid]]
+                    if not existing.get("original_filename"):
+                        existing["original_filename"] = fname
+                    continue
+                tid = f"drive_{fid}"
+                items[tid] = {
+                    "topic_id": tid,
+                    "title": Path(fname).stem.replace("_", " ").replace("-", " ").strip() or fname,
+                    "status": "drive_indexed",
+                    "category": "99-Unsorted",
+                    "original_filename": fname,
+                    "local_path": None,
+                    "sha256": None,
+                    "locked": False,
+                    "active_for_query": False,
+                    "is_primary_source": True,
+                    "drive_file_id": fid,
+                    "drive_synced_sha256": None,
+                    "notebooklm_synced_sha256": None,
+                }
+                added += 1
+            config.setdefault("sync", {}).setdefault("google_drive", {})["last_indexed_at"] = utc_now_iso()
+            manifest["updated_at"] = utc_now_iso()
+            save_json_atomic(cdir / "course_config.json", config)
+            save_json_atomic(cdir / "manifest.json", manifest)
         msg = f"Drive synced ({len(drive_files)} files, {added} new)"
         _set_drive_sync_status(course_dir_str, "ok", msg)
     except OSError as exc:
@@ -809,13 +935,17 @@ def _tool_app_read_studio_output(args: dict[str, Any]) -> dict[str, Any]:
 
 def _tool_app_set_gemini_prefs(args: dict[str, Any]) -> dict[str, Any]:
     course_dir = args.get("course_dir")
-    if not course_dir:
+    workspace_dir = args.get("workspace_dir")
+    target_raw = workspace_dir or course_dir
+    if not target_raw:
         return _ok_result(build_state())
-    cdir = Path(course_dir).expanduser()
-    if not (cdir / "course_config.json").is_file():
-        return _ok_result(build_state(workspace_dir=str(cdir)))
+    tdir = Path(target_raw).expanduser()
+    scope_info = detect_workspace_scope(tdir)
+    if scope_info.get("scope") == "out_of_folder" and not (tdir / "course_config.json").is_file():
+        return _ok_result(build_state(workspace_dir=str(tdir)))
+    save_dir = Path(scope_info["root_dir"]) if scope_info.get("root_dir") else tdir
 
-    current = load_gemini_state(cdir)
+    current = load_gemini_state(save_dir)
     updates: dict[str, Any] = {}
 
     if args.get("session_mode") is not None:
@@ -840,8 +970,10 @@ def _tool_app_set_gemini_prefs(args: dict[str, Any]) -> dict[str, Any]:
         updates["status_message"] = ""
 
     if updates:
-        save_gemini_state(cdir, updates)
-    return _ok_result(build_state(str(cdir)))
+        save_gemini_state(save_dir, updates)
+    if workspace_dir:
+        return _ok_result(build_state(course_dir=course_dir, workspace_dir=str(save_dir)))
+    return _ok_result(build_state(str(save_dir)))
 
 
 TOOL_HANDLERS = {
@@ -946,7 +1078,7 @@ def handle_request(msg: dict[str, Any]) -> dict[str, Any] | None:
                         "uri": APP_RESOURCE_URI,
                         "mimeType": "text/html;profile=mcp-app",
                         "text": html_text,
-                        "_meta": {"ui": {"prefersBorder": False}},
+                        "_meta": {"ui": {"prefersBorder": False, "csp": CSP_META}},
                     }
                 ]
             },

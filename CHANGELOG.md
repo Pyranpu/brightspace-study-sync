@@ -2,6 +2,21 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.6.0] - 2026-12-07
+
+### Added
+- **Shared Stdlib Core (`scripts/strictness.py`, `scripts/instructions_builder.py`, `scripts/research_pipeline.py`):** Decomposed monolithic helpers into zero-dependency Python 3.10+ modules shared across Antigravity CLI, Study Sources MCP App, and Claude Code hooks:
+  - **3-Level Strictness & Verbatim Hard-Stop Brick Protocol:** Deterministic idempotent migration from legacy `source_lock_mode` (`level_1_open`, `level_2_research`, `level_3_locked`), configurable Level 3 refereed quotas, explicit provenance-loss downgrade confirmation, strict exclusion of `03-Discovery-Reports/` from primary quotas, and verbatim Level 2/3 Brick validation.
+  - **Mode-Aware Configure Chat Refresh (`<= 9,500` chars):** Builds `notebooklm_custom_instructions.txt` automatically on `sync-plan --target notebooklm` and `course_sync.py instructions build`, preserving Protected Core -> Style Card -> per-course `AGENTS.md` priority, tracking `custom_instructions_hash`, `custom_instructions_synced_at`, and `custom_instructions_length_mode` (`Default`, `Longer`, `Shorter`), and enforcing 3 push tiers (MCP `chat_configure` with all 3 parameters together, browser modal, `--copy`).
+  - **Selective 3-Tier Deep Research + Retrieve Full-Text PDF Cascade:** Supports `tier_0_skip`, `tier_1_consumer`, and opt-in `tier_2_api` (`deep-research-preview-04-2026`, `background=True`, `collaborative_planning=True`, `--confirm-paid-api`, env-only `GEMINI_API_KEY`) quarantined inside `sources/03-Discovery-Reports/`, paired with `course_sync.py retrieve-plan` (CrossRef/OpenAlex verification, OpenAlex OA -> Unpaywall -> arXiv cascade, clean paywall halts, and Omni/Scopus/IEEE Xplore EZproxy/Dimensions/ILL/Zotero guidance).
+- **Claude Code Native Parity (`hooks/hooks.json`, `scripts/claude_hooks.py`, `scripts/run_hook.sh`, `extensions/claude-code/skills/`):** Replaced retired `.claude/commands/*.md` with deterministic lifecycle hooks (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`), 4 non-overlapping Claude skills (`course-init`, `course-ingest`, `course-qa`, `course-sources`), `.claude/rules/deliverables.md`, and terminal CLI subcommands (`status`, `strictness`, `sources`, `instructions`, `studio`, `retrieve-plan`, `deep-research`).
+- **Node UI Smoke Tests & 3-OS GitHub Actions CI (`ui/test/panel.test.mjs`, `.github/workflows/ci.yml`):** Added zero-dependency `node --test` smoke tests and cross-platform CI across Ubuntu, macOS, and Windows.
+- **Verified Public Interactive Gemini Notebook Demo:** Audited and published the 7-source live demo notebook (`https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c`).
+
+### Fixed
+- **Thread-Safe MCP State & Shared Drive Listing Parser (`scripts/study_panel_mcp.py`, `scripts/course_sync.py`):** Protected config/manifest read-modify-writes with `_STATE_IO_LOCK`, switched `_run_drive_sync_worker` to `gdrive readonly ls ... --max 0 --json`, unified `parse_gdrive_ls_output`, added `60s`/`180s` `drive-upload` timeouts, added SEP-1865 `_meta.ui.csp`, and sanitized context text against OWASP LLM01 injection.
+- **LTI Exclusions, View-Only PDFs & Atomic Installers (`scripts/course_sync.py`, `skills/brightspace-sync/SKILL.md`, `install.ps1`, `install.sh`):** Blocked external graded LTI tools (Gradescope, Crowdmark, Mobius, WeBWorK, Pearson, McGraw-Hill, Wiley) while keeping Kaltura media intact, removed `<iframe>` PDF bypass guidance, hardened lock-safe staged ZIP upgrades (`[WinError 5]` recovery), and added `-Ref` / `--ref` tag pinning.
+
 ## [0.5.4] - 2026-12-07
 
 ### Added

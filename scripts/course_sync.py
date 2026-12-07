@@ -19,8 +19,44 @@ import time
 from typing import Any
 from urllib.parse import unquote, urlparse
 import xml.etree.ElementTree as ET
+import urllib.parse
 import zipfile
 from datetime import datetime, timezone
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from instructions_builder import (  # noqa: E402
+    INSTRUCTION_MODES,
+    MAX_CUSTOM_INSTRUCTIONS_CHARS,
+    VALID_LENGTH_MODES,
+    build_custom_instructions_bundle,
+    write_custom_instructions_file,
+)
+from research_pipeline import (  # noqa: E402
+    DEEP_RESEARCH_MODEL,
+    DEEP_RESEARCH_TIERS,
+    build_retrieve_plan,
+    cascade_open_access_retrieval,
+    extract_candidate_references,
+    run_deep_research,
+    verify_reference_crossref_openalex,
+)
+from strictness import (  # noqa: E402
+    DISCOVERY_QUARANTINE_CATEGORY,
+    HARD_STOP_BANNER_L2,
+    HARD_STOP_BANNER_L3,
+    LEVEL_TO_LOCK_MODE,
+    STRICTNESS_LEVELS,
+    default_rubric_quotas,
+    evaluate_rubric_quotas,
+    format_hard_stop_brick,
+    is_discovery_quarantined,
+    migrate_strictness_config,
+    set_strictness_level,
+    validate_brick_response,
+)
 
 
 CATEGORY_DIRS: list[tuple[str, str]] = [
@@ -82,6 +118,9 @@ NOTEBOOKLM_FORBIDDEN_PATHS = (
     "course.ics",
     "notebooklm_custom_instructions.txt",
     ".brightspace-sync",
+    ".claude",
+    "style-guides",
+    "03-Discovery-Reports",
 )
 
 LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
@@ -140,9 +179,26 @@ def is_primary_local_path(local_path: Any) -> bool:
         return False
     if not norm.startswith(("sources/", "pages/")):
         return False
-    if norm.startswith(("style-guides/", "notes/")):
+    if norm.startswith(("style-guides/", "notes/", f"sources/{DISCOVERY_QUARANTINE_CATEGORY}/")):
         return False
     return not any(norm == p or norm.endswith(f"/{p}") for p in NOTEBOOKLM_FORBIDDEN_PATHS)
+
+
+def resolve_source_group(item: dict[str, Any]) -> str:
+    """Resolve smart Drive-aligned source group for a manifest item."""
+    lp = str(item.get("local_path") or "").replace("\\", "/").lstrip("./")
+    cat = str(item.get("category") or "").strip()
+    if is_discovery_quarantined(item):
+        return DISCOVERY_QUARANTINE_CATEGORY
+    if lp.startswith("sources/01-Base-Papers/") or cat == "01-Base-Papers":
+        return "01-Base-Papers"
+    if lp.startswith("sources/02-Secondary-Sources/") or cat == "02-Secondary-Sources":
+        return "02-Secondary-Sources"
+    if any(lp == p or lp.endswith(f"/{p}") for p in NOTEBOOKLM_FORBIDDEN_PATHS) or item.get("is_primary_source") is False:
+        return "Project Context"
+    if lp.startswith("pages/") or cat == "pages":
+        return "pages"
+    return cat or "99-Unsorted"
 
 
 def get_profile_path() -> Path:
@@ -781,7 +837,7 @@ def screen_toc(course_dir: Path, toc_data: Any, include_videos: bool = False) ->
         t_url = t["url"]
         prev = existing.get(tid, {})
 
-        if _is_excluded_assessment(t_type, t_url, t.get("activity_type")):
+        if _is_excluded_assessment(t_type, t_url, t.get("activity_type"), t.get("title", "")):
             action = "excluded_assessment"
         elif t.get("inline_html"):
             action = "inline_html"
@@ -885,7 +941,7 @@ def export_deadlines(
     entries: list[tuple[str, str, str, str]] = []
     for t in topics:
         is_assess = _is_excluded_assessment(
-            t.get("type_identifier", ""), t.get("url", ""), t.get("activity_type")
+            t.get("type_identifier", ""), t.get("url", ""), t.get("activity_type"), t.get("title", "")
         )
         due = str(t.get("due_date") or "").strip()
         if due:
@@ -1050,7 +1106,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         mod_title = mod_path.split(" / ")[-1]
 
         # 1. Screen 1: Hard assessment exclusion
-        if _is_excluded_assessment(t_type, t_url, topic.get("activity_type")):
+        if _is_excluded_assessment(t_type, t_url, topic.get("activity_type"), topic.get("title", "")):
             screen_counts["screen1_excluded_assessments"] += 1
             new_items[tid] = {
                 "topic_id": tid,
@@ -1346,19 +1402,46 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     return 0
 
 
+_LTI_ASSESSMENT_DOMAINS = (
+    "gradescope.com",
+    "crowdmark.com",
+    "digitaled.com",
+    "mobius",
+    "webwork",
+    "pearsonmylab",
+    "masteringengineering",
+    "mheducation.com",
+    "wileyplus.com",
+)
+_ASSESSMENT_KEYWORDS_RE = re.compile(
+    r"\b(?:quiz|quizzes|exam|midterm|final\s+exam|test\s*\d*|assessment|survey|graded\s+submission)\b"
+)
+_LECTURE_MEDIA_RE = re.compile(r"\b(?:kaltura|mediaspace|lecture\s+recording|recording|echo360|panopto)\b")
+
+
 def _is_excluded_assessment(
-    type_identifier: str, url: str, activity_type: Any = None
+    type_identifier: str,
+    url: str,
+    activity_type: Any = None,
+    title: str = "",
 ) -> bool:
-    """Return True if a topic represents a quiz, exam, or survey."""
+    """Return True if a topic represents a quiz, exam, survey, or graded external LTI assessment."""
     if type_identifier.strip().lower() in EXCLUDED_TYPE_IDENTIFIERS:
         return True
     if activity_type == 4:
         return True
     low_url = url.lower()
+    low_title = title.lower()
     if "/d2l/lms/quizzing/" in low_url or "/d2l/lms/survey/" in low_url:
         return True
     if re.search(r"[?&]type=(?:quiz|survey|exam)\b", low_url):
         return True
+    if any(dom in low_url for dom in _LTI_ASSESSMENT_DOMAINS):
+        return True
+    is_lti = "/lti/" in low_url or type_identifier.strip().lower() in {"ltilink", "lti"}
+    if is_lti and not _LECTURE_MEDIA_RE.search(f"{low_url} {low_title}"):
+        if _ASSESSMENT_KEYWORDS_RE.search(f"{low_url} {low_title}"):
+            return True
     return False
 
 
@@ -1573,13 +1656,22 @@ def _default_config(
     lock_mode = str(prof.get("default_lock_mode") or "local_only")
     if lock_mode not in LOCK_MODES:
         lock_mode = "local_only"
-    return {
+    lock_to_level = {
+        "local_only": "level_1_open",
+        "local_and_notebooklm": "level_2_research",
+        "strict_notebooklm": "level_3_locked",
+    }
+    base_cfg: dict[str, Any] = {
         "schema_version": "1.0",
         "course_code": course_code,
         "course_title": title or course_code,
         "brightspace_url": url,
         "org_unit_id": org_unit_id,
         "source_lock_mode": lock_mode,
+        "strictness_level": lock_to_level[lock_mode],
+        "custom_instructions_length_mode": "Default",
+        "custom_instructions_hash": "",
+        "custom_instructions_synced_at": None,
         "include_videos": bool(prof.get("include_videos", False)),
         "sync": {
             "google_drive": {
@@ -1621,6 +1713,7 @@ def _default_config(
             },
         },
     }
+    return migrate_strictness_config(base_cfg)
 
 
 def _default_manifest(course_code: str) -> dict[str, Any]:
@@ -1637,19 +1730,21 @@ def _render_course_agents_md(course_code: str, title: str) -> str:
     return (
         f"# {course_code} Study Workspace Instructions\n\n"
         f"Course: {title or course_code}\n\n"
-        "## Guardrails\n"
-        "- Graded quizzes, exams, and active timed assessments are excluded and must never be scraped.\n"
+        "## Hard Invariants\n"
+        "- Graded quizzes, exams, surveys, and graded LTI assessment URLs are excluded and never scraped.\n"
         "- Only primary course files in `sources/` and `pages/` belong in NotebookLM Sources.\n"
-        "- Keep `notes/`, `style-guides/`, `manifest.json`, `course_config.json`, `sync_report.md`, "
-        "`AGENTS.md`, and `CLAUDE.md` out of NotebookLM Sources; pass rules via `notebooklm_custom_instructions.txt`.\n"
-        "- When `source_lock_mode` is `strict_notebooklm` in `course_config.json`, answer course questions "
-        "by querying the locked NotebookLM notebook instead of relying on ungrounded model memory.\n\n"
+        "- Keep `notes/`, `style-guides/`, `sources/03-Discovery-Reports/`, `manifest.json`, `course_config.json`, `sync_report.md`, `AGENTS.md`, `CLAUDE.md`, and `notebooklm_custom_instructions.txt` out of active NotebookLM Sources.\n"
+        "- Respect active `strictness_level` (`level_1_open`, `level_2_research`, `level_3_locked`) and print the verbatim Hard-Stop Brick Banner if full-text primary/secondary sources are missing.\n\n"
+        "## 3-Course Engineering Baseline (GNG5301, ITD7100, Research Skills)\n"
+        "- Communication (GNG5301): Tailor depth to the audience without distorting facts; state Problem before Solution; declare Out-of-Scope bounds; avoid overclaiming; separate verified results, untested paths, and open risks; address Can we / Should we / How should we.\n"
+        "- Ethics & Integrity (ITD7100): Apply the 6 ICAI values, 8 ethical AI principles, Intellectual Ownership Test (defend arguments aloud without AI), upfront instructor approval, AI-use disclosure (tools, stages, limits), and confidential IP custody.\n"
+        "- Research Discipline: Follow the Wikipedia Rule (discovery only, never primary evidence), Scopus Boolean multi-sort expanded-abstract PDF screening, 3-pass reading with predatory-journal checks, Retrieve Full-Text PDF cascade across all strictness levels, and Zotero/DOI hygiene.\n\n"
         "## 3-Pool Quota Router (Antigravity as Hub)\n"
         "| Task / Stage | Recommended Pool | Why |\n"
         "| :--- | :--- | :--- |\n"
-        "| Brightspace sync, single-folder Drive sync, `.docx` diffs, local scripts, LaTeX/Excel | **Antigravity Local** | Local file access and verification tools |\n"
-        "| Grounded course Q&A, citations, flashcards, quizzes, mind maps, Studio audio/video/slides | **NotebookLM API Pool** | Separate free/Pro quota and source-grounded RAG |\n"
-        "| Open-web literature brainstorming and broad drafting outside course files | **Gemini Web** | Preserves Antigravity and NotebookLM study pools |\n"
+        "| Brightspace sync, Drive sync, `.docx` diffs, local scripts, LaTeX/Excel | **Antigravity Local** | Local file access and verification tools |\n"
+        "| Grounded course Q&A, citations, flashcards, quizzes, mind maps, Studio outputs | **NotebookLM API Pool** | Separate quota and source-grounded RAG |\n"
+        "| Selective topic discovery and prompt refinement | **Gemini Web / Deep Research** | Preserves Antigravity and NotebookLM study pools |\n"
     )
 
 
@@ -1658,11 +1753,29 @@ def _render_course_claude_md(course_code: str, title: str) -> str:
         f"# {course_code} Claude Code Workspace Instructions\n\n"
         f"Course: {title or course_code}\n\n"
         "## Grounding & Environment Boundaries\n"
-        "- Claude Code operates in `local_only` mode on this workspace (no NotebookLM or Gemini quota pools are available here).\n"
-        "- Always read `COURSE_INDEX.md` and `notes/summaries/` first for fast orientation, then verify details in `sources/` and `pages/`.\n"
-        "- Graded quizzes, exams, and timed assessments are excluded and must never be scraped.\n"
-        "- Keep `sources/` and `pages/` clean; write study outputs into `notes/study-sets/` and rubrics into `style-guides/`.\n"
-        "- Available project slash commands in `.claude/commands/`: `/course-init`, `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split`, `/gemini-refine` (plus subagents in `.claude/agents/`).\n"
+        "- Claude Code operates in `local_only` mode on workspace files (no built-in NotebookLM or Gemini web quota pools here).\n"
+        "- Read `COURSE_INDEX.md` and `notes/summaries/` first, then verify details directly in `sources/` and `pages/`.\n"
+        "- Graded quizzes, exams, surveys, and graded LTI assessment URLs are excluded and never scraped.\n"
+        "- Keep `sources/` and `pages/` clean; quarantine discovery outputs in `sources/03-Discovery-Reports/`; save deliverables under `notes/` and Style Cards in `style-guides/`.\n"
+        "- Use plugin skills `/course-init`, `/course-ingest`, `/course-qa`, `/course-sources`, `/study-sets`, `/setup`, and subagents in `.claude/agents/`.\n"
+        "- Deliverable rules under `notes/**`, `drafts/**`, and `**/*.docx` live in `.claude/rules/deliverables.md`.\n"
+    )
+
+
+def _render_deliverables_rule_md(course_code: str, title: str) -> str:
+    return (
+        "---\n"
+        'paths:\n'
+        '  - "notes/**"\n'
+        '  - "drafts/**"\n'
+        '  - "**/*.docx"\n'
+        "---\n\n"
+        f"# {course_code} Deliverable Standards ({title or course_code})\n\n"
+        "- Ground every technical claim, figure, and citation in verified full-text PDFs or local course files (`sources/`, `pages/`).\n"
+        "- Never invent citations, statutory section numbers, page numbers, or unuploaded titles from memory.\n"
+        "- Under `level_2_research` or `level_3_locked`, enforce rubric full-text source quotas and stop with the verbatim Hard-Stop Brick Banner when required files are missing.\n"
+        "- Apply GNG5301 framing (Problem before Solution, Out-of-Scope, verified vs. untested vs. open risks), ITD7100 Intellectual Ownership Test + AI disclosure, and IEEE/Zotero metadata checks.\n"
+        "- Use `diff_docx.py` for format-only edits on shared `.docx` files so teammate wording remains untouched.\n"
     )
 
 
@@ -1720,18 +1833,25 @@ def cmd_init(args: argparse.Namespace) -> int:
     plugin_root = Path(__file__).resolve().parent.parent
     plugin_root_posix = plugin_root.as_posix()
     claude_ext_dir = plugin_root / "extensions" / "claude-code" / ".claude"
-    for subdir in ("commands", "agents"):
-        src_dir = claude_ext_dir / subdir
-        if src_dir.is_dir():
-            dst_dir = course_dir / ".claude" / subdir
-            dst_dir.mkdir(parents=True, exist_ok=True)
-            for tmpl in src_dir.glob("*.md"):
-                dst_file = dst_dir / tmpl.name
-                if not dst_file.exists():
-                    rendered = tmpl.read_text(encoding="utf-8").replace(
-                        "${CLAUDE_PLUGIN_ROOT}", plugin_root_posix
-                    )
-                    dst_file.write_text(rendered, encoding="utf-8")
+    agents_src = claude_ext_dir / "agents"
+    if agents_src.is_dir():
+        dst_dir = course_dir / ".claude" / "agents"
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for tmpl in agents_src.glob("*.md"):
+            dst_file = dst_dir / tmpl.name
+            if not dst_file.exists():
+                rendered = tmpl.read_text(encoding="utf-8").replace(
+                    "${CLAUDE_PLUGIN_ROOT}", plugin_root_posix
+                )
+                dst_file.write_text(rendered, encoding="utf-8")
+
+    rules_dir = course_dir / ".claude" / "rules"
+    rules_dir.mkdir(parents=True, exist_ok=True)
+    deliv_rule = rules_dir / "deliverables.md"
+    if not deliv_rule.exists():
+        deliv_rule.write_text(
+            _render_deliverables_rule_md(course_code, args.title or ""), encoding="utf-8"
+        )
 
     gitignore_path = course_dir / ".gitignore"
     if not gitignore_path.exists():
@@ -1820,47 +1940,20 @@ def _yaml_quote(value: str) -> str:
     return f'"{escaped}"'
 
 
-def build_custom_instructions(course_dir: Path, max_chars: int = 10000) -> str:
+def build_custom_instructions(
+    course_dir: Path,
+    max_chars: int = MAX_CUSTOM_INSTRUCTIONS_CHARS,
+    mode: str = "private_course",
+    length_mode: str | None = None,
+) -> str:
     """Build NotebookLM Configure Chat > Custom instructions strictly capped at max_chars."""
-    cdir = Path(course_dir)
-    config, manifest = load_course_state(cdir)
-    code = config.get("course_code", cdir.name)
-    title = config.get("course_title", code)
-    active_primary = [
-        item
-        for item in manifest.get("items", {}).values()
-        if item.get("active_for_query") and item.get("is_primary_source")
-    ]
-
-    sections = [
-        f"Course: {code} ({title})",
-        "",
-        "Grounding and Citation Rules:",
-        "- Answer strictly from the primary course sources checked in NotebookLM Sources.",
-        "- Cite exact source titles and page/slide numbers when supported by the sources.",
-        "- Never invent citations, equations, or policies not present in enabled sources.",
-        "- If a question requires graded quiz/exam materials or missing files, state the gap clearly.",
-        f"- Active primary sources count: {len(active_primary)}",
-    ]
-
-    style_dir = cdir / "style-guides"
-    if style_dir.exists():
-        for md_file in sorted(style_dir.glob("*.md")):
-            content = md_file.read_text(encoding="utf-8", errors="replace").strip()
-            if content:
-                sections.extend(["", f"## Style Guide: {md_file.name}", content])
-
-    agents_file = cdir / "AGENTS.md"
-    if agents_file.exists():
-        content = agents_file.read_text(encoding="utf-8", errors="replace").strip()
-        if content:
-            sections.extend(["", "## Workspace Rules", content])
-
-    text = "\n".join(sections).replace("\u2014", "-")
-    if len(text) > max_chars:
-        suffix = "\n[Truncated to fit limit]"
-        text = text[: max(0, max_chars - len(suffix))].rstrip() + suffix
-    return text[:max_chars]
+    bundle = build_custom_instructions_bundle(
+        course_dir,
+        max_chars=max_chars,
+        mode=mode,
+        length_mode=length_mode,
+    )
+    return bundle["instructions"]
 
 
 def is_item_nlm_supported(item: dict[str, Any]) -> tuple[bool, str]:
@@ -1959,10 +2052,16 @@ def compute_lock_status(course_dir: Path) -> dict[str, Any]:
         status_label = "UNLOCKED \u00b7 Local / Mixed"
 
     max_sources = int(nlm_cfg.get("max_sources") or RECOMMENDED_MAX_NLM_SOURCES)
+    migrated_cfg = migrate_strictness_config(config)
+    quota_status = evaluate_rubric_quotas(migrated_cfg, manifest)
 
     return {
         "is_securely_locked": is_securely_locked,
         "lock_mode": lock_mode,
+        "strictness_level": migrated_cfg["strictness_level"],
+        "rubric_quotas": migrated_cfg["rubric_quotas"],
+        "provenance_loss_confirmed": migrated_cfg["provenance_loss_confirmed"],
+        "quota_status": quota_status,
         "notebooklm_enabled": notebooklm_enabled,
         "notebook_url": notebook_url,
         "sources_dirty_chat_reset_needed": dirty_reset,
@@ -2019,6 +2118,7 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
 
     to_remove: list[dict[str, Any]] = []
 
+    inst_bundle: dict[str, Any] | None = None
     if target == "google_drive":
         pending = _collect_pending_drive_items(manifest)
     elif target == "notebooklm":
@@ -2030,9 +2130,10 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
                 pending.append(enriched)
             elif _item_needs_nlm_remove(item):
                 to_remove.append(item)
-        instructions = build_custom_instructions(course_dir, max_chars=10000)
-        (course_dir / "notebooklm_custom_instructions.txt").write_text(
-            instructions, encoding="utf-8"
+        inst_bundle = write_custom_instructions_file(
+            course_dir,
+            max_chars=MAX_CUSTOM_INSTRUCTIONS_CHARS,
+            mode="private_course",
         )
 
     payload: dict[str, Any] = {
@@ -2052,6 +2153,19 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
         payload["total_eligible_active"] = total_eligible
         payload["recommended_max_sources"] = max_sources
         payload["over_source_cap"] = total_eligible > max_sources
+        if inst_bundle is not None:
+            payload["custom_instructions_meta"] = {
+                "path": inst_bundle["path"],
+                "char_count": inst_bundle["char_count"],
+                "max_chars": inst_bundle["max_chars"],
+                "hash": inst_bundle["hash"],
+                "length_mode": inst_bundle["length_mode"],
+                "drift_detected": inst_bundle["drift_detected"],
+                "push_params_required": {
+                    "goal": "custom",
+                    "response_length": inst_bundle["length_mode"].lower(),
+                },
+            }
     print(json.dumps(payload, indent=2, ensure_ascii=False))
     return 0
 
@@ -2363,22 +2477,43 @@ def cmd_mark_synced(args: argparse.Namespace) -> int:
     return 0
 
 
-def _parse_gdrive_ls_entries(raw_stdout: str) -> dict[str, str]:
-    """Parse gdrive readonly ls --json output (top-level array or {files: [...]}) into {name: id}."""
-    text = raw_stdout.strip()
+def parse_gdrive_ls_output(stdout: str) -> list[dict[str, str]]:
+    """Parse gdrive readonly ls output (JSON array/object or tab/space lines) into uniform rows."""
+    text = (stdout or "").strip()
     if not text:
-        return {}
-    parsed = json.loads(text)
-    if parsed is None:
-        return {}
-    entries = parsed.get("files", []) if isinstance(parsed, dict) else parsed
-    if not isinstance(entries, list):
-        return {}
-    by_name: dict[str, str] = {}
-    for entry in entries:
-        if isinstance(entry, dict) and entry.get("name") and entry.get("id"):
-            by_name[str(entry["name"])] = str(entry["id"])
-    return by_name
+        return []
+    if text[0] in "[{":
+        raw = json.loads(text)
+        if raw is None:
+            return []
+        rows = raw.get("files", []) if isinstance(raw, dict) else raw
+        if not isinstance(rows, list):
+            return []
+        parsed: list[dict[str, str]] = []
+        for row in rows:
+            if isinstance(row, dict) and row.get("id") and row.get("name"):
+                parsed.append(
+                    {
+                        "id": str(row["id"]).strip(),
+                        "name": str(row["name"]).strip(),
+                        "mimeType": str(row.get("mimeType") or ""),
+                    }
+                )
+        return parsed
+    files: list[dict[str, str]] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.lower().startswith(("id\t", "id ", "---")):
+            continue
+        parts = line.split("\t", 1) if "\t" in line else line.split(None, 1)
+        if len(parts) == 2 and parts[0] and parts[1]:
+            files.append({"id": parts[0].strip(), "name": parts[1].strip(), "mimeType": ""})
+    return files
+
+
+def _parse_gdrive_ls_entries(raw_stdout: str) -> dict[str, str]:
+    """Parse gdrive readonly ls output into {name: id}."""
+    return {row["name"]: row["id"] for row in parse_gdrive_ls_output(raw_stdout)}
 
 
 def _extract_gdrive_upload_id(raw_stdout: str) -> str:
@@ -2439,9 +2574,13 @@ def cmd_drive_upload(args: argparse.Namespace) -> int:
             text=True,
             encoding="utf-8",
             errors="replace",
+            timeout=60,
         )
     except FileNotFoundError:
         print(f"gdrive CLI not found: {raw_bin}", file=sys.stderr)
+        return 1
+    except subprocess.TimeoutExpired:
+        print("gdrive readonly ls timed out after 60s.", file=sys.stderr)
         return 1
     if ls_res.returncode != 0:
         err_msg = (ls_res.stderr or ls_res.stdout or "gdrive readonly ls failed").strip()[:300]
@@ -2517,13 +2656,19 @@ def cmd_drive_upload(args: argparse.Namespace) -> int:
                         if existing_id
                         else [gdrive_exe, "mutate", "upload", str(target_path), "--parent", folder_id, "--json"]
                     )
-                    up_res = subprocess.run(
-                        cmd,
-                        capture_output=True,
-                        text=True,
-                        encoding="utf-8",
-                        errors="replace",
-                    )
+                    try:
+                        up_res = subprocess.run(
+                            cmd,
+                            capture_output=True,
+                            text=True,
+                            encoding="utf-8",
+                            errors="replace",
+                            timeout=180,
+                        )
+                    except subprocess.TimeoutExpired:
+                        failed += 1
+                        errors.append(f"{tid} ({upload_name}): gdrive upload timed out after 180s")
+                        break
 
                 if up_res.returncode == 0:
                     file_id = _extract_gdrive_upload_id(up_res.stdout) or existing_id
@@ -2754,6 +2899,299 @@ def cmd_export_deadlines(args: argparse.Namespace) -> int:
     return 0
 
 
+def _copy_clipboard_best_effort(text: str) -> bool:
+    """Copy text to system clipboard using OS tools when available."""
+    for cmd in (["clip"], ["pbcopy"], ["wl-copy"], ["xclip", "-selection", "clipboard"]):
+        exe = shutil.which(cmd[0])
+        if not exe:
+            continue
+        try:
+            proc = subprocess.run(
+                [exe, *cmd[1:]],
+                input=text,
+                text=True,
+                encoding="utf-8",
+                capture_output=True,
+                timeout=5,
+            )
+            if proc.returncode == 0:
+                return True
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return False
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    """Show strictness, source lock, quota, and custom instructions status."""
+    cdir_arg = str(getattr(args, "course_dir", "") or "").strip()
+    root_arg = str(getattr(args, "courses_root", "") or "").strip()
+    targets: list[Path] = []
+    if cdir_arg:
+        targets = [Path(cdir_arg).expanduser()]
+    else:
+        prof = load_user_profile()
+        root = Path(root_arg or str(prof.get("courses_root") or (Path.home() / "Documents" / "Brightspace-Courses"))).expanduser()
+        if root.is_dir():
+            targets = sorted(
+                p for p in root.iterdir()
+                if p.is_dir() and (p / "course_config.json").is_file() and (p / "manifest.json").is_file()
+            )
+    rows: list[dict[str, Any]] = []
+    for cdir in targets:
+        config, manifest = load_course_state(cdir)
+        lock = compute_lock_status(cdir)
+        inst = build_custom_instructions_bundle(cdir)
+        rows.append(
+            {
+                "course_dir": str(cdir),
+                "course_code": config.get("course_code", cdir.name),
+                "strictness_level": lock["strictness_level"],
+                "source_lock_mode": lock["lock_mode"],
+                "is_securely_locked": lock["is_securely_locked"],
+                "active_count": lock["active_count"],
+                "total_primary_count": lock["total_primary_count"],
+                "quota_status": lock["quota_status"],
+                "custom_instructions": {
+                    "char_count": inst["char_count"],
+                    "max_chars": inst["max_chars"],
+                    "hash": inst["hash"],
+                    "drift_detected": inst["drift_detected"],
+                    "length_mode": inst["length_mode"],
+                },
+            }
+        )
+    if getattr(args, "json", False):
+        print(json.dumps({"courses": rows}, indent=2, ensure_ascii=False))
+    elif not rows:
+        print("No synced course workspaces found.")
+    else:
+        for r in rows:
+            q = r["quota_status"]
+            print(
+                f"{r['course_code']}: strictness={r['strictness_level']} "
+                f"active={r['active_count']}/{r['total_primary_count']} "
+                f"rubric_met={q['met']} instructions={r['custom_instructions']['char_count']}/9500"
+            )
+    return 0
+
+
+def cmd_strictness(args: argparse.Namespace) -> int:
+    """Inspect or change strictness level and rubric quotas with provenance-loss confirmation."""
+    course_dir = Path(args.course_dir)
+    config, manifest = load_course_state(course_dir)
+    updated = migrate_strictness_config(config)
+
+    quotas = dict(updated["rubric_quotas"])
+    quota_changed = False
+    for flag, key in (
+        ("min_base", "min_base_papers"),
+        ("min_secondary", "min_secondary_refereed"),
+        ("min_total", "min_total_primary"),
+    ):
+        val = getattr(args, flag, None)
+        if val is not None:
+            quotas[key] = max(0, int(val))
+            quota_changed = True
+
+    target_level = str(getattr(args, "set_level", "") or "").strip()
+    if target_level:
+        updated, err = set_strictness_level(
+            updated,
+            target_level,
+            provenance_loss_confirmed=bool(getattr(args, "confirm_provenance_loss", False)),
+            rubric_quotas=quotas if quota_changed else None,
+        )
+        if err:
+            print(json.dumps({"error": err, "strictness_level": updated.get("strictness_level")}), file=sys.stderr)
+            return 2
+        save_json_atomic(course_dir / "course_config.json", updated)
+    elif quota_changed:
+        updated, err = set_strictness_level(
+            updated,
+            updated["strictness_level"],
+            rubric_quotas=quotas,
+        )
+        if err:
+            print(json.dumps({"error": err}), file=sys.stderr)
+            return 2
+        save_json_atomic(course_dir / "course_config.json", updated)
+
+    result = evaluate_rubric_quotas(updated, manifest)
+    result["provenance_loss_confirmed"] = updated["provenance_loss_confirmed"]
+    result["source_lock_mode"] = updated["source_lock_mode"]
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_sources(args: argparse.Namespace) -> int:
+    """List or toggle primary sources and smart Drive-aligned source groups."""
+    course_dir = Path(args.course_dir)
+    config, manifest = load_course_state(course_dir)
+    items = manifest.get("items", {})
+    subcmd = args.sources_cmd
+
+    if subcmd == "list":
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for tid, it in sorted(items.items()):
+            grp = resolve_source_group(it)
+            grouped.setdefault(grp, []).append(
+                {
+                    "topic_id": tid,
+                    "title": it.get("title", ""),
+                    "local_path": it.get("local_path", ""),
+                    "active_for_query": bool(it.get("active_for_query")),
+                    "is_primary_source": bool(it.get("is_primary_source")),
+                    "is_discovery_quarantined": is_discovery_quarantined(it),
+                }
+            )
+        print(json.dumps({"course_dir": str(course_dir), "groups": grouped}, indent=2, ensure_ascii=False))
+        return 0
+
+    active = not bool(getattr(args, "inactive", False))
+    changed = 0
+    if subcmd == "toggle":
+        tid = str(args.topic_id).strip()
+        if tid not in items:
+            print(f"Unknown topic_id: {tid}", file=sys.stderr)
+            return 1
+        item = items[tid]
+        if active:
+            ok, reason = is_item_nlm_supported(item)
+            if not ok:
+                print(reason, file=sys.stderr)
+                return 2
+        if item.get("active_for_query") != active:
+            item["active_for_query"] = active
+            changed += 1
+    elif subcmd == "group-toggle":
+        group = str(args.group).strip()
+        for it in items.values():
+            if resolve_source_group(it) != group and str(it.get("category") or "") != group:
+                continue
+            if active:
+                ok, _ = is_item_nlm_supported(it)
+                if not ok:
+                    continue
+            if it.get("active_for_query") != active:
+                it["active_for_query"] = active
+                changed += 1
+
+    if changed > 0:
+        manifest["updated_at"] = utc_now_iso()
+        save_json_atomic(course_dir / "manifest.json", manifest)
+        nlm_cfg = config.setdefault("sync", {}).setdefault("notebooklm", {})
+        if nlm_cfg.get("enabled"):
+            nlm_cfg["sources_dirty_chat_reset_needed"] = True
+            save_json_atomic(course_dir / "course_config.json", config)
+    print(json.dumps({"changed": changed, "active": active}, indent=2))
+    return 0
+
+
+def cmd_instructions(args: argparse.Namespace) -> int:
+    """Build or check status of <=9,500-char Configure Chat custom instructions."""
+    course_dir = Path(args.course_dir)
+    mode = str(getattr(args, "mode", "private_course") or "private_course")
+    length_mode = getattr(args, "length_mode", None) or None
+    if args.instructions_cmd == "status":
+        bundle = build_custom_instructions_bundle(
+            course_dir, max_chars=MAX_CUSTOM_INSTRUCTIONS_CHARS, mode=mode, length_mode=length_mode
+        )
+        meta = {k: v for k, v in bundle.items() if k != "instructions"}
+        print(json.dumps(meta, indent=2, ensure_ascii=False))
+        return 0
+
+    bundle = write_custom_instructions_file(
+        course_dir,
+        max_chars=MAX_CUSTOM_INSTRUCTIONS_CHARS,
+        mode=mode,
+        length_mode=length_mode,
+        mark_synced=bool(getattr(args, "mark_synced", False)),
+    )
+    copied = _copy_clipboard_best_effort(bundle["instructions"]) if getattr(args, "copy", False) else False
+    out = dict(bundle)
+    out["copied_to_clipboard"] = copied
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_studio(args: argparse.Namespace) -> int:
+    """List or safely read files under notes/study-sets/ (path-traversal and size capped)."""
+    course_dir = Path(args.course_dir).expanduser().resolve()
+    study_sets_root = (course_dir / "notes" / "study-sets").resolve()
+    viewable_exts = {".md", ".txt", ".csv", ".json", ".html"}
+    max_bytes = 120_000
+
+    if args.studio_cmd == "list":
+        outputs: list[dict[str, Any]] = []
+        if study_sets_root.is_dir():
+            for p in sorted(study_sets_root.rglob("*")):
+                if p.is_file() and p.suffix.lower() in viewable_exts:
+                    outputs.append(
+                        {
+                            "rel_path": p.relative_to(course_dir).as_posix(),
+                            "size_bytes": p.stat().st_size,
+                        }
+                    )
+        print(json.dumps({"course_dir": str(course_dir), "outputs": outputs}, indent=2))
+        return 0
+
+    rel = str(args.rel_path).strip()
+    target = (course_dir / rel).resolve()
+    if not target.is_relative_to(study_sets_root):
+        print("Refusing to read outside notes/study-sets/.", file=sys.stderr)
+        return 2
+    if not target.is_file():
+        print(f"Studio output not found: {rel}", file=sys.stderr)
+        return 1
+    raw = target.read_bytes()
+    truncated = len(raw) > max_bytes
+    print(
+        json.dumps(
+            {
+                "rel_path": rel,
+                "truncated": truncated,
+                "content": raw[:max_bytes].decode("utf-8", errors="replace"),
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def cmd_retrieve_plan(args: argparse.Namespace) -> int:
+    """Build mandatory Retrieve Full-Text PDF verification and retrieval plan."""
+    course_dir = Path(args.course_dir)
+    (course_dir / "sources" / "01-Base-Papers").mkdir(parents=True, exist_ok=True)
+    (course_dir / "sources" / "02-Secondary-Sources").mkdir(parents=True, exist_ok=True)
+    src = str(getattr(args, "input_file", "") or getattr(args, "text", "") or "").strip()
+    if not src:
+        print("Provide --input-file or --text.", file=sys.stderr)
+        return 1
+    plan = build_retrieve_plan(
+        course_dir,
+        src,
+        offline=bool(getattr(args, "offline", False)),
+        email=str(getattr(args, "email", "") or "").strip() or None,
+    )
+    print(json.dumps(plan, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_deep_research(args: argparse.Namespace) -> int:
+    """Run selective 3-tier Deep Research router with quarantined storage."""
+    course_dir = Path(args.course_dir)
+    result = run_deep_research(
+        course_dir,
+        args.topic,
+        tier=args.tier,
+        confirm_paid_api=bool(getattr(args, "confirm_paid_api", False)),
+        poll_timeout=int(getattr(args, "poll_timeout", 180)),
+    )
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Manage isolated Brightspace study workspaces and sync plans."
@@ -2854,6 +3292,62 @@ def build_parser() -> argparse.ArgumentParser:
     p_usage.add_argument("--resets-at", default="", help="Optional ISO reset timestamp.")
     p_usage.add_argument("--all-courses", action="store_true", help="Apply to sibling course workspaces too.")
 
+    p_status = sub.add_parser("status", help="Show workspace strictness, source lock, and instructions status.")
+    p_status.add_argument("--course-dir", default="", help="Optional single course workspace path.")
+    p_status.add_argument("--courses-root", default="", help="Optional courses root directory.")
+    p_status.add_argument("--json", action="store_true", help="Print structured JSON.")
+
+    p_strict = sub.add_parser("strictness", help="Inspect or change 3-level strictness and rubric quotas.")
+    p_strict.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    p_strict.add_argument("--set", dest="set_level", default="", choices=list(STRICTNESS_LEVELS) + [""], help="Target strictness level.")
+    p_strict.add_argument("--confirm-provenance-loss", action="store_true", help="Required confirmation when leaving level_3_locked.")
+    p_strict.add_argument("--min-base", type=int, default=None, help="Minimum base papers in 01-Base-Papers.")
+    p_strict.add_argument("--min-secondary", type=int, default=None, help="Minimum secondary refereed papers in 02-Secondary-Sources.")
+    p_strict.add_argument("--min-total", type=int, default=None, help="Minimum total active primary sources.")
+
+    p_src = sub.add_parser("sources", help="List or toggle primary sources and source groups.")
+    p_src.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    src_sub = p_src.add_subparsers(dest="sources_cmd", required=True)
+    src_sub.add_parser("list", help="List grouped sources.")
+    p_stog = src_sub.add_parser("toggle", help="Toggle one topic_id active_for_query.")
+    p_stog.add_argument("--topic-id", required=True, help="Manifest topic_id.")
+    p_stog.add_argument("--inactive", action="store_true", help="Set active_for_query=false instead of true.")
+    p_gtog = src_sub.add_parser("group-toggle", help="Bulk toggle sources by smart group.")
+    p_gtog.add_argument("--group", required=True, help="Group or category name.")
+    p_gtog.add_argument("--inactive", action="store_true", help="Set active_for_query=false instead of true.")
+
+    p_inst = sub.add_parser("instructions", help="Build or check Configure Chat custom instructions.")
+    p_inst.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    inst_sub = p_inst.add_subparsers(dest="instructions_cmd", required=True)
+    for cname in ("build", "status"):
+        sub_p = inst_sub.add_parser(cname, help=f"{cname.title()} custom instructions.")
+        sub_p.add_argument("--mode", default="private_course", choices=list(INSTRUCTION_MODES))
+        sub_p.add_argument("--length-mode", default="", choices=list(VALID_LENGTH_MODES) + [""])
+        if cname == "build":
+            sub_p.add_argument("--mark-synced", action="store_true", help="Record custom_instructions_synced_at.")
+            sub_p.add_argument("--copy", action="store_true", help="Best-effort copy to clipboard.")
+
+    p_studio = sub.add_parser("studio", help="List or read exported Studio files safely.")
+    p_studio.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    st_sub = p_studio.add_subparsers(dest="studio_cmd", required=True)
+    st_sub.add_parser("list", help="List viewable outputs under notes/study-sets/.")
+    p_stread = st_sub.add_parser("read", help="Read one Studio output file safely.")
+    p_stread.add_argument("--rel-path", required=True, help="Relative path under notes/study-sets/.")
+
+    p_ret = sub.add_parser("retrieve-plan", help="Verify references and plan full-text PDF retrieval.")
+    p_ret.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    p_ret.add_argument("--input-file", default="", help="Draft/text file containing candidate references.")
+    p_ret.add_argument("--text", default="", help="Inline text/DOI containing candidate references.")
+    p_ret.add_argument("--offline", action="store_true", help="Skip live CrossRef/OpenAlex/Unpaywall network lookups.")
+    p_ret.add_argument("--email", default="", help="Optional contact email for Unpaywall polite pool.")
+
+    p_dr = sub.add_parser("deep-research", help="Selective 3-tier Gemini Deep Research router.")
+    p_dr.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    p_dr.add_argument("--topic", required=True, help="Discovery topic.")
+    p_dr.add_argument("--tier", default="tier_1_consumer", choices=list(DEEP_RESEARCH_TIERS))
+    p_dr.add_argument("--confirm-paid-api", action="store_true", help="Required to execute paid tier_2_api HTTP calls.")
+    p_dr.add_argument("--poll-timeout", type=int, default=180, help="Interactions polling timeout in seconds.")
+
     return parser
 
 
@@ -2874,6 +3368,13 @@ def main(argv: list[str] | None = None) -> int:
         "record-nlm-usage": cmd_record_nlm_usage,
         "profile-init": cmd_profile_init,
         "profile-show": cmd_profile_show,
+        "status": cmd_status,
+        "strictness": cmd_strictness,
+        "sources": cmd_sources,
+        "instructions": cmd_instructions,
+        "studio": cmd_studio,
+        "retrieve-plan": cmd_retrieve_plan,
+        "deep-research": cmd_deep_research,
     }
     handler = handlers.get(args.command)
     return handler(args) if handler else 1

@@ -495,7 +495,9 @@ def _read_text_arg(text_arg: str | None, file_arg: str | None) -> str:
 def cmd_package(args: argparse.Namespace) -> int:
     wdir = Path(args.workspace).expanduser().resolve()
     state = load_gemini_state(wdir)
-    mode = args.mode or state.get("session_mode") or "continue"
+    mode_map = {"reuse": "continue", "fresh": "new"}
+    raw_mode = mode_map.get(args.mode, args.mode) if args.mode else None
+    mode = raw_mode or state.get("session_mode") or "continue"
     if mode not in VALID_SESSION_MODES:
         mode = "continue"
     active_thread = "" if mode == "new" else str(state.get("thread_url") or "")
@@ -633,9 +635,10 @@ def cmd_set_status(args: argparse.Namespace) -> int:
     if args.thread_url is not None:
         updates["thread_url"] = str(args.thread_url).strip()
     if args.mode is not None:
-        if args.mode not in VALID_SESSION_MODES:
+        mapped_mode = {"reuse": "continue", "fresh": "new"}.get(args.mode, args.mode)
+        if mapped_mode not in VALID_SESSION_MODES:
             raise ValueError(f"Invalid mode: {args.mode!r}")
-        updates["session_mode"] = args.mode
+        updates["session_mode"] = mapped_mode
     updated = save_gemini_state(wdir, updates)
     print(json.dumps(updated, indent=2))
     return 0
@@ -656,11 +659,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_pkg = sub.add_parser("package", help="Build and log a Gemini handoff packet")
-    p_pkg.add_argument("--workspace", default=".", help="Course or project workspace directory")
+    p_pkg.add_argument("--workspace", "--workspace-dir", dest="workspace", default=".", help="Course or project workspace directory")
     p_pkg.add_argument("--comments", required=True, help="User's rough feedback comments")
     p_pkg.add_argument("--output-text", default="", help="Previous AGY output snippet")
     p_pkg.add_argument("--input-file", default="", help="Optional file containing output/diff")
-    p_pkg.add_argument("--mode", choices=sorted(VALID_SESSION_MODES), default=None)
+    p_pkg.add_argument("--mode", choices=sorted(set(VALID_SESSION_MODES) | {"reuse", "fresh"}), default=None)
     p_pkg.add_argument("--triggers", action="append", default=None, help="Bare slash/@ triggers")
     p_pkg.add_argument("--max-chars", type=int, default=DEFAULT_MAX_CONTEXT_CHARS)
     p_pkg.add_argument("--context-label", default="", help="Optional label for snippet source")
@@ -669,7 +672,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pkg.set_defaults(func=cmd_package)
 
     p_rec = sub.add_parser("record-response", help="Sanitize and save Gemini's returned prompt")
-    p_rec.add_argument("--workspace", default=".", help="Course or project workspace directory")
+    p_rec.add_argument("--workspace", "--workspace-dir", dest="workspace", default=".", help="Course or project workspace directory")
     p_rec.add_argument("--entry-id", default="", help="History entry ID to update")
     p_rec.add_argument("--response-text", default="", help="Raw response text from Gemini")
     p_rec.add_argument("--response-file", default="", help="Optional file with raw response")
@@ -678,15 +681,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_rec.set_defaults(func=cmd_record_response)
 
     p_st = sub.add_parser("set-status", help="Update Gemini bridge status in workspace state")
-    p_st.add_argument("--workspace", default=".", help="Course or project workspace directory")
+    p_st.add_argument("--workspace", "--workspace-dir", dest="workspace", default=".", help="Course or project workspace directory")
     p_st.add_argument("--status", required=True, choices=sorted(VALID_STATUSES))
     p_st.add_argument("--message", default="", help="Short status text")
     p_st.add_argument("--thread-url", default=None, help="Optional Gemini thread URL")
-    p_st.add_argument("--mode", default=None, choices=sorted(VALID_SESSION_MODES))
+    p_st.add_argument("--mode", default=None, choices=sorted(set(VALID_SESSION_MODES) | {"reuse", "fresh"}))
     p_st.set_defaults(func=cmd_set_status)
 
     p_get = sub.add_parser("state", help="Print current Gemini bridge state and history")
-    p_get.add_argument("--workspace", default=".", help="Course or project workspace directory")
+    p_get.add_argument("--workspace", "--workspace-dir", dest="workspace", default=".", help="Course or project workspace directory")
     p_get.add_argument("--limit", type=int, default=5)
     p_get.set_defaults(func=cmd_state)
 

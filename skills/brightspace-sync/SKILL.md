@@ -1,6 +1,9 @@
 ---
 name: brightspace-sync
 description: Run Mandatory 3-Gate Screening on a Brightspace course, sort study files with auto-summaries and deadlines, refresh Study Sources, optionally build a Notion Course Hub, and prepare NotebookLM study workflows.
+argument-hint: "<BRIGHTSPACE_URL or .sync_staging path>"
+disable-model-invocation: true
+allowed-tools: Bash, Read, Write, Edit
 ---
 
 # Brightspace Sync
@@ -11,7 +14,8 @@ Use this skill whenever a student pastes a Brightspace course URL to build a cle
 
 ## Guardrails
 
-- **Strict Assessment Boundary:** Never open, scrape, download, or automate graded quizzes, exams, tests, surveys, or active timed assessments. Skip every `Quiz`, `Exam`, `Survey`, `ActivityType: 4`, `/d2l/lms/quizzing/`, or `quickLink?...type=quiz` topic during browser extraction; keep its metadata in `toc.json` so `course_sync.py` logs it as `excluded_assessment`.
+- **Strict Assessment & LTI Boundary:** Never open, scrape, download, or automate graded quizzes, exams, tests, surveys, Gradescope, Crowdmark, Mobius, WeBWorK, Pearson, McGraw-Hill, Wiley, or graded `/lti/` links. Keep their metadata in `toc.json` so `course_sync.py` logs them as `excluded_assessment` while preserving Kaltura lecture recordings and readings.
+- **Honor View-Only PDF Controls:** When a professor disables the Brightspace Download button on an inline PDF viewer, never bypass it or inspect `<iframe>` source URLs to extract protected files; record the topic as `needs_manual_action` in `sync_report.md`.
 - **No Credentials in Files:** Never save cookies, bearer tokens, or passwords to disk. Authentication happens interactively in the user's browser session.
 - **No Course Files in Plugin Repo:** Store all scraped files inside the target course workspace outside this plugin repository.
 
@@ -33,27 +37,24 @@ python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py in
 
 After `init` creates `<course_dir>` (`<COURSE_CODE>/`), remind first-time users to open that `<COURSE_CODE>/` folder as its own Antigravity project (`File -> Open Folder`) when studying that course so **Study Sources**, `manifest.json`, `course_config.json`, and `AGENTS.md` stay isolated per course.
 
-## Step 3: Screen 1 (Pre-Download TOC Gate) + Browser Downloads
+## Step 3: Screen 1 (Pre-Download TOC Gate) + Browser or Staging Ingestion
 
-Invoke the `browser` subagent with `Model: "flash"`:
+Pick the path matching the active platform:
+- **Antigravity (`browser` subagent with `Model: "flash"`):** Open `<BRIGHTSPACE_URL>` (pausing cleanly for SSO/2FA), fetch `toc.json` to `<course_dir>/.sync_staging/toc.json`, run `screen-toc --table`, and download only eligible, downloadable files.
+- **Claude Code / Fallback (`.sync_staging/` or optional GA Claude in Chrome):** Place downloaded Brightspace files in `<course_dir>/.sync_staging/downloads/` and `toc.json` in `<course_dir>/.sync_staging/toc.json` (or gather non-assessment downloads when Claude in Chrome is already connected interactively), then run `screen-toc --table`.
 
-1. **Open & Authenticate:** Open `<BRIGHTSPACE_URL>`. If redirected to SSO or 2FA login, pause cleanly and ask the user to sign in inside the browser window, then resume.
-2. **Fetch TOC (Tier 1 -> Tier 2):**
-   - **Tier 1:** `page.goto("${origin}/d2l/api/le/1.40/${orgUnitId}/content/toc")` (fallback `1.34`, `1.28`).
-   - **Tier 2:** If all API versions return 401/403/404, open `${origin}/d2l/le/content/${orgUnitId}/Home` (or `/d2l/le/lessons/${orgUnitId}/...`), expand the module tree, and extract `{"Modules": [{"Title": ..., "Modules": [], "Topics": [{"TopicId": ..., "Title": ..., "TypeIdentifier": ..., "Url": ..., "LastModifiedDate": ...}]}]}`.
-   Save the full `toc.json` to `<course_dir>/.sync_staging/toc.json`.
-3. **Run Mandatory Screen 1 before downloading files:**
+1. **Run Mandatory Screen 1 before downloading files:**
    ```bash
    python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py screen-toc \
      --course-dir "<course_dir>" \
      --toc "<course_dir>/.sync_staging/toc.json" \
      --table
    ```
-   Confirm quiz/exam exclusions and skip raw video files (`.mp4`, `.mov`, `.mkv`, etc.) unless the user asked for `--include-videos`.
-4. **Download Eligible Files & Extract HTML Pages (`browser` subagent):**
-   - **Direct File Topics & Embedded `/content/enforced/` Links:** Trigger Brightspace's native Download action (captured into the browser's downloads folder). If a professor disabled the Download button on an inline PDF viewer, inspect the embedded `<iframe>` `#document` source URL directly to download the raw PDF.
-   - **HTML Content Topics:** Note that Brightspace Lessons often stores lesson text and attachments inside `Module.Description.Html` (which `course_sync.py` already extracts automatically from `toc.json`). For standalone `.html` topics, capture page HTML into `<course_dir>/.sync_staging/html/<TopicId>.html`.
-   - **External Links / LTI Tools:** Leave in `toc.json` for `course_sync.py` to log.
+   Confirm quiz/exam/LTI exclusions and skip raw video files (`.mp4`, `.mov`, `.mkv`, etc.) unless the user asked for `--include-videos`.
+2. **Download Eligible Files & Extract HTML Pages:**
+   - **Direct File Topics & Embedded `/content/enforced/` Links:** Trigger Brightspace's native Download button only when enabled. If the Download button is disabled on an inline PDF viewer, do NOT attempt an iframe bypass; leave the topic for manual review so `ingest` logs it under `needs_manual_action` in `sync_report.md`.
+   - **HTML Content Topics:** Brightspace Lessons stores lesson text and attachments inside `Module.Description.Html` (extracted automatically from `toc.json`). For standalone `.html` topics, save page HTML into `<course_dir>/.sync_staging/html/<TopicId>.html`.
+   - **External Links / LTI Tools:** Leave in `toc.json` for `course_sync.py` to log or exclude safely.
 
 ## Step 4: Screen 2 (Integrity Gate) + Screen 3 (Sort, Lock, Summaries & Deadlines)
 
