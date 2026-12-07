@@ -21,26 +21,24 @@ Read `<course_dir>/course_config.json`. Check:
 
 If the requested target (`google_drive` or `notebooklm`) has `enabled: false`, ask the user to confirm enabling it (and confirm the Drive folder name or NotebookLM notebook name/URL), then update `course_config.json`.
 
-## Step 2: Single-Folder Google Drive Sync (`gdrive` CLI)
+## Step 2: Single-Folder Google Drive Sync (`course_sync.py drive-upload`)
 
-1. Generate the pending Drive sync list:
+For courses with 15+ files, you can delegate Steps 2 and 3 to the `brightspace-sync-worker` subagent so upload state stays out of the main chat context.
+
+1. Check opt-in and pending items:
    ```bash
    python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py sync-plan \
      --course-dir "<course_dir>" \
      --target google_drive
    ```
-   *(All course sources live inside one `<COURSE_CODE>` Google Drive folder instead of splitting into separate in-use/out-of-use buckets. If exit code is `2`, cloud sync for Google Drive is not enabled; stop and confirm opt-in first.)*
-2. Inspect existing Drive folders with `gdrive readonly ls` to locate or create the single `<COURSE_CODE>` folder using `gdrive mutate mkdir`. Save `folder_id` in `course_config.json` under `sync.google_drive.folder_id`.
-3. For each planned item in `items`:
-   - Upload the local file as `drive_upload_name` into the single `<COURSE_CODE>` folder.
-   - Record the sync in `manifest.json` using the returned Drive file ID:
-     ```bash
-     python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py mark-synced \
-       --course-dir "<course_dir>" \
-       --target google_drive \
-       --topic-id "<topic_id>" \
-       --remote-id "<drive_file_id>"
-     ```
+   *(All course sources live inside one `<COURSE_CODE>` Google Drive folder. If exit code is `2`, cloud sync for Google Drive is not enabled; stop and confirm opt-in first.)*
+2. If `sync.google_drive.folder_id` is empty, inspect existing Drive folders with `gdrive readonly ls <root_folder_id> --max 0 --json` (note: `gdrive readonly ls --json` returns a top-level JSON array, not `{files: [...]}`) to locate or create the single `<COURSE_CODE>` folder using `gdrive mutate mkdir`. Save `folder_id` in `course_config.json` under `sync.google_drive.folder_id`.
+3. Run the resilient batch uploader in one command (set `NotificationTimeoutSeconds: 300` for batches of 50+ files or >500 MB):
+   ```bash
+   python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py drive-upload \
+     --course-dir "<course_dir>"
+   ```
+   `drive-upload` queries `gdrive readonly ls <folder_id> --max 0 --json`, skips files already present in Drive (recording their existing file IDs), stages `P_<module>_<file>.md` names cleanly, retries HTTP `403`/`429` (`RATE_LIMIT_EXCEEDED`) with `5s, 15s, 30s` backoff, and saves `manifest.json` atomically even if interrupted. If a `gdrive mutate` sandbox policy denial appears, request `ask_custom_permission` once for `gdrive.write({"id":"*"})` and re-run `drive-upload`.
 
 ## Step 3: NotebookLM Sync (`notebooklm` MCP)
 
@@ -56,15 +54,14 @@ If the requested target (`google_drive` or `notebooklm`) has `enabled: false`, a
 4. Link/upload **strictly sequentially** (one `source_add` call at a time, never parallel on the shared Add Sources dialog) for the files in `items`:
    - Prefer `source_add(source_type="google_drive", url=item["drive_url"], title=item["drive_upload_name"])` when `drive_url` is present (avoids MCP local-path allowlist errors).
    - For `.md` lesson pages (or if Drive link is unavailable), use `source_add(source_type="text", title=..., text=<markdown body>)`.
-   - Call `source_list` to resolve each uploaded `source_id`, then mark each synced:
+   - Call `source_list` once after adding the batch to resolve each uploaded `source_id`, then update `manifest.json` in a single call using `--batch-json` (pass `-` for stdin or a JSON file path of `[{"topic_id": "...", "remote_id": "..."}]`):
      ```bash
      python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py mark-synced \
        --course-dir "<course_dir>" \
        --target notebooklm \
-       --topic-id "<topic_id>" \
-       --remote-id "<source_id>"
+       --batch-json "<batch_updates.json>"
      ```
-   *(Tip: for 30+ sources, you can also open the flat `NotebookLM-Sources/` folder inside NotebookLM's Add Sources -> Drive dialog and press `Ctrl+A` in 1 click, then match IDs from `source_list`.)*
+   *(Tip: for 30+ sources, you can also open the single `<COURSE_CODE>` folder inside NotebookLM's Add Sources -> Drive dialog and press `Ctrl+A` in 1 click, then match IDs from `source_list` and record them with `--batch-json`.)*
 5. For any items listed in `to_remove` (unchecked or no longer eligible while still indexed in NotebookLM), remove them remotely using `source_delete` (by `source_id` = `notebooklm_source_id` or `source_name` fallback) and record removal:
    ```bash
    python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py mark-synced \

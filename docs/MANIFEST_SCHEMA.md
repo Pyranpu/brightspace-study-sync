@@ -17,9 +17,7 @@ Stored at `<course_dir>/course_config.json`. Controls course metadata, source lo
 | `org_unit_id` | string | Brightspace numeric OrgUnit ID (as string, or empty string if unknown). |
 | `source_lock_mode` | string | Enum: `"strict_notebooklm"`, `"local_and_notebooklm"`, `"local_only"`. |
 | `sync.google_drive.enabled` | boolean | Opt-in flag for Google Drive sync (default `false`). |
-| `sync.google_drive.folder_id` | string or null | Target Google Drive root folder ID. |
-| `sync.google_drive.nlm_folder_id` | string or null | Flat `NotebookLM-Sources/` Drive folder ID for 1-click import or sequential linking. |
-| `sync.google_drive.extra_folder_id` | string or null | Categorized `Extra-Not-In-Notebook/` Drive folder ID. |
+| `sync.google_drive.folder_id` | string or null | Single target `<COURSE_CODE>` Google Drive folder ID. |
 | `sync.google_drive.folder_name` | string | Target Google Drive folder name. |
 | `sync.notebooklm.enabled` | boolean | Opt-in flag for NotebookLM sync (default `false`). |
 | `sync.notebooklm.notebook_id` | string or null | NotebookLM notebook ID. |
@@ -136,7 +134,7 @@ All commands use Python 3 standard library only.
 
 ### `init`
 
-Scaffolds `<root>/<COURSE_CODE>/` (default root: `~/Documents/Brightspace-Courses`) with `sources/00-Course-Info/` through `sources/99-Unsorted/`, `pages/`, `pages/links/`, `notes/`, `style-guides/`, `course_config.json`, `manifest.json`, `AGENTS.md`, `CLAUDE.md`, and `.gitignore`.
+Scaffolds `<root>/<COURSE_CODE>/` (default root: `~/Documents/Brightspace-Courses`) with `sources/00-Course-Info/` through `sources/99-Unsorted/`, `pages/`, `pages/links/`, `notes/`, `style-guides/`, `course_config.json`, `manifest.json`, `AGENTS.md`, `CLAUDE.md`, `.claude/commands/*.md`, `.claude/agents/*.md`, and `.gitignore`.
 
 ```bash
 python scripts/course_sync.py init \
@@ -149,7 +147,7 @@ python scripts/course_sync.py init \
 
 ### `ingest`
 
-Parses raw D2L LE TOC JSON (`{"Modules": [...]}`) or normalized DOM-fallback JSON, excludes assessments, converts HTML topics to Markdown, classifies and renames downloaded files, updates `manifest.json` atomically, and writes `sync_report.md`.
+Parses raw D2L LE TOC JSON (`{"Modules": [...]}`) or normalized DOM-fallback JSON, excludes assessments, converts HTML topics (and `.html.zip` / `.htm.zip` bundles unless `--keep-raw-html-zips` is passed) to Markdown, classifies and renames downloaded files, updates `manifest.json` atomically, and writes `sync_report.md`.
 
 ```bash
 python scripts/course_sync.py ingest \
@@ -157,6 +155,8 @@ python scripts/course_sync.py ingest \
   --toc <toc.json> \
   [--downloads-dir <dir>] \
   [--html-dir <dir>] \
+  [--include-videos] \
+  [--keep-raw-html-zips] \
   [--dry-run]
 ```
 
@@ -174,7 +174,7 @@ Category prefixes used by deterministic renaming:
 
 ### `sync-plan`
 
-Outputs a JSON object `{"target": ..., "course_code": ..., "count": ..., "items": [...]}` of pending items for the requested target. When `target` is `"google_drive"`, includes `nlm_bucket_count`, `extra_bucket_count`, and per-item `drive_bucket`, `drive_subpath`, and collision-free `drive_upload_name`. When `target` is `"notebooklm"`, includes `remove_count`, `to_remove`, per-item `drive_url`, `total_eligible_active`, `recommended_max_sources`, and `over_source_cap`, and writes `<course_dir>/notebooklm_custom_instructions.txt` (<= 10,000 characters). If `sync.<target>.enabled` is `false`, prints an opt-in message and exits with status code `2`.
+Outputs a JSON object `{"target": ..., "course_code": ..., "count": ..., "items": [...]}` of pending items for the requested target. When `target` is `"google_drive"`, includes `single_folder: true`, `folder_id`, and per-item collision-free `drive_upload_name` (`P_<module>_<file>.md` for `pages/`). When `target` is `"notebooklm"`, includes `remove_count`, `to_remove`, per-item `drive_url`, `total_eligible_active`, `recommended_max_sources`, and `over_source_cap`, and writes `<course_dir>/notebooklm_custom_instructions.txt` (<= 10,000 characters). If `sync.<target>.enabled` is `false`, prints an opt-in message and exits with status code `2`.
 
 ```bash
 python scripts/course_sync.py sync-plan \
@@ -197,7 +197,7 @@ python scripts/course_sync.py record-nlm-usage \
 
 ### `mark-synced`
 
-Updates `drive_synced_sha256` (`drive_file_id`) or `notebooklm_synced_sha256` (`notebooklm_source_id`) for a `topic_id`, clears sync fields on `--removed`, or resets `sources_dirty_chat_reset_needed` with `--clear-chat-reset`.
+Updates `drive_synced_sha256` (`drive_file_id`) or `notebooklm_synced_sha256` (`notebooklm_source_id`) for a single `--topic-id` or a batch `--batch-json` list (`[{"topic_id", "remote_id", "removed"}]` or `-` for stdin), clears sync fields on `--removed`, or resets `sources_dirty_chat_reset_needed` with `--clear-chat-reset`.
 
 ```bash
 python scripts/course_sync.py mark-synced \
@@ -205,8 +205,22 @@ python scripts/course_sync.py mark-synced \
   --target <google_drive|notebooklm> \
   [--topic-id <id>] \
   [--remote-id <id>] \
+  [--batch-json <path|->] \
   [--removed] \
   [--clear-chat-reset]
+```
+
+### `drive-upload`
+
+Uploads pending primary files from `manifest.json` into the single `<COURSE_CODE>` Google Drive folder using `gdrive readonly ls <folder_id> --max 0 --json` to skip already-uploaded filenames, retries HTTP `403`/`429` rate limits (`5s, 15s, 30s` by default), stops cleanly on sandbox policy denials, and saves `manifest.json` atomically even on partial runs.
+
+```bash
+python scripts/course_sync.py drive-upload \
+  --course-dir <dir> \
+  [--folder-id <id>] \
+  [--dry-run] \
+  [--max-retries 3] \
+  [--retry-delays 5,15,30]
 ```
 
 ### `report`

@@ -2,6 +2,21 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.5.0] - 2026-12-07
+
+### Added
+- **Resilient Bulk Google Drive Uploader (`scripts/course_sync.py drive-upload`, `skills/course-cloud-sync/SKILL.md`):** Added a single-command `drive-upload` subcommand that runs `gdrive readonly ls <folder_id> --max 0 --json` (handling both top-level JSON arrays and `{files: [...]}`), skips already-uploaded filenames while recording their Drive IDs, stages `P_<module>_<file>.md` names cleanly, retries HTTP `403`/`429` (`RATE_LIMIT_EXCEEDED`) with `5s, 15s, 30s` backoff, stops immediately on sandbox policy denials, and saves `manifest.json` atomically even on partial runs.
+- **Automatic `.html.zip` / `.htm.zip` Unpacking (`scripts/course_sync.py ingest`, `skills/brightspace-sync/SKILL.md`):** Automatically extracts primary HTML content from Brightspace `.html.zip` bundles to clean Markdown under `pages/` (dropping multi-hundred-MB media blobs unless `--keep-raw-html-zips` is passed), while preserving regular `.zip` archives in `sources/`.
+- **Batch `mark-synced` (`scripts/course_sync.py mark-synced --batch-json`):** Added `--batch-json <path|->` so multi-file NotebookLM or Drive sync runs update `manifest.json` (and `sources_dirty_chat_reset_needed`) in a single command instead of per-file subprocesses.
+- **Reusable Plugin Subagents (`agents/`, `extensions/claude-code/.claude/agents/`):** Added `brightspace-sync-worker` and `brightspace-study-prep` subagents for Antigravity and scaffolded Claude Code parity versions automatically during `course_sync.py init`.
+
+### Changed
+- **Single-Folder Drive & Subagent Docs (`README.md`, `docs/MANIFEST_SCHEMA.md`, `extensions/claude-code/CLAUDE.md`, `extensions/claude-code/.claude/commands/drive-split.md`, `scripts/course_sync.py`):** Cleaned up stale 2-bucket Google Drive references across docs, `AGENTS.md` templates, and Claude Code slash commands, and documented `NotificationTimeoutSeconds: 300` for 50+ file Drive uploads.
+- **`plugin.json` Card Alignment:** Updated `version` to `0.5.0` and trimmed `suggestedPrompts` to 3 prompts to match Antigravity's card limit.
+
+### Verified
+- Full `unittest` suite (`22/22` passing across `tests/test_brightspace_sync.py` and `tests/test_study_panel_mcp.py` including `.html.zip` unpacking, `--keep-raw-html-zips`, `mark-synced --batch-json`, mocked `drive-upload` `--max 0` resume + `403` retry backoff, and `.claude/agents/` scaffolding), JSON syntax on `plugin.json`, zero em dashes across modified files, and `/ponytail-review` diff audit.
+
 ## [0.4.1] - 2026-12-07
 
 ### Added

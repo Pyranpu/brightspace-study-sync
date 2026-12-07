@@ -959,6 +959,188 @@ class CourseSyncTests(unittest.TestCase):
         self.assertEqual(lock["last_usage"]["five_hour_used_pct"], 12.5)
         self.assertEqual(lock["last_usage"]["weekly_used_pct"], 25.0)
 
+    def test_v050_html_zip_extraction_batch_mark_synced_drive_upload_and_claude_agents(self) -> None:
+        course_dir = self._init_course("TST500")
+
+        # 1. Verify .claude/agents/ parity files are scaffolded on init
+        for agent_file in ("brightspace-sync-worker.md", "brightspace-study-prep.md"):
+            self.assertTrue((course_dir / ".claude" / "agents" / agent_file).is_file(), f"Missing {agent_file}")
+
+        # 2. Verify .html.zip unpacks to Markdown while normal .zip stays binary in sources/
+        dl_dir = self.tmp / "dl_v050"
+        dl_dir.mkdir(parents=True, exist_ok=True)
+        html_zip = dl_dir / "lecture_notes.html.zip"
+        with zipfile.ZipFile(html_zip, "w") as zf:
+            zf.writestr("__MACOSX/._index.html", b"junk")
+            zf.writestr("sub/nested.html", "<html><body><p>Nested</p></body></html>")
+            zf.writestr("index.html", "<html><body><h1>Week 1 Lesson</h1><p>Core concepts.</p></body></html>")
+            zf.writestr("media/lecture.mp4", b"fake-video-blob")
+
+        normal_zip = dl_dir / "starter_code.zip"
+        with zipfile.ZipFile(normal_zip, "w") as zf:
+            zf.writestr("main.py", "print('hello')\n")
+
+        pdf_file = dl_dir / "intro.pdf"
+        make_minimal_pdf(pdf_file, "Intro Slides")
+
+        toc_path = self.tmp / "toc_v050.json"
+        toc_data = {
+            "Modules": [
+                {
+                    "Title": "Week 1",
+                    "Modules": [],
+                    "Topics": [
+                        {
+                            "TopicId": "501",
+                            "Title": "Week 1 Lesson",
+                            "TypeIdentifier": "File",
+                            "Url": "/content/enforced/lecture_notes.html.zip",
+                            "LastModifiedDate": "2026-12-07T00:00:00Z",
+                        },
+                        {
+                            "TopicId": "502",
+                            "Title": "Starter Code",
+                            "TypeIdentifier": "File",
+                            "Url": "/content/enforced/starter_code.zip",
+                            "LastModifiedDate": "2026-12-07T00:00:00Z",
+                        },
+                        {
+                            "TopicId": "503",
+                            "Title": "Intro Slides",
+                            "TypeIdentifier": "File",
+                            "Url": "/content/enforced/intro.pdf",
+                            "LastModifiedDate": "2026-12-07T00:00:00Z",
+                        },
+                    ],
+                }
+            ]
+        }
+        toc_path.write_text(json.dumps(toc_data), encoding="utf-8")
+
+        rc_ing, _ = self._run_cli([
+            "ingest",
+            "--course-dir", str(course_dir),
+            "--toc", str(toc_path),
+            "--downloads-dir", str(dl_dir),
+        ])
+        self.assertEqual(rc_ing, 0)
+        _, manifest = course_sync.load_course_state(course_dir)
+        item_html_zip = manifest["items"]["501"]
+        self.assertEqual(item_html_zip["status"], "extracted_html")
+        self.assertTrue(item_html_zip["local_path"].startswith("pages/"))
+        self.assertTrue(item_html_zip["local_path"].endswith(".md"))
+        self.assertTrue(item_html_zip["active_for_query"])
+        md_text = (course_dir / item_html_zip["local_path"]).read_text(encoding="utf-8")
+        self.assertIn("Core concepts.", md_text)
+        self.assertNotIn("Nested", md_text)
+
+        item_code_zip = manifest["items"]["502"]
+        self.assertEqual(item_code_zip["status"], "downloaded")
+        self.assertTrue(item_code_zip["local_path"].startswith("sources/"))
+        self.assertTrue(item_code_zip["local_path"].endswith(".zip"))
+
+        # Also test --keep-raw-html-zips on a fresh course
+        course_raw = self._init_course("RAW500")
+        rc_raw, _ = self._run_cli([
+            "ingest",
+            "--course-dir", str(course_raw),
+            "--toc", str(toc_path),
+            "--downloads-dir", str(dl_dir),
+            "--keep-raw-html-zips",
+        ])
+        self.assertEqual(rc_raw, 0)
+        _, raw_manifest = course_sync.load_course_state(course_raw)
+        self.assertEqual(raw_manifest["items"]["501"]["status"], "downloaded")
+        self.assertTrue(raw_manifest["items"]["501"]["local_path"].endswith(".zip"))
+
+        # 3. Verify mark-synced --batch-json updates multiple items + dirty flag
+        cfg_path = course_dir / "course_config.json"
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg["sync"]["google_drive"]["enabled"] = True
+        cfg["sync"]["google_drive"]["folder_id"] = "drv_folder_500"
+        cfg["sync"]["notebooklm"]["enabled"] = True
+        cfg["sync"]["notebooklm"]["sources_dirty_chat_reset_needed"] = False
+        cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+        batch_path = self.tmp / "batch_nlm.json"
+        batch_path.write_text(
+            json.dumps([
+                {"topic_id": "501", "remote_id": "nlm_501"},
+                {"topic_id": "503", "remote_id": "nlm_503"},
+                {"topic_id": "missing_999", "remote_id": "ignored"},
+            ]),
+            encoding="utf-8",
+        )
+        rc_batch, batch_out = self._run_cli([
+            "mark-synced",
+            "--course-dir", str(course_dir),
+            "--target", "notebooklm",
+            "--batch-json", str(batch_path),
+        ])
+        self.assertEqual(rc_batch, 0)
+        self.assertIn("Batch updated 2 item(s)", batch_out)
+        cfg_after, man_after = course_sync.load_course_state(course_dir)
+        self.assertEqual(man_after["items"]["501"]["notebooklm_source_id"], "nlm_501")
+        self.assertEqual(man_after["items"]["503"]["notebooklm_source_id"], "nlm_503")
+        self.assertTrue(cfg_after["sync"]["notebooklm"]["sources_dirty_chat_reset_needed"])
+
+        # 4. Verify drive-upload handles --max 0 top-level array, skips existing, retries 403, stages P_ name
+        existing_pdf_name = Path(man_after["items"]["503"]["local_path"]).name
+        state_file = self.tmp / "mock_gdrive_state.json"
+        state_file.write_text(json.dumps({"attempts": 0, "uploads": []}), encoding="utf-8")
+        mock_py = self.tmp / "mock_gdrive.py"
+        mock_py.write_text(
+            f"""import json, pathlib, sys
+state_p = pathlib.Path({repr(str(state_file))})
+state = json.loads(state_p.read_text(encoding='utf-8'))
+args = sys.argv[1:]
+if args[:2] == ['readonly', 'ls']:
+    assert '--max' in args and '0' in args and '--json' in args, args
+    print(json.dumps([{{'id': 'existing_drv_503', 'name': {repr(existing_pdf_name)}}}]))
+    sys.exit(0)
+if args[:2] == ['mutate', 'upload']:
+    state['attempts'] += 1
+    up_name = pathlib.Path(args[2]).name
+    if state['attempts'] == 1:
+        state_p.write_text(json.dumps(state), encoding='utf-8')
+        sys.stderr.write('Error 403: RATE_LIMIT_EXCEEDED\\n')
+        sys.exit(1)
+    state['uploads'].append(up_name)
+    state_p.write_text(json.dumps(state), encoding='utf-8')
+    print(json.dumps({{'id': f'drv_{{up_name}}'}}))
+    sys.exit(0)
+sys.exit(2)
+""",
+            encoding="utf-8",
+        )
+        if os.name == "nt":
+            mock_bin = self.tmp / "mock_gdrive.cmd"
+            mock_bin.write_text(f'@echo off\n"{sys.executable}" "{mock_py}" %*\n', encoding="utf-8")
+        else:
+            mock_bin = self.tmp / "mock_gdrive.sh"
+            mock_bin.write_text(f'#!/bin/sh\n"{sys.executable}" "{mock_py}" "$@"\n', encoding="utf-8")
+            mock_bin.chmod(0o755)
+
+        rc_drv, drv_out = self._run_cli([
+            "drive-upload",
+            "--course-dir", str(course_dir),
+            "--retry-delays", "0,0",
+            "--gdrive-bin", str(mock_bin),
+        ])
+        self.assertEqual(rc_drv, 0, drv_out)
+        summary = json.loads(drv_out)
+        self.assertEqual(summary["skipped_existing"], 1)
+        self.assertEqual(summary["uploaded"], 2)
+        self.assertEqual(summary["failed"], 0)
+        self.assertEqual(summary["remaining"], 0)
+
+        final_state = json.loads(state_file.read_text(encoding="utf-8"))
+        self.assertEqual(final_state["attempts"], 3)  # 1st failed with 403, then 2 succeeded
+        self.assertIn("P_week-1_week-1-lesson.md", final_state["uploads"])
+        _, final_man = course_sync.load_course_state(course_dir)
+        self.assertEqual(final_man["items"]["503"]["drive_file_id"], "existing_drv_503")
+        self.assertEqual(final_man["items"]["501"]["drive_file_id"], "drv_P_week-1_week-1-lesson.md")
+
 
 if __name__ == "__main__":
     unittest.main()

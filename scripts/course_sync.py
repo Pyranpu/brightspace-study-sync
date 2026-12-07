@@ -12,8 +12,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 from typing import Any
 from urllib.parse import unquote, urlparse
 import xml.etree.ElementTree as ET
@@ -182,16 +184,18 @@ def validate_downloaded_file(path: Path) -> tuple[bool, str]:
         return False, f"Unreadable download ({exc})"
 
     ext = path.suffix.lower()
+    if ext in {".docx", ".pptx", ".xlsx", ".zip"}:
+        if not (head.startswith(b"PK\x03\x04") or head.startswith(b"PK\x05\x06")):
+            return False, f"Invalid ZIP/Office header for {ext}"
+        return True, "ok"
+    if ext == ".pdf":
+        if not head.lstrip().startswith(b"%PDF-"):
+            return False, "Missing %PDF- header"
+        return True, "ok"
     head_low = head.lstrip().lower()
     html_markers = (b"<!doctype html", b"<html", b"<head", b"<title>sign in", b"shibboleth", b"microsoftonline")
     if ext not in {".html", ".htm", ".md", ".txt"} and any(m in head_low for m in html_markers):
         return False, "HTML login/SSO redirect captured instead of file"
-    if ext == ".pdf" and not head.lstrip().startswith(b"%PDF-"):
-        return False, "Missing %PDF- header"
-    if ext in {".docx", ".pptx", ".xlsx", ".zip"} and not (
-        head.startswith(b"PK\x03\x04") or head.startswith(b"PK\x05\x06")
-    ):
-        return False, f"Invalid ZIP/Office header for {ext}"
     return True, "ok"
 
 
@@ -413,6 +417,29 @@ def html_to_markdown(html_text: str) -> str:
     parser.feed(html_text)
     parser.close()
     return parser.get_markdown()
+
+
+def _extract_html_from_zip(zip_path: Path) -> str | None:
+    """Extract primary HTML content from a Brightspace .html.zip bundle."""
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            candidates = [
+                info
+                for info in zf.infolist()
+                if not info.is_dir()
+                and not info.filename.startswith("__MACOSX/")
+                and info.filename.lower().endswith((".html", ".htm"))
+            ]
+            if not candidates:
+                return None
+            chosen = min(
+                candidates,
+                key=lambda info: (1 if "/" in info.filename.strip("/") else 0, -info.file_size),
+            )
+            raw_html = zf.read(chosen.filename).decode("utf-8", errors="replace")
+            return raw_html if raw_html.strip() else None
+    except (OSError, zipfile.BadZipFile):
+        return None
 
 
 def _extract_docx_title(path: Path) -> str:
@@ -900,6 +927,76 @@ def export_deadlines(
     return len(entries)
 
 
+def _ingest_html_item(
+    course_dir: Path,
+    topic: dict[str, Any],
+    prev: dict[str, Any],
+    raw_html: str,
+    orig_html_name: str,
+    now: str,
+    reserved_paths: dict[Path, str],
+    dry_run: bool,
+) -> tuple[dict[str, Any], bool, str]:
+    """Convert HTML content to Markdown under pages/ and build its manifest record."""
+    tid = topic["topic_id"]
+    t_type = topic["type_identifier"]
+    t_url = topic["url"]
+    mod_path = topic["module_path"]
+    mod_title = mod_path.split(" / ")[-1]
+    prev_locked = bool(prev.get("locked", False))
+
+    md_body = html_to_markdown(raw_html)
+    frontmatter = "\n".join(
+        [
+            "---",
+            f"title: {_yaml_quote(topic['title'])}",
+            f"module: {_yaml_quote(mod_path)}",
+            f"topic_id: {_yaml_quote(tid)}",
+            f"source_url: {_yaml_quote(t_url)}",
+            f"synced_at: {_yaml_quote(now)}",
+            "---",
+            "",
+        ]
+    )
+    md_bytes = (frontmatter + md_body).encode("utf-8")
+    sha = compute_sha256_bytes(md_bytes)
+
+    mod_slug = slugify(mod_title, fallback="module")
+    base_md = "index.md" if t_type == "ModuleDescription" else f"{slugify(topic['title'], fallback=f'topic-{tid}')}.md"
+    rel_path, dest_path, cat = _resolve_target_path(
+        course_dir, prev, sha, course_dir / "pages" / mod_slug, base_md, reserved_paths, tid, "pages"
+    )
+    reserved_paths[dest_path] = tid
+    if not dry_run and (prev.get("sha256") != sha or not dest_path.exists()):
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        dest_path.write_bytes(md_bytes)
+    changed = prev.get("sha256") != sha
+
+    record = {
+        "topic_id": tid,
+        "module_path": mod_path,
+        "title": topic["title"],
+        "type_identifier": t_type or "Html",
+        "status": "extracted_html",
+        "category": cat,
+        "original_filename": orig_html_name,
+        "local_path": rel_path,
+        "source_url": t_url,
+        "sha256": sha,
+        "last_modified": topic["last_modified"],
+        "synced_at": now,
+        "locked": prev_locked,
+        "active_for_query": prev.get("active_for_query", True),
+        "is_primary_source": True,
+        "drive_file_id": prev.get("drive_file_id"),
+        "drive_synced_sha256": prev.get("drive_synced_sha256"),
+        "notebooklm_synced_sha256": prev.get("notebooklm_synced_sha256"),
+        "notebooklm_source_id": prev.get("notebooklm_source_id"),
+        "notes": "",
+    }
+    return record, changed, rel_path
+
+
 def cmd_ingest(args: argparse.Namespace) -> int:
     """Ingest Brightspace TOC JSON plus downloaded/HTML files into the workspace."""
     course_dir = Path(args.course_dir)
@@ -983,57 +1080,12 @@ def cmd_ingest(args: argparse.Namespace) -> int:
             else:
                 raw_html = inline_html
                 orig_html_name = f"{tid}.html"
-            md_body = html_to_markdown(raw_html)
-            frontmatter = "\n".join(
-                [
-                    "---",
-                    f"title: {_yaml_quote(topic['title'])}",
-                    f"module: {_yaml_quote(mod_path)}",
-                    f"topic_id: {_yaml_quote(tid)}",
-                    f"source_url: {_yaml_quote(t_url)}",
-                    f"synced_at: {_yaml_quote(now)}",
-                    "---",
-                    "",
-                ]
+            record, item_changed, rel_path = _ingest_html_item(
+                course_dir, topic, prev, raw_html, orig_html_name, now, reserved_paths, bool(args.dry_run)
             )
-            full_md = frontmatter + md_body
-            md_bytes = full_md.encode("utf-8")
-            sha = compute_sha256_bytes(md_bytes)
-
-            mod_slug = slugify(mod_title, fallback="module")
-            base_md = "index.md" if t_type == "ModuleDescription" else f"{slugify(topic['title'], fallback=f'topic-{tid}')}.md"
-            rel_path, dest_path, cat = _resolve_target_path(
-                course_dir, prev, sha, course_dir / "pages" / mod_slug, base_md, reserved_paths, tid, "pages"
-            )
-            reserved_paths[dest_path] = tid
-            if not args.dry_run and (prev.get("sha256") != sha or not dest_path.exists()):
-                dest_path.parent.mkdir(parents=True, exist_ok=True)
-                dest_path.write_bytes(md_bytes)
-            if prev.get("sha256") != sha:
+            if item_changed:
                 primary_changed = True
-
-            new_items[tid] = {
-                "topic_id": tid,
-                "module_path": mod_path,
-                "title": topic["title"],
-                "type_identifier": t_type or "Html",
-                "status": "extracted_html",
-                "category": cat,
-                "original_filename": orig_html_name,
-                "local_path": rel_path,
-                "source_url": t_url,
-                "sha256": sha,
-                "last_modified": topic["last_modified"],
-                "synced_at": now,
-                "locked": prev_locked,
-                "active_for_query": prev.get("active_for_query", True),
-                "is_primary_source": True,
-                "drive_file_id": prev.get("drive_file_id"),
-                "drive_synced_sha256": prev.get("drive_synced_sha256"),
-                "notebooklm_synced_sha256": prev.get("notebooklm_synced_sha256"),
-                "notebooklm_source_id": prev.get("notebooklm_source_id"),
-                "notes": "",
-            }
+            new_items[tid] = record
             actions_preview.append((tid, "extracted_html", orig_html_name, rel_path))
             continue
 
@@ -1068,6 +1120,27 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 }
                 actions_preview.append((tid, "screen2_rejected", matched_dl.name, valid_msg))
                 continue
+
+            if matched_dl.name.lower().endswith((".html.zip", ".htm.zip")) and not getattr(
+                args, "keep_raw_html_zips", False
+            ):
+                extracted_html = _extract_html_from_zip(matched_dl)
+                if extracted_html is not None:
+                    record, item_changed, rel_path = _ingest_html_item(
+                        course_dir,
+                        topic,
+                        prev,
+                        extracted_html,
+                        matched_dl.name,
+                        now,
+                        reserved_paths,
+                        bool(args.dry_run),
+                    )
+                    if item_changed:
+                        primary_changed = True
+                    new_items[tid] = record
+                    actions_preview.append((tid, "extracted_html_zip", matched_dl.name, rel_path))
+                    continue
 
             sha = compute_sha256_file(matched_dl)
             doc_title = sniff_document_title(matched_dl)
@@ -1528,7 +1601,7 @@ def _render_course_agents_md(course_code: str, title: str) -> str:
         "## 3-Pool Quota Router (Antigravity as Hub)\n"
         "| Task / Stage | Recommended Pool | Why |\n"
         "| :--- | :--- | :--- |\n"
-        "| Brightspace sync, Drive 2-bucket split, `.docx` diffs, local scripts, LaTeX/Excel | **Antigravity Local** | Local file access and verification tools |\n"
+        "| Brightspace sync, single-folder Drive sync, `.docx` diffs, local scripts, LaTeX/Excel | **Antigravity Local** | Local file access and verification tools |\n"
         "| Grounded course Q&A, citations, flashcards, quizzes, mind maps, Studio audio/video/slides | **NotebookLM API Pool** | Separate free/Pro quota and source-grounded RAG |\n"
         "| Open-web literature brainstorming and broad drafting outside course files | **Gemini Web** | Preserves Antigravity and NotebookLM study pools |\n"
     )
@@ -1543,7 +1616,7 @@ def _render_course_claude_md(course_code: str, title: str) -> str:
         "- Always read `COURSE_INDEX.md` and `notes/summaries/` first for fast orientation, then verify details in `sources/` and `pages/`.\n"
         "- Graded quizzes, exams, and timed assessments are excluded and must never be scraped.\n"
         "- Keep `sources/` and `pages/` clean; write study outputs into `notes/study-sets/` and rubrics into `style-guides/`.\n"
-        "- Available project slash commands in `.claude/commands/`: `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split`.\n"
+        "- Available project slash commands in `.claude/commands/`: `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split` (plus subagents in `.claude/agents/`).\n"
     )
 
 
@@ -1597,14 +1670,16 @@ def cmd_init(args: argparse.Namespace) -> int:
     if not claude_path.exists():
         claude_path.write_text(_render_course_claude_md(course_code, args.title or ""), encoding="utf-8")
 
-    claude_cmds_src = Path(__file__).resolve().parent.parent / "extensions" / "claude-code" / ".claude" / "commands"
-    if claude_cmds_src.is_dir():
-        claude_cmds_dst = course_dir / ".claude" / "commands"
-        claude_cmds_dst.mkdir(parents=True, exist_ok=True)
-        for tmpl in claude_cmds_src.glob("*.md"):
-            dst_file = claude_cmds_dst / tmpl.name
-            if not dst_file.exists():
-                shutil.copy2(tmpl, dst_file)
+    claude_ext_dir = Path(__file__).resolve().parent.parent / "extensions" / "claude-code" / ".claude"
+    for subdir in ("commands", "agents"):
+        src_dir = claude_ext_dir / subdir
+        if src_dir.is_dir():
+            dst_dir = course_dir / ".claude" / subdir
+            dst_dir.mkdir(parents=True, exist_ok=True)
+            for tmpl in src_dir.glob("*.md"):
+                dst_file = dst_dir / tmpl.name
+                if not dst_file.exists():
+                    shutil.copy2(tmpl, dst_file)
 
     gitignore_path = course_dir / ".gitignore"
     if not gitignore_path.exists():
@@ -1853,6 +1928,26 @@ def compute_lock_status(course_dir: Path) -> dict[str, Any]:
     }
 
 
+def _collect_pending_drive_items(manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return primary manifest items needing upload or update on Google Drive."""
+    pending: list[dict[str, Any]] = []
+    for item in manifest.get("items", {}).values():
+        lp = str(item.get("local_path") or "")
+        sha = str(item.get("sha256") or "")
+        if not is_primary_local_path(lp) or not sha:
+            continue
+        if item.get("drive_synced_sha256") != sha or not item.get("drive_file_id"):
+            enriched = dict(item)
+            p_lp = Path(lp)
+            enriched["drive_bucket"] = "single_folder"
+            enriched["drive_subpath"] = ""
+            enriched["drive_upload_name"] = (
+                f"P_{p_lp.parent.name}_{p_lp.name}" if lp.startswith("pages/") else p_lp.name
+            )
+            pending.append(enriched)
+    return pending
+
+
 def cmd_sync_plan(args: argparse.Namespace) -> int:
     """Output pending items for google_drive or notebooklm sync."""
     course_dir = Path(args.course_dir)
@@ -1873,20 +1968,7 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
     to_remove: list[dict[str, Any]] = []
 
     if target == "google_drive":
-        for item in items:
-            lp = str(item.get("local_path") or "")
-            sha = str(item.get("sha256") or "")
-            if not is_primary_local_path(lp) or not sha:
-                continue
-            if item.get("drive_synced_sha256") != sha or not item.get("drive_file_id"):
-                enriched = dict(item)
-                p_lp = Path(lp)
-                enriched["drive_bucket"] = "single_folder"
-                enriched["drive_subpath"] = ""
-                enriched["drive_upload_name"] = (
-                    f"P_{p_lp.parent.name}_{p_lp.name}" if lp.startswith("pages/") else p_lp.name
-                )
-                pending.append(enriched)
+        pending = _collect_pending_drive_items(manifest)
     elif target == "notebooklm":
         for item in items:
             if _item_needs_nlm_add(item):
@@ -1922,53 +2004,305 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _apply_mark_synced_item(
+    item: dict[str, Any], target: str, remote_id: str, removed: bool
+) -> None:
+    """Apply a single remote sync or removal update to a manifest item."""
+    sha = item.get("sha256") or ""
+    if target == "google_drive":
+        if removed:
+            item["drive_synced_sha256"] = None
+            item["drive_file_id"] = None
+        else:
+            item["drive_synced_sha256"] = sha
+            if remote_id:
+                item["drive_file_id"] = remote_id
+    elif target == "notebooklm":
+        if removed:
+            item["notebooklm_synced_sha256"] = None
+            item["notebooklm_source_id"] = None
+        else:
+            item["notebooklm_synced_sha256"] = sha
+            if remote_id:
+                item["notebooklm_source_id"] = remote_id
+
+
 def cmd_mark_synced(args: argparse.Namespace) -> int:
-    """Record remote sync completion or removal for a topic in manifest.json."""
+    """Record remote sync completion or removal for one or more topics in manifest.json."""
     course_dir = Path(args.course_dir)
     config, manifest = load_course_state(course_dir)
     tid = str(args.topic_id or "").strip()
+    batch_json = str(getattr(args, "batch_json", "") or "").strip()
     clear_chat = bool(getattr(args, "clear_chat_reset", False))
     removed = bool(getattr(args, "removed", False))
 
-    if not tid and not clear_chat:
-        print("Provide --topic-id or --clear-chat-reset.", file=sys.stderr)
+    if not tid and not batch_json and not clear_chat:
+        print("Provide --topic-id, --batch-json, or --clear-chat-reset.", file=sys.stderr)
         return 1
 
+    items = manifest.get("items", {})
+    changed = False
+
+    if batch_json:
+        raw_batch = sys.stdin.read() if batch_json == "-" else Path(batch_json).read_text(encoding="utf-8")
+        parsed_batch = json.loads(raw_batch)
+        entries = parsed_batch.get("items", []) if isinstance(parsed_batch, dict) else parsed_batch
+        if not isinstance(entries, list):
+            print("Batch JSON must be a list or an object with an 'items' list.", file=sys.stderr)
+            return 1
+        updated_count = 0
+        skipped_count = 0
+        for entry in entries:
+            if not isinstance(entry, dict):
+                skipped_count += 1
+                continue
+            entry_tid = str(entry.get("topic_id") or "").strip()
+            if not entry_tid or entry_tid not in items:
+                skipped_count += 1
+                continue
+            entry_remote = str(entry.get("remote_id") or "").strip()
+            entry_removed = bool(entry.get("removed", removed))
+            _apply_mark_synced_item(items[entry_tid], args.target, entry_remote, entry_removed)
+            updated_count += 1
+        if updated_count > 0:
+            changed = True
+            manifest["updated_at"] = utc_now_iso()
+            save_json_atomic(course_dir / "manifest.json", manifest)
+        print(f"Batch updated {updated_count} item(s) for {args.target} ({skipped_count} skipped).")
+
     if tid:
-        items = manifest.get("items", {})
         if tid not in items:
             print(f"Topic ID not found in manifest: {tid}", file=sys.stderr)
             return 1
-        item = items[tid]
-        sha = item.get("sha256") or ""
-        if args.target == "google_drive":
-            if removed:
-                item["drive_synced_sha256"] = None
-                item["drive_file_id"] = None
-            else:
-                item["drive_synced_sha256"] = sha
-                if args.remote_id:
-                    item["drive_file_id"] = args.remote_id
-        elif args.target == "notebooklm":
-            if removed:
-                item["notebooklm_synced_sha256"] = None
-                item["notebooklm_source_id"] = None
-            else:
-                item["notebooklm_synced_sha256"] = sha
-                if args.remote_id:
-                    item["notebooklm_source_id"] = args.remote_id
-            if config.get("sync", {}).get("notebooklm", {}).get("enabled") and not clear_chat:
-                config.setdefault("sync", {}).setdefault("notebooklm", {})["sources_dirty_chat_reset_needed"] = True
-                save_json_atomic(course_dir / "course_config.json", config)
+        _apply_mark_synced_item(items[tid], args.target, str(args.remote_id or ""), removed)
+        changed = True
         manifest["updated_at"] = utc_now_iso()
         save_json_atomic(course_dir / "manifest.json", manifest)
         print(f"Marked {tid} {'removed' if removed else 'synced'} for {args.target}.")
+
+    if (
+        changed
+        and args.target == "notebooklm"
+        and config.get("sync", {}).get("notebooklm", {}).get("enabled")
+        and not clear_chat
+    ):
+        config.setdefault("sync", {}).setdefault("notebooklm", {})["sources_dirty_chat_reset_needed"] = True
+        save_json_atomic(course_dir / "course_config.json", config)
 
     if clear_chat:
         config.setdefault("sync", {}).setdefault("notebooklm", {})["sources_dirty_chat_reset_needed"] = False
         save_json_atomic(course_dir / "course_config.json", config)
         print("Cleared sources_dirty_chat_reset_needed flag.")
     return 0
+
+
+def _parse_gdrive_ls_entries(raw_stdout: str) -> dict[str, str]:
+    """Parse gdrive readonly ls --json output (top-level array or {files: [...]}) into {name: id}."""
+    text = raw_stdout.strip()
+    if not text:
+        return {}
+    parsed = json.loads(text)
+    if parsed is None:
+        return {}
+    entries = parsed.get("files", []) if isinstance(parsed, dict) else parsed
+    if not isinstance(entries, list):
+        return {}
+    by_name: dict[str, str] = {}
+    for entry in entries:
+        if isinstance(entry, dict) and entry.get("name") and entry.get("id"):
+            by_name[str(entry["name"])] = str(entry["id"])
+    return by_name
+
+
+def _extract_gdrive_upload_id(raw_stdout: str) -> str:
+    """Extract Drive file ID from gdrive mutate upload --json output."""
+    text = raw_stdout.strip()
+    if not text:
+        return ""
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return ""
+    if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
+        parsed = parsed[0]
+    if isinstance(parsed, dict):
+        if parsed.get("id"):
+            return str(parsed["id"])
+        nested = parsed.get("file")
+        if isinstance(nested, dict) and nested.get("id"):
+            return str(nested["id"])
+    return ""
+
+
+def cmd_drive_upload(args: argparse.Namespace) -> int:
+    """Upload pending primary files to Google Drive with --max 0 resume and 403/429 backoff."""
+    course_dir = Path(args.course_dir)
+    config, manifest = load_course_state(course_dir)
+    sync_cfg = config.get("sync", {}).get("google_drive", {})
+    if not sync_cfg.get("enabled", False):
+        print(
+            f"Sync target 'google_drive' is disabled for {config.get('course_code', course_dir.name)}. "
+            "Set sync.google_drive.enabled = true in course_config.json after user confirmation."
+        )
+        return 2
+
+    folder_id = str(getattr(args, "folder_id", "") or sync_cfg.get("folder_id") or "").strip()
+    if not folder_id:
+        print("Missing Google Drive folder_id (pass --folder-id or set sync.google_drive.folder_id).", file=sys.stderr)
+        return 1
+
+    pending = _collect_pending_drive_items(manifest)
+    if not pending:
+        print(json.dumps({
+            "folder_id": folder_id,
+            "uploaded": 0,
+            "skipped_existing": 0,
+            "failed": 0,
+            "remaining": 0,
+            "errors": [],
+        }))
+        return 0
+
+    raw_bin = str(getattr(args, "gdrive_bin", "") or "gdrive").strip()
+    gdrive_exe = shutil.which(raw_bin) or raw_bin
+    try:
+        ls_res = subprocess.run(
+            [gdrive_exe, "readonly", "ls", folder_id, "--max", "0", "--json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except FileNotFoundError:
+        print(f"gdrive CLI not found: {raw_bin}", file=sys.stderr)
+        return 1
+    if ls_res.returncode != 0:
+        err_msg = (ls_res.stderr or ls_res.stdout or "gdrive readonly ls failed").strip()[:300]
+        print(err_msg, file=sys.stderr)
+        return 1
+
+    try:
+        existing_by_name = _parse_gdrive_ls_entries(ls_res.stdout)
+    except json.JSONDecodeError as exc:
+        print(f"Failed to parse gdrive readonly ls JSON: {exc}", file=sys.stderr)
+        return 1
+
+    if getattr(args, "dry_run", False):
+        would_skip = sum(
+            1
+            for item in pending
+            if not item.get("drive_file_id") and item["drive_upload_name"] in existing_by_name
+        )
+        print(json.dumps({
+            "folder_id": folder_id,
+            "dry_run": True,
+            "pending_total": len(pending),
+            "would_skip_existing": would_skip,
+            "would_upload": len(pending) - would_skip,
+        }))
+        return 0
+
+    raw_delays = str(getattr(args, "retry_delays", "5,15,30") or "5,15,30")
+    delays = [float(x.strip()) for x in raw_delays.split(",") if x.strip()] or [5.0, 15.0, 30.0]
+    max_retries = max(0, int(getattr(args, "max_retries", 3)))
+
+    items_map = manifest.get("items", {})
+    uploaded = 0
+    skipped_existing = 0
+    failed = 0
+    changed = 0
+    errors: list[str] = []
+    policy_blocked = False
+    rate_limit_markers = ("403", "429", "rate_limit_exceeded", "ratelimitexceeded", "userratelimitexceeded")
+
+    try:
+        for item in pending:
+            if policy_blocked:
+                break
+            tid = item["topic_id"]
+            upload_name = item["drive_upload_name"]
+            sha = item["sha256"]
+            src_path = course_dir / item["local_path"]
+            existing_id = str(item.get("drive_file_id") or "").strip()
+
+            if not existing_id and upload_name in existing_by_name:
+                items_map[tid]["drive_file_id"] = existing_by_name[upload_name]
+                items_map[tid]["drive_synced_sha256"] = sha
+                skipped_existing += 1
+                changed += 1
+                continue
+
+            if not src_path.is_file():
+                failed += 1
+                errors.append(f"{tid}: missing local file {item['local_path']}")
+                continue
+
+            for attempt in range(max_retries + 1):
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    if src_path.name != upload_name:
+                        target_path = Path(tmp_dir) / upload_name
+                        shutil.copy2(src_path, target_path)
+                    else:
+                        target_path = src_path
+
+                    cmd = (
+                        [gdrive_exe, "mutate", "update", existing_id, str(target_path), "--json"]
+                        if existing_id
+                        else [gdrive_exe, "mutate", "upload", str(target_path), "--parent", folder_id, "--json"]
+                    )
+                    up_res = subprocess.run(
+                        cmd,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                    )
+
+                if up_res.returncode == 0:
+                    file_id = _extract_gdrive_upload_id(up_res.stdout) or existing_id
+                    if file_id:
+                        items_map[tid]["drive_file_id"] = file_id
+                        existing_by_name[upload_name] = file_id
+                    items_map[tid]["drive_synced_sha256"] = sha
+                    uploaded += 1
+                    changed += 1
+                    break
+
+                err_text = f"{up_res.stderr}\n{up_res.stdout}".strip()
+                err_low = err_text.lower()
+                if "violates the current security policy" in err_low:
+                    failed += 1
+                    errors.append(f"{tid}: {err_text[:240]}")
+                    policy_blocked = True
+                    break
+
+                if attempt < max_retries and any(marker in err_low for marker in rate_limit_markers):
+                    delay = delays[min(attempt, len(delays) - 1)]
+                    if delay > 0:
+                        time.sleep(delay)
+                    continue
+
+                failed += 1
+                errors.append(f"{tid} ({upload_name}): {err_text[:180]}")
+                break
+
+            if policy_blocked:
+                break
+    finally:
+        if changed > 0:
+            manifest["updated_at"] = utc_now_iso()
+            save_json_atomic(course_dir / "manifest.json", manifest)
+
+    remaining = len(_collect_pending_drive_items(manifest))
+    print(json.dumps({
+        "folder_id": folder_id,
+        "uploaded": uploaded,
+        "skipped_existing": skipped_existing,
+        "failed": failed,
+        "remaining": remaining,
+        "errors": errors[:10],
+    }))
+    return 0 if failed == 0 else 1
 
 
 def cmd_report(args: argparse.Namespace) -> int:
@@ -2164,6 +2498,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ingest.add_argument("--downloads-dir", default="", help="Directory of downloaded files.")
     p_ingest.add_argument("--html-dir", default="", help="Directory of saved HTML pages.")
     p_ingest.add_argument("--include-videos", action="store_true", help="Archive raw video files instead of bookmarking.")
+    p_ingest.add_argument("--keep-raw-html-zips", action="store_true", help="Keep .html.zip archives as raw downloads instead of extracting Markdown.")
     p_ingest.add_argument("--dry-run", action="store_true", help="Preview actions without writing.")
 
     p_screen = sub.add_parser("screen-toc", help="Run Screen 1 pre-download audit on toc.json.")
@@ -2185,8 +2520,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_mark.add_argument("--topic-id", default="", help="Manifest topic_id.")
     p_mark.add_argument("--remote-id", default="", help="Remote file/source ID (Google Drive or NotebookLM).")
+    p_mark.add_argument("--batch-json", default="", help="JSON file of [{topic_id, remote_id, removed}] updates, or '-' for stdin.")
     p_mark.add_argument("--removed", action="store_true", help="Clear synced state after deleting remote source.")
     p_mark.add_argument("--clear-chat-reset", action="store_true", help="Clear sources_dirty_chat_reset_needed flag.")
+
+    p_drive = sub.add_parser("drive-upload", help="Upload pending files to Google Drive with resume and rate-limit backoff.")
+    p_drive.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    p_drive.add_argument("--folder-id", default="", help="Override sync.google_drive.folder_id.")
+    p_drive.add_argument("--dry-run", action="store_true", help="Preview Drive resume/upload counts without uploading.")
+    p_drive.add_argument("--max-retries", type=int, default=3, help="Max 403/429 retries per file.")
+    p_drive.add_argument("--retry-delays", default="5,15,30", help="Comma-separated retry sleep seconds.")
+    p_drive.add_argument("--gdrive-bin", default="gdrive", help="Path or name of gdrive CLI binary.")
 
     p_report = sub.add_parser("report", help="Regenerate sync_report.md, COURSE_INDEX.md, and summaries.")
     p_report.add_argument("--course-dir", required=True, help="Path to course workspace.")
@@ -2232,6 +2576,7 @@ def main(argv: list[str] | None = None) -> int:
         "screen-toc": cmd_screen_toc,
         "sync-plan": cmd_sync_plan,
         "mark-synced": cmd_mark_synced,
+        "drive-upload": cmd_drive_upload,
         "report": cmd_report,
         "bundle-nlm": cmd_bundle_nlm,
         "export-deadlines": cmd_export_deadlines,

@@ -57,7 +57,7 @@ Invoke the `browser` subagent with `Model: "flash"`:
 
 ## Step 4: Screen 2 (Integrity Gate) + Screen 3 (Sort, Lock, Summaries & Deadlines)
 
-First preview with `--dry-run`, then run the full ingest (Screen 2 checks magic bytes and rejects empty or SSO-HTML redirects; Screen 3 sorts/renames files, preserves cached prior weeks, writes `manifest.json`, `sync_report.md`, `COURSE_INDEX.md`, `notes/summaries/*.md`, `DEADLINES.md`, and `course.ics`):
+First preview with `--dry-run`, then run the full ingest (Screen 2 checks magic bytes and rejects empty or SSO-HTML redirects; `.html.zip` bundles from Brightspace are unpacked automatically to clean Markdown under `pages/` without multi-hundred-MB media blobs unless `--keep-raw-html-zips` is passed; Screen 3 sorts/renames files, preserves cached prior weeks, writes `manifest.json`, `sync_report.md`, `COURSE_INDEX.md`, `notes/summaries/*.md`, `DEADLINES.md`, and `course.ics`):
 
 ```bash
 python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py ingest \

@@ -1,7 +1,7 @@
 {
   "name": "brightspace-study-sync",
   "displayName": "Brightspace Study Sync",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Sync Brightspace courses and Google Drive folders into clean study workspaces with 3-gate screening, optional Notion Course Hubs, NotebookLM source locking, and personal Style Cards.",
   "author": {
     "name": "Pyranpu",
@@ -12,7 +12,6 @@
   "suggestedPrompts": [
     "Run /setup to check my connections and get started",
     "Sync my Brightspace course and optionally build a Notion Course Hub",
-    "Open the Study Sources panel to manage my NotebookLM source lock",
-    "Match my writing and formatting style from a past assignment or rubric"
+    "Open the Study Sources panel to manage my NotebookLM source lock"
   ]
 }
