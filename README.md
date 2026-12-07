@@ -6,12 +6,12 @@
 
 **Turn any Canadian Brightspace course link and Google Drive folder into a clean, source-locked AI study workspace in minutes.**
 
-[![Latest Release](https://img.shields.io/badge/Release-v0.6.0-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v0.6.1-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
 [![Changelog](https://img.shields.io/badge/Release_Notes-CHANGELOG-2563eb?style=for-the-badge)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-64748b?style=for-the-badge)](LICENSE)
 [![Python Stdlib](https://img.shields.io/badge/Runtime-Python_3_Stdlib_Only-0f172a?style=for-the-badge)](scripts/course_sync.py)
 
-**[Download Latest Release (v0.6.0)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Release Notes](CHANGELOG.md)** | **[Live Demo Notebook](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**
+**[Download Latest Release (v0.6.1)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Release Notes](CHANGELOG.md)** | **[Live Demo Notebook](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**
 
 </div>
 
@@ -92,12 +92,12 @@ irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/instal
 curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash
 ```
 
-**Tag-pinned install (`v0.6.0`):**
+**Tag-pinned install (`v0.6.1`):**
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.6.0/install.ps1))) -Ref v0.6.0
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.6.1/install.ps1))) -Ref v0.6.1
 ```
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.6.0/install.sh | bash -s -- --ref v0.6.0
+curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.6.1/install.sh | bash -s -- --ref v0.6.1
 ```
 
 > **Release Integrity:** Verify downloaded release bundles against `SHA256SUMS.txt` on the GitHub Releases page when pinning a version.
@@ -111,11 +111,11 @@ Inside Claude Code (canonical commands, verified with `claude plugin validate`):
 /plugin install brightspace-study-sync@brightspace-study-sync
 ```
 
-To pin a specific release tag, use `#v0.6.0` in marketplace source references or install via `--target claude` with `--ref v0.6.0`. See [extensions/claude-code/CLAUDE.md](extensions/claude-code/CLAUDE.md) for `--claude-fallback --copy`, `~/.claude.json`, and `./.mcp.json` details.
+To pin a specific release tag, use `#v0.6.1` in marketplace source references or install via `--target claude` with `--ref v0.6.1`. See [extensions/claude-code/CLAUDE.md](extensions/claude-code/CLAUDE.md) for `--claude-fallback --copy`, `~/.claude.json`, and `./.mcp.json` details.
 
 ---
 
-## Key Capabilities in v0.6.0
+## Key Capabilities in v0.6.1
 
 1. **Mandatory 3-Gate Screening & LTI Protection:**
    - **Gate 1 (`screen-toc`):** Excludes Brightspace quizzes, exams, surveys, plus external graded LTI tools (Gradescope, Crowdmark, Mobius, WeBWorK, Pearson MyLab, McGraw-Hill Connect, WileyPLUS), while keeping Kaltura lecture recordings and course readings intact. Respects disabled inline Brightspace PDF Download buttons (`needs_manual_action`, never using `<iframe>` bypasses).
@@ -143,7 +143,7 @@ To pin a specific release tag, use `#v0.6.0` in marketplace source references or
 
 ## Documentation & License
 
-- **[Release v0.6.0](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[CHANGELOG.md](CHANGELOG.md)**
+- **[Release v0.6.1](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[CHANGELOG.md](CHANGELOG.md)**
 - **[Manifest & CLI Schema (`docs/MANIFEST_SCHEMA.md`)](docs/MANIFEST_SCHEMA.md)**
 - **[Extensions Guide (`docs/EXTENSIONS.md`)](docs/EXTENSIONS.md)**
 - **[Claude Code Adapter (`extensions/claude-code/CLAUDE.md`)](extensions/claude-code/CLAUDE.md)**

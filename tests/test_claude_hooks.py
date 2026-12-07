@@ -140,6 +140,43 @@ class ClaudeHooksAndValidatorTests(unittest.TestCase):
             self.assertIn("prompt-injection", p_out["hookSpecificOutput"]["additionalContext"])
             self.assertIn("SSO", p_out["hookSpecificOutput"]["additionalContext"])
 
+            # PostToolUse auto-clears stale chat reset flag after delete_chat_history
+            cfg_path = cdir / "course_config.json"
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            cfg.setdefault("sync", {}).setdefault("notebooklm", {})["sources_dirty_chat_reset_needed"] = True
+            cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+            err_code, err_out = claude_hooks.handle_post_tool_use({
+                "cwd": str(cdir),
+                "tool_name": "mcp__notebooklm__delete_chat_history",
+                "tool_response": {"isError": True},
+            })
+            self.assertEqual(err_code, 0)
+            self.assertEqual(err_out, {})
+            self.assertTrue(
+                json.loads(cfg_path.read_text(encoding="utf-8"))["sync"]["notebooklm"]["sources_dirty_chat_reset_needed"]
+            )
+
+            clr_code, clr_out = claude_hooks.handle_post_tool_use({
+                "cwd": str(cdir),
+                "tool_name": "mcp__notebooklm__delete_chat_history",
+                "tool_response": {"ok": True},
+            })
+            self.assertEqual(clr_code, 0)
+            self.assertIn("Cleared stale NotebookLM chat reset flag", clr_out["hookSpecificOutput"]["additionalContext"])
+            self.assertFalse(
+                json.loads(cfg_path.read_text(encoding="utf-8"))["sync"]["notebooklm"]["sources_dirty_chat_reset_needed"]
+            )
+
+            # Re-running when already clean is a no-op
+            noop_code, noop_out = claude_hooks.handle_post_tool_use({
+                "cwd": str(cdir),
+                "tool_name": "mcp__notebooklm__delete_chat_history",
+                "tool_response": {"ok": True},
+            })
+            self.assertEqual(noop_code, 0)
+            self.assertEqual(noop_out, {})
+
             st_code, st_out = claude_hooks.handle_stop({
                 "cwd": str(cdir),
                 "last_assistant_message": "# Introduction\nHere is a rough draft without sources.",
@@ -152,8 +189,8 @@ class ClaudeHooksAndValidatorTests(unittest.TestCase):
         root_pj = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))
         claude_pj = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         mkt = json.loads((REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
-        self.assertEqual(root_pj["version"], "0.6.0")
-        self.assertEqual(claude_pj["version"], "0.6.0")
+        self.assertEqual(root_pj["version"], "0.6.1")
+        self.assertEqual(claude_pj["version"], "0.6.1")
         self.assertEqual(mkt["name"], "brightspace-study-sync")
         self.assertNotIn("version", mkt["plugins"][0])
 

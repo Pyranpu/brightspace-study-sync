@@ -7,6 +7,7 @@ import {
   CATEGORY_ORDER,
   STRICTNESS_LEVELS,
   categoryDisplayName,
+  describeDrivePill,
   fileTypeBadge,
   formatPinContext,
   humanizeSourceTitle,
@@ -120,6 +121,8 @@ let currentState = null;
 let hostCaps = {};
 let noticeTimer = null;
 let drivePollTimer = null;
+let chatResetPollTimer = null;
+let lastChatResetState = { courseDir: null, dirty: false };
 let autoIndexedCourses = new Set();
 let collapsedGroups = new Set();
 let activeViewer = { relPath: "", rawContent: "" };
@@ -248,32 +251,17 @@ function renderHeader(state) {
   const driveEnabled = Boolean(state.config?.sync?.google_drive?.enabled);
   const driveSync = state.drive_sync || { status: "idle", message: "" };
   if (driveEnabled || driveSync.status !== "idle") {
+    const pill = describeDrivePill(driveSync, state.config?.sync?.google_drive);
     els.drivePill.classList.remove("hidden");
-    if (driveSync.status === "syncing") {
-      els.drivePill.className = "status-pill pill-info";
-      els.drivePillText.textContent = "Drive Syncing...";
-      els.reconnectBtn.classList.add("hidden");
-    } else if (driveSync.status === "auth_error") {
-      els.drivePill.className = "status-pill pill-danger";
-      els.drivePillText.textContent = "Drive Auth Expired";
-      els.reconnectBtn.classList.remove("hidden");
-    } else if (driveSync.status === "offline") {
-      els.drivePill.className = "status-pill pill-warn";
-      els.drivePillText.textContent = "Offline Mode";
-      els.reconnectBtn.classList.remove("hidden");
-    } else if (driveSync.status === "ok") {
-      els.drivePill.className = "status-pill pill-ok";
-      els.drivePillText.textContent = "Drive Connected";
-      els.reconnectBtn.classList.add("hidden");
-    } else {
-      els.drivePill.className = "status-pill pill-neutral";
-      els.drivePillText.textContent = state.config?.sync?.google_drive?.folder_id
-        ? "Drive Ready"
-        : "Set Drive Folder";
-      els.reconnectBtn.classList.add("hidden");
-    }
+    els.drivePill.className = `status-pill ${pill.cls}`;
+    els.drivePillText.textContent = pill.text;
+    els.drivePill.title = pill.tooltip;
+    els.drivePill.setAttribute("aria-label", `${pill.text}: ${pill.tooltip}`);
+    els.reconnectBtn.classList.toggle("hidden", !pill.showReconnect);
   } else {
     els.drivePill.classList.add("hidden");
+    els.drivePill.removeAttribute("title");
+    els.drivePill.removeAttribute("aria-label");
     els.reconnectBtn.classList.add("hidden");
   }
 
@@ -667,12 +655,38 @@ function renderGeminiStatus(gemini, state) {
   }
 }
 
+function scheduleChatResetWatch(state) {
+  if (chatResetPollTimer) {
+    clearTimeout(chatResetPollTimer);
+    chatResetPollTimer = null;
+  }
+  const courseDir = state?.course_dir || null;
+  const dirty = Boolean(state?.config?.sync?.notebooklm?.sources_dirty_chat_reset_needed);
+  if (
+    courseDir &&
+    lastChatResetState.courseDir === courseDir &&
+    lastChatResetState.dirty &&
+    !dirty
+  ) {
+    showNotice("NotebookLM chat history cleared.");
+  }
+  lastChatResetState = { courseDir, dirty };
+  if (courseDir && dirty) {
+    chatResetPollTimer = setTimeout(() => {
+      if (!document.hidden && currentState?.course_dir === courseDir) {
+        refreshState(courseDir);
+      }
+    }, 4000);
+  }
+}
+
 function renderState(state) {
   currentState = state;
   renderHeader(state);
   renderSources(state);
   renderStudioOutputs(state);
   scheduleDrivePollIfSyncing(state);
+  scheduleChatResetWatch(state);
 
   if (
     state?.course_dir &&
@@ -1127,7 +1141,20 @@ els.customChatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") sendCustomNotebookPrompt();
 });
 
-const app = new App({ name: "Notebook Hub", version: "0.6.0" }, {});
+const app = new App({ name: "Notebook Hub", version: "0.6.1" }, {});
+
+function refreshIfChatResetPending() {
+  if (
+    !document.hidden &&
+    currentState?.course_dir &&
+    currentState?.config?.sync?.notebooklm?.sources_dirty_chat_reset_needed
+  ) {
+    refreshState(currentState.course_dir);
+  }
+}
+
+window.addEventListener("focus", refreshIfChatResetPending);
+document.addEventListener("visibilitychange", refreshIfChatResetPending);
 
 app.ontoolinput = () => {
   setPill(els.lockPill, "pill-neutral", "Loading...");

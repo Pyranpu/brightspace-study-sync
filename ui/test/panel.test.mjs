@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  describeDrivePill,
   formatPinContext,
   isEligiblePrimary,
   itemCategory,
@@ -73,4 +74,38 @@ test("quarantine, category grouping, and provenance downgrade helpers behave str
   );
   assert.equal(needsProvenanceConfirmation("level_3_locked", "level_2_research"), true);
   assert.equal(needsProvenanceConfirmation("level_2_research", "level_3_locked"), false);
+});
+
+test("describeDrivePill clarifies Drive link states and tooltips", () => {
+  const offline = describeDrivePill({ status: "offline", message: "" }, { folder_id: "abc" });
+  assert.equal(offline.text, "Drive Offline");
+  assert.equal(offline.cls, "pill-warn");
+  assert.equal(offline.showReconnect, true);
+  assert.ok(offline.tooltip.includes("Google Drive"));
+
+  const ok = describeDrivePill({ status: "ok", message: "Drive synced (17 files, 0 new)" }, {});
+  assert.equal(ok.text, "Drive Connected");
+  assert.equal(ok.cls, "pill-ok");
+  assert.equal(ok.showReconnect, false);
+  assert.equal(ok.tooltip, "Drive synced (17 files, 0 new)");
+
+  const auth = describeDrivePill({ status: "auth_error" }, {});
+  assert.equal(auth.text, "Drive Auth Expired");
+  assert.equal(auth.cls, "pill-danger");
+  assert.equal(auth.showReconnect, true);
+
+  const syncing = describeDrivePill({ status: "syncing" }, {});
+  assert.equal(syncing.text, "Drive Syncing...");
+  assert.equal(syncing.showReconnect, false);
+
+  const idleReady = describeDrivePill({ status: "idle" }, { folder_id: "folder-1" });
+  assert.equal(idleReady.text, "Drive Ready");
+  assert.equal(idleReady.showReconnect, false);
+
+  const idleMissing = describeDrivePill({ status: "idle" }, {});
+  assert.equal(idleMissing.text, "Set Drive Folder");
+
+  const raw = fs.readFileSync(distHtmlPath, "utf8");
+  assert.ok(raw.includes("Drive Offline"));
+  assert.equal(raw.includes("Offline Mode"), false);
 });

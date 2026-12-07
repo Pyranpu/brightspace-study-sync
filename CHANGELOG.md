@@ -2,6 +2,12 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.6.1] - 2026-12-07
+
+### Fixed
+- **Drive Link Status Badge Clarity (`ui/src/helpers.js`, `ui/src/panel.js`, `ui/src/index.html`):** Renamed `"Offline Mode"` to `"Drive Offline"` with explicit Drive link tooltips and `aria-label` attributes (`describeDrivePill`), plus tooltip/aria metadata on `#reconnect-btn`, keeping Drive status distinct from `"Notebook Locked"` without shifting header layout.
+- **Auto-Detect Cleared NotebookLM Chat History (`scripts/claude_hooks.py`, `ui/src/panel.js`):** Automatically cleared `sources_dirty_chat_reset_needed` on successful `delete_chat_history` `PostToolUse` calls and added focus, visibility, and active-banner polling in the Study Panel so the stale chat warning collapses cleanly with confirmation once cleared while keeping `"Mark Cleared"` as a manual fallback.
+
 ## [0.6.0] - 2026-12-07
 
 ### Added

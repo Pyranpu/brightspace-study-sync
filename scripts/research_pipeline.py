@@ -31,7 +31,7 @@ def _slug(text: str, fallback: str = "report") -> str:
 def _http_get_json(url: str, *, timeout: int = 12) -> dict[str, Any]:
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "BrightspaceStudySync/0.6.0 (mailto:student@example.edu)"},
+        headers={"User-Agent": "BrightspaceStudySync/0.6.1 (mailto:student@example.edu)"},
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))

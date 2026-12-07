@@ -196,3 +196,51 @@ export function formatPinContext(state) {
 export function needsProvenanceConfirmation(currentLevel, targetLevel) {
   return currentLevel === "level_3_locked" && targetLevel !== "level_3_locked";
 }
+
+export function describeDrivePill(driveSync, gdriveCfg) {
+  const status = driveSync?.status || "idle";
+  const msg = String(driveSync?.message || "").trim();
+  if (status === "syncing") {
+    return {
+      cls: "pill-info",
+      text: "Drive Syncing...",
+      tooltip: msg || "Syncing Google Drive folder...",
+      showReconnect: false,
+    };
+  }
+  if (status === "auth_error") {
+    return {
+      cls: "pill-danger",
+      text: "Drive Auth Expired",
+      tooltip: msg || "Google Drive sign-in expired. Click Reconnect to restore the Drive link.",
+      showReconnect: true,
+    };
+  }
+  if (status === "offline") {
+    return {
+      cls: "pill-warn",
+      text: "Drive Offline",
+      tooltip: msg || "Google Drive link is offline. Local source toggles still work; click Reconnect to retry.",
+      showReconnect: true,
+    };
+  }
+  if (status === "ok") {
+    return {
+      cls: "pill-ok",
+      text: "Drive Connected",
+      tooltip: msg || "Google Drive link is connected.",
+      showReconnect: false,
+    };
+  }
+  const hasFolder = Boolean(gdriveCfg?.folder_id);
+  return {
+    cls: "pill-neutral",
+    text: hasFolder ? "Drive Ready" : "Set Drive Folder",
+    tooltip:
+      msg ||
+      (hasFolder
+        ? "Google Drive folder configured and ready to sync."
+        : "Set a Google Drive folder ID in Settings to link Drive."),
+    showReconnect: false,
+  };
+}
