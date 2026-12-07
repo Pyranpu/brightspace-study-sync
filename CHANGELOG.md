@@ -2,6 +2,20 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.5.1] - 2026-12-07
+
+### Added
+- **Native Claude Code Plugin Manifests (`.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`):** Added official Claude Code plugin and marketplace manifests so the repository works directly with `/plugin marketplace add Pyranpu/brightspace-study-sync`, `/plugin install`, and `claude --plugin-dir`.
+- **Claude Code `/course-init` Command (`extensions/claude-code/.claude/commands/course-init.md`):** Added `/course-init` so first-time Claude Code users can scaffold a `<COURSE_CODE>/` workspace directly inside Claude Code before running `/course-ingest`.
+- **Installer `--target` Support (`install.ps1`, `install.sh`):** Added `-Target` / `--target` (`antigravity`, `claude`, `both`, or `BRIGHTSPACE_INSTALL_TARGET`) while keeping `antigravity` as the backwards-compatible default. Choosing `claude` or `both` installs the scripts into `~/.claude/brightspace-study-sync` and copies commands and subagents into `~/.claude/commands/` and `~/.claude/agents/` with resolved paths.
+
+### Fixed
+- **Cross-Platform Claude Code Script Paths (`extensions/claude-code/.claude/`, `scripts/course_sync.py`):** Replaced hardcoded `python ~/.gemini/config/plugins/brightspace-study-sync/scripts/...` references with `${CLAUDE_PLUGIN_ROOT}` in plugin templates and resolved `plugin_root.as_posix()` automatically during `course_sync.py init` so commands work on Windows PowerShell/cmd and standalone Claude Code installs.
+- **Documentation & Compatibility Boundaries (`README.md`, `extensions/claude-code/CLAUDE.md`, `docs/EXTENSIONS.md`, `docs/MANIFEST_SCHEMA.md`):** Documented copy-pasteable Claude Code install and `/course-init` steps and separated Claude Code capabilities from Antigravity-only features (`Study Sources` `ui://` panel, `browser` subagent scraping, and plugin-managed `notebooklm`/`gdrive` accounts).
+
+### Verified
+- Full `unittest` suite passing across `tests/test_brightspace_sync.py` and `tests/test_study_panel_mcp.py` (including Claude Code manifest JSON validation, `/course-init` scaffolding, and zero `~/.gemini/` or leftover `${CLAUDE_PLUGIN_ROOT}` tokens), PowerShell parser check on `install.ps1`, bash syntax check on `install.sh`, zero em dashes across modified files, and `/ponytail-review` diff audit.
+
 ## [0.5.0] - 2026-12-07
 
 ### Added

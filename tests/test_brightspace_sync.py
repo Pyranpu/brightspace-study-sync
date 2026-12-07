@@ -921,7 +921,7 @@ class CourseSyncTests(unittest.TestCase):
         # Verify distinct CLAUDE.md and .claude/commands/*.md scaffolded
         self.assertIn("3-Pool Quota Router", (course_dir / "AGENTS.md").read_text(encoding="utf-8"))
         self.assertIn("local_only", (course_dir / "CLAUDE.md").read_text(encoding="utf-8"))
-        for cmd in ("course-ingest.md", "course-qa.md", "study-sets.md", "style-diff.md", "drive-split.md"):
+        for cmd in ("course-init.md", "course-ingest.md", "course-qa.md", "study-sets.md", "style-diff.md", "drive-split.md"):
             self.assertTrue((course_dir / ".claude" / "commands" / cmd).is_file(), f"Missing {cmd}")
 
         # Verify single-folder Google Drive sync plan
@@ -1140,6 +1140,55 @@ sys.exit(2)
         _, final_man = course_sync.load_course_state(course_dir)
         self.assertEqual(final_man["items"]["503"]["drive_file_id"], "existing_drv_503")
         self.assertEqual(final_man["items"]["501"]["drive_file_id"], "drv_P_week-1_week-1-lesson.md")
+
+    def test_v051_claude_plugin_manifests_and_portable_paths(self) -> None:
+        root_plugin = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))
+        claude_plugin = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        marketplace = json.loads((REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(claude_plugin["name"], "brightspace-study-sync")
+        self.assertEqual(claude_plugin["version"], root_plugin["version"])
+        self.assertTrue((REPO_ROOT / claude_plugin["commands"]).is_dir())
+        self.assertTrue((REPO_ROOT / claude_plugin["agents"]).is_dir())
+
+        self.assertEqual(marketplace["name"], "pyranpu-brightspace-study-sync")
+        self.assertGreaterEqual(len(marketplace["plugins"]), 1)
+        entry = marketplace["plugins"][0]
+        self.assertEqual(entry["name"], claude_plugin["name"])
+        self.assertEqual(entry["version"], root_plugin["version"])
+        self.assertEqual(entry["source"], "./")
+
+        ext_claude_dir = REPO_ROOT / "extensions" / "claude-code" / ".claude"
+        template_files = list((ext_claude_dir / "commands").glob("*.md")) + list((ext_claude_dir / "agents").glob("*.md"))
+        self.assertTrue(any(p.name == "course-init.md" for p in template_files))
+        for tmpl in template_files:
+            txt = tmpl.read_text(encoding="utf-8")
+            self.assertNotIn("~/.gemini/", txt, f"Hardcoded ~/.gemini/ in {tmpl}")
+            self.assertNotIn("\u2014", txt, f"Em dash in {tmpl}")
+            if "course_sync.py" in txt or "diff_docx.py" in txt:
+                self.assertIn("${CLAUDE_PLUGIN_ROOT}", txt, f"Missing ${{CLAUDE_PLUGIN_ROOT}} in {tmpl}")
+
+        course_dir = self._init_course("CLD510")
+        claude_md = (course_dir / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("/course-init", claude_md)
+        expected_root = REPO_ROOT.as_posix()
+        scaffolded = list((course_dir / ".claude" / "commands").glob("*.md")) + list((course_dir / ".claude" / "agents").glob("*.md"))
+        self.assertEqual(len(scaffolded), len(template_files))
+        for sf in scaffolded:
+            txt = sf.read_text(encoding="utf-8")
+            self.assertNotIn("~/.gemini/", txt, f"Hardcoded ~/.gemini/ in {sf}")
+            self.assertNotIn("${CLAUDE_PLUGIN_ROOT}", txt, f"Unresolved ${{CLAUDE_PLUGIN_ROOT}} in {sf}")
+            if "course_sync.py" in txt or "diff_docx.py" in txt:
+                self.assertIn(expected_root, txt, f"Expected resolved repo root in {sf}")
+
+        for doc_rel in (
+            "README.md",
+            "extensions/claude-code/CLAUDE.md",
+            "CHANGELOG.md",
+            "docs/EXTENSIONS.md",
+            "docs/MANIFEST_SCHEMA.md",
+        ):
+            self.assertNotIn("\u2014", (REPO_ROOT / doc_rel).read_text(encoding="utf-8"), f"Em dash in {doc_rel}")
 
 
 if __name__ == "__main__":

@@ -6,12 +6,12 @@
 
 **Turn any Brightspace course link and Google Drive folder into a clean, source-locked AI study workspace in minutes.**
 
-[![Latest Release](https://img.shields.io/badge/Release-v0.5.0-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v0.5.1-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
 [![Changelog](https://img.shields.io/badge/Release_Notes-CHANGELOG-2563eb?style=for-the-badge)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-64748b?style=for-the-badge)](LICENSE)
 [![Python Stdlib](https://img.shields.io/badge/Runtime-Python_3_Stdlib_Only-0f172a?style=for-the-badge)](scripts/course_sync.py)
 
-**[Download Latest Release (v0.5.0)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Release Notes](CHANGELOG.md)** | **[Extension Contract](docs/EXTENSIONS.md)** | **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**
+**[Download Latest Release (v0.5.1)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Release Notes](CHANGELOG.md)** | **[Extension Contract](docs/EXTENSIONS.md)** | **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**
 
 </div>
 
@@ -69,6 +69,31 @@ git clone https://github.com/Pyranpu/brightspace-study-sync.git "$HOME\.gemini\c
 > **Windows note:** Install via `git clone` or directory copy (`install.ps1`), never a Windows directory junction (`mklink /J`), because Antigravity's plugin scanner skips junctions.
 
 </details>
+
+### Claude Code Install & Compatibility
+
+Claude Code users can install the repo as a native Claude Code plugin or via the standalone installer (`--target claude` or `--target both`):
+
+**Option A (Native Claude Code Plugin):**
+```text
+/plugin marketplace add Pyranpu/brightspace-study-sync
+/plugin install brightspace-study-sync@pyranpu-brightspace-study-sync
+```
+
+**Option B (Standalone Installer, Windows PowerShell):**
+```powershell
+$env:BRIGHTSPACE_INSTALL_TARGET = "claude"; irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex
+```
+
+**Option B (Standalone Installer, macOS / Linux):**
+```bash
+curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash -s -- --target claude
+```
+
+Start `claude` on a fresh machine, run `/course-init` to scaffold `<COURSE_CODE>/`, `cd` into it, place downloaded Brightspace files and `toc.json` in `.sync_staging/`, and run `/course-ingest`.
+
+- **Supported in Claude Code:** Python 3 stdlib scripts (`course_sync.py`, `diff_docx.py`), `CLAUDE.md`, `.claude/commands/` (`/course-init`, `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split`), `.claude/agents/` (`brightspace-sync-worker`, `brightspace-study-prep`), local 3-gate `ingest`, `local_only` Q&A, Anki/study-set generation, and `.docx` diffing.
+- **Antigravity-only:** The **Study Sources** side panel (`study_panel_mcp.py`, `ui/dist/panel.html` / `ui://` MCP App host), Antigravity's built-in `browser` subagent for automatic Brightspace scraping, and Antigravity's plugin-managed `notebooklm` / `gdrive` integrations (in Claude Code, download Brightspace files manually or bring your own MCP tools). See [extensions/claude-code/CLAUDE.md](extensions/claude-code/CLAUDE.md) for full details.
 
 ### First-Time Antigravity Setup
 
@@ -188,7 +213,7 @@ Your primary library lives in your root Google Drive study folder across all cou
 
 ## Documentation, Extensions & Releases
 
-- **[Latest Release (`v0.5.0`)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Detailed Release Log (`CHANGELOG.md`)](CHANGELOG.md)**
+- **[Latest Release (`v0.5.1`)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Detailed Release Log (`CHANGELOG.md`)](CHANGELOG.md)**
 - **[Manifest & CLI Schema](docs/MANIFEST_SCHEMA.md)**: Exact v1 JSON contract for `course_config.json`, `manifest.json`, and `scripts/course_sync.py`.
 - **[Extensions Guide](docs/EXTENSIONS.md)**: Build and PR your own Anki exporters, quiz drills, Zotero sync, or custom style packs.
 - **[Claude Code Adapter](extensions/claude-code/CLAUDE.md)**: Use the exact same course workspace and scripts directly inside Claude Code.

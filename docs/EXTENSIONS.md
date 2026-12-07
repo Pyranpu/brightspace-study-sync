@@ -4,7 +4,7 @@ Extensions build on the per-course workspace contract (`course_config.json` and 
 
 ## Packaging Options
 
-1. **Workspace adapter or helper inside `extensions/<name>/`**: Best for lightweight scripts, prompt adapters (such as `extensions/claude-code/CLAUDE.md`), or standalone CLI utilities that read `<course_dir>/manifest.json`.
+1. **Workspace adapter or helper inside `extensions/<name>/`**: Best for lightweight scripts, prompt adapters (such as `extensions/claude-code/CLAUDE.md`, `.claude-plugin/`, and `/course-init`), or standalone CLI utilities that read `<course_dir>/manifest.json`.
 2. **Separate Antigravity plugin or MCP server**: Best for tools that add external integrations (such as AnkiConnect or Zotero APIs) while targeting `~/Documents/Brightspace-Courses/<COURSE_CODE>/`.
 
 ## Required Workspace Contract

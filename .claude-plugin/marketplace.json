@@ -1,0 +1,24 @@
+{
+  "name": "pyranpu-brightspace-study-sync",
+  "owner": {
+    "name": "Pyranpu",
+    "url": "https://github.com/Pyranpu"
+  },
+  "metadata": {
+    "description": "Brightspace Study Sync plugin marketplace for Claude Code."
+  },
+  "plugins": [
+    {
+      "name": "brightspace-study-sync",
+      "version": "0.5.1",
+      "source": "./",
+      "description": "Turn any Brightspace course workspace into a clean, source-grounded local study workspace with 3-gate screening, Google Drive upload, study sets, and format-only .docx diff checks.",
+      "author": {
+        "name": "Pyranpu",
+        "url": "https://github.com/Pyranpu"
+      },
+      "repository": "https://github.com/Pyranpu/brightspace-study-sync",
+      "license": "MIT"
+    }
+  ]
+}

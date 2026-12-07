@@ -134,7 +134,7 @@ All commands use Python 3 standard library only.
 
 ### `init`
 
-Scaffolds `<root>/<COURSE_CODE>/` (default root: `~/Documents/Brightspace-Courses`) with `sources/00-Course-Info/` through `sources/99-Unsorted/`, `pages/`, `pages/links/`, `notes/`, `style-guides/`, `course_config.json`, `manifest.json`, `AGENTS.md`, `CLAUDE.md`, `.claude/commands/*.md`, `.claude/agents/*.md`, and `.gitignore`.
+Scaffolds `<root>/<COURSE_CODE>/` (default root: `~/Documents/Brightspace-Courses`) with `sources/00-Course-Info/` through `sources/99-Unsorted/`, `pages/`, `pages/links/`, `notes/`, `style-guides/`, `course_config.json`, `manifest.json`, `AGENTS.md`, `CLAUDE.md`, `.claude/commands/*.md` (including `course-init.md`), `.claude/agents/*.md`, and `.gitignore`.
 
 ```bash
 python scripts/course_sync.py init \

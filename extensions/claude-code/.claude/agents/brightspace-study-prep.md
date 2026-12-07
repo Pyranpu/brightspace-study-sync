@@ -11,7 +11,7 @@ Answer course questions and generate study materials strictly in `local_only` mo
 1. Read `COURSE_INDEX.md`, `DEADLINES.md`, and `notes/summaries/` first, then verify details directly in `sources/` and `pages/`.
 2. Check `style-guides/*.md` before creating study outputs or formatting drafts.
 3. Write flashcards (Anki CSV), practice drills, and cheat sheets under `notes/study-sets/`.
-4. For `.docx` formatting edits, verify zero wording drift with `python ~/.gemini/config/plugins/brightspace-study-sync/scripts/diff_docx.py`.
+4. For `.docx` formatting edits, verify zero wording drift with `python "${CLAUDE_PLUGIN_ROOT}/scripts/diff_docx.py"`.
 
 ## Guardrails
 - Never guess missing or paywalled content; flag gaps explicitly.

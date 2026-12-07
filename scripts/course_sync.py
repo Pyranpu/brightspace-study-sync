@@ -1616,7 +1616,7 @@ def _render_course_claude_md(course_code: str, title: str) -> str:
         "- Always read `COURSE_INDEX.md` and `notes/summaries/` first for fast orientation, then verify details in `sources/` and `pages/`.\n"
         "- Graded quizzes, exams, and timed assessments are excluded and must never be scraped.\n"
         "- Keep `sources/` and `pages/` clean; write study outputs into `notes/study-sets/` and rubrics into `style-guides/`.\n"
-        "- Available project slash commands in `.claude/commands/`: `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split` (plus subagents in `.claude/agents/`).\n"
+        "- Available project slash commands in `.claude/commands/`: `/course-init`, `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split` (plus subagents in `.claude/agents/`).\n"
     )
 
 
@@ -1670,7 +1670,9 @@ def cmd_init(args: argparse.Namespace) -> int:
     if not claude_path.exists():
         claude_path.write_text(_render_course_claude_md(course_code, args.title or ""), encoding="utf-8")
 
-    claude_ext_dir = Path(__file__).resolve().parent.parent / "extensions" / "claude-code" / ".claude"
+    plugin_root = Path(__file__).resolve().parent.parent
+    plugin_root_posix = plugin_root.as_posix()
+    claude_ext_dir = plugin_root / "extensions" / "claude-code" / ".claude"
     for subdir in ("commands", "agents"):
         src_dir = claude_ext_dir / subdir
         if src_dir.is_dir():
@@ -1679,7 +1681,10 @@ def cmd_init(args: argparse.Namespace) -> int:
             for tmpl in src_dir.glob("*.md"):
                 dst_file = dst_dir / tmpl.name
                 if not dst_file.exists():
-                    shutil.copy2(tmpl, dst_file)
+                    rendered = tmpl.read_text(encoding="utf-8").replace(
+                        "${CLAUDE_PLUGIN_ROOT}", plugin_root_posix
+                    )
+                    dst_file.write_text(rendered, encoding="utf-8")
 
     gitignore_path = course_dir / ".gitignore"
     if not gitignore_path.exists():
