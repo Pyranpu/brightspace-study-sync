@@ -4,6 +4,8 @@
 
 # Brightspace Study Sync
 
+![Page views](https://pyranpu-page-counter.netlify.app/.netlify/functions/pageviews?repo=brightspace-study-sync)
+
 **A guided walkthrough into using AI agents for school, turning any Canadian Brightspace course into a verified, source-locked study workspace.**
 
 [![Latest Release](https://img.shields.io/badge/Release-v0.6.1-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
