@@ -54,7 +54,8 @@ Most students try to cram everything into one chat window and hit limits fast. T
 ## What You Get in `v0.6.1`
 
 - **Hands-Off Brightspace Syncing:** Saves course slides, readings, and HTML pages locally on your PC, syncs to Google Drive, builds a course index and deadline calendar (`course.ics`), and skips graded quizzes, exams, and external LTI portals (Gradescope, Crowdmark, Mobius, WeBWorK, MyLab, Connect, WileyPLUS).
-- **Academic Integrity & 3 Strictness Levels Built Into the Study Panel:** Built around two main uOttawa reference sources (*ELG/GNG5301 - Professional Skills and Responsibility* and *GNG 5301 - Research Skills for Engineers*), with three levels right inside the study panel:
+- **Academic Integrity:** Built around three main uOttawa reference sources (*ELG/GNG5301 - Professional Skills and Responsibility*, *GNG 5301 - Research Skills for Engineers*, *ITD7100 - Responsible Conduct Research*), with three levels right inside the study panel:
+- **3 Strictness Levels Built Into the Study Panel:**
   - **Level 1 (Open Study):** Open study and exploration from your course materials.
   - **Level 2 (Research with Secondary Source Tracking):** Research with secondary source tracking and full-text source checks.
   - **Level 3 (Locked Workspace):** Locks deliverables and blocks drafting until full-text primary and secondary sources are in your workspace.
