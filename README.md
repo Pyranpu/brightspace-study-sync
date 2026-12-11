@@ -86,10 +86,10 @@ From there, you have an AI tutor that **can only pull answers from your prof's a
 Most students try to cram everything into one normal AI chat and either hit limits or get made-up info. This setup uses three free/student tools where each one has one clear job:
 
 1. **NotebookLM (Your Course-Only AI Binder):** Think of this as a private search engine and study binder built strictly from your uploaded Brightspace PDFs. It cannot pull random info from the web. Every answer links straight to the highlighted quote in your prof's slides, and it can turn your readings into study guides, flashcards, mind maps, and podcast-style audio summaries.
-2. 
-3. **Gemini (Your Normal AI Chat, Connected to Your Course):** Google's main AI chat (similar to ChatGPT), except you can attach your NotebookLM course binder to it. Use it to brainstorm ideas, double-check draft flashcards or study sheets against your readings, and save your own writing and slide style so your work sounds like you.
-4. 
-5. **Antigravity (The Helper App on Your PC):** Unlike a web chat that only gives you text to copy-paste, Antigravity lives on your computer and actually handles your files. It downloads and organizes your Brightspace course, builds real Word (`.docx`) and PowerPoint (`.pptx`) files on your PC with your citations and speaker notes, and pushes flashcards into Anki. You can even leave your PC on at home and tell it what to do from your phone browser.
+   
+2. **Gemini (Your Normal AI Chat, Connected to Your Course):** Google's main AI chat (similar to ChatGPT), except you can attach your NotebookLM course binder to it. Use it to brainstorm ideas, double-check draft flashcards or study sheets against your readings, and save your own writing and slide style so your work sounds like you.
+   
+3. **Antigravity (The Helper App on Your PC):** Unlike a web chat that only gives you text to copy-paste, Antigravity lives on your computer and actually handles your files. It downloads and organizes your Brightspace course, builds real Word (`.docx`) and PowerPoint (`.pptx`) files on your PC with your citations and speaker notes, and pushes flashcards into Anki. You can even leave your PC on at home and tell it what to do from your phone browser.
 
 ## What You Get in `v0.6.1`
 
