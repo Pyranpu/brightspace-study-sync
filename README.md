@@ -73,15 +73,23 @@ Everything runs on Python 3.10+ using the built-in standard library (no `pip` in
 
 5. **Create Your Workspace and Run `/setup`:** Create a local folder on your PC for your school files and open it as a new project in Antigravity (or just start in a blank window), then type `/setup` in the chat. The plugin will walk you through the rest.
 
-## How to Use Each of the 3 Tools
+## What This Actually Does (In Plain English)
 
-Most students try to cram everything into one chat window and hit limits fast. This workflow splits coursework across three tools so each platform handles what it does best and protects your weekly quotas:
+If you have never used these AI tools before, here is the simple version:
 
-1. **NotebookLM (Gemini Notebook):** Your course-only study hub built from synced Brightspace files. Use it for source-grounded Q&A, mind maps, audio summaries, custom study reports, and bulk flashcard extraction tied strictly to your prof's slides and readings.
+You paste your **Brightspace course link** once. The plugin downloads all your lecture slides and readings onto your PC, organizes them into clean folders, backs them up to Google Drive, and loads everything into a private **Google NotebookLM** for that course.
 
-2. **Gemini Web (with Linked NotebookLM):** Your thinking and refinement workspace. Keep your course notebook attached while you brainstorm, iterate prompts, check draft flashcards or study reports directly against your readings, and build your writing and slide style (globally or per course).
+From there, you have an AI tutor that **can only pull answers from your prof's actual files** (never random websites). Every answer comes with clickable numbers that jump straight to the exact slide or page and highlight it so you can double-check it yourself.
 
-3. **Antigravity / Claude Code:** Your local file engine. Runs Brightspace-to-Drive syncing, powers the Study Panel, and builds final deliverables right on your PC: Zotero-synced Word docs, PowerPoint decks with clean animations and speaker scripts matched to your voice (anti-AI formatting, zero AI artifacts), and verified flashcard exports. With Antigravity, you can also leave your PC on at home and prompt it remotely from a phone browser tab.
+## Wait, What Are the 3 Tools? (And Why Use All 3?)
+
+Most students try to cram everything into one normal AI chat and either hit limits or get made-up info. This setup uses three free/student tools where each one has one clear job:
+
+1. **NotebookLM (Your Course-Only AI Binder):** Think of this as a private search engine and study binder built strictly from your uploaded Brightspace PDFs. It cannot pull random info from the web. Every answer links straight to the highlighted quote in your prof's slides, and it can turn your readings into study guides, flashcards, mind maps, and podcast-style audio summaries.
+2. 
+3. **Gemini (Your Normal AI Chat, Connected to Your Course):** Google's main AI chat (similar to ChatGPT), except you can attach your NotebookLM course binder to it. Use it to brainstorm ideas, double-check draft flashcards or study sheets against your readings, and save your own writing and slide style so your work sounds like you.
+4. 
+5. **Antigravity (The Helper App on Your PC):** Unlike a web chat that only gives you text to copy-paste, Antigravity lives on your computer and actually handles your files. It downloads and organizes your Brightspace course, builds real Word (`.docx`) and PowerPoint (`.pptx`) files on your PC with your citations and speaker notes, and pushes flashcards into Anki. You can even leave your PC on at home and tell it what to do from your phone browser.
 
 ## What You Get in `v0.6.1`
 
