@@ -22,8 +22,13 @@ from course_sync import (  # noqa: E402
     slugify,
     utc_now_iso,
 )
+from pipeline_sync import (  # noqa: E402
+    load_pipeline_binding,
+    load_pipeline_state,
+)
 
 DEFAULT_TRIGGERS = ["/plan", "/ponytail-review", "/grill-me", "@match-my-writing-style"]
+COMPANION_PLUGIN_DIRS = ("ponytail", "agy-fast", "usage-monitor")
 VALID_STATUSES = {
     "idle",
     "connected",
@@ -43,8 +48,86 @@ _WRAPPED_TRIGGER_RE = re.compile(
 _OUTER_FENCE_RE = re.compile(r"^\s*```[A-Za-z0-9_-]*\r?\n([\s\S]*?)\r?\n```\s*$")
 
 
-def default_gemini_state() -> dict[str, Any]:
+def detect_companion_plugins(plugins_root: Path | None = None) -> dict[str, bool]:
+    """Detect whether external companion plugins exist under ~/.gemini/config/plugins."""
+    root = (
+        Path(plugins_root).expanduser()
+        if plugins_root is not None
+        else Path.home() / ".gemini" / "config" / "plugins"
+    )
+    return {name: (root / name).is_dir() for name in COMPANION_PLUGIN_DIRS}
+
+
+def detect_workspace_scope(
+    workspace_dir: Path | None = None, max_parent_levels: int = 3
+) -> dict[str, Any]:
+    """Classify the active directory as course_folder, main_plugin_repo, or out_of_folder."""
+    base = Path(workspace_dir).expanduser() if workspace_dir is not None else Path.cwd()
+    try:
+        current = base.resolve()
+    except OSError:
+        current = base
+    if current.is_file():
+        current = current.parent
+
+    levels = max(0, int(max_parent_levels))
+    for _ in range(levels + 1):
+        course_cfg = current / "course_config.json"
+        if course_cfg.is_file():
+            cfg: dict[str, Any] = {}
+            try:
+                raw = json.loads(course_cfg.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    cfg = raw
+            except (OSError, json.JSONDecodeError):
+                cfg = {}
+            code = str(cfg.get("course_code") or current.name).strip()
+            title = str(cfg.get("course_title") or "").strip()
+            return {
+                "scope": "course_folder",
+                "root_dir": str(current),
+                "label": "Course Folder",
+                "course_code": code,
+                "course_title": title,
+            }
+
+        plugin_manifest = current / "plugin.json"
+        if plugin_manifest.is_file():
+            try:
+                manifest_data = json.loads(plugin_manifest.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                manifest_data = {}
+            if isinstance(manifest_data, dict) and manifest_data.get("name") == "brightspace-study-sync":
+                return {
+                    "scope": "main_plugin_repo",
+                    "root_dir": str(current),
+                    "label": "Main Plugin Project",
+                }
+
+        parent = current.parent
+        if parent == current:
+            break
+        current = parent
+
+    return {
+        "scope": "out_of_folder",
+        "root_dir": None,
+        "label": "Quick Refine (No Folder Context)",
+    }
+
+
+def default_gemini_state(ponytail_installed: bool | None = None) -> dict[str, Any]:
     """Return default Gemini web bridge metadata."""
+    has_ponytail = (
+        detect_companion_plugins().get("ponytail", False)
+        if ponytail_installed is None
+        else bool(ponytail_installed)
+    )
+    triggers = [
+        tok
+        for tok in DEFAULT_TRIGGERS
+        if has_ponytail or tok != "/ponytail-review"
+    ]
     return {
         "thread_url": "",
         "session_mode": "continue",
@@ -53,7 +136,7 @@ def default_gemini_state() -> dict[str, Any]:
         "last_refined_at": None,
         "last_entry_id": None,
         "last_prompt": "",
-        "default_triggers": list(DEFAULT_TRIGGERS),
+        "default_triggers": triggers,
     }
 
 
@@ -119,7 +202,19 @@ def save_gemini_state(workspace_dir: Path, updates: dict[str, Any]) -> dict[str,
         sync_cfg["gemini_web"] = normalized
         save_json_atomic(wdir / "course_config.json", config)
     else:
-        save_json_atomic(wdir / FALLBACK_STATE_REL_PATH, normalized)
+        fallback_path = wdir / FALLBACK_STATE_REL_PATH
+        existing_raw: dict[str, Any] = {}
+        if fallback_path.is_file():
+            try:
+                loaded = json.loads(fallback_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    existing_raw = loaded
+            except (OSError, json.JSONDecodeError):
+                existing_raw = {}
+        out_payload = dict(normalized)
+        if isinstance(existing_raw.get("pipeline"), dict):
+            out_payload["pipeline"] = existing_raw["pipeline"]
+        save_json_atomic(fallback_path, out_payload)
     return normalized
 
 
@@ -204,19 +299,23 @@ def validate_bare_triggers(
 
 def _describe_workspace(workspace_dir: Path | None) -> str:
     if workspace_dir is None:
-        return "General Antigravity workspace"
-    wdir = Path(workspace_dir).expanduser()
-    if _course_config_exists(wdir):
+        return "Quick Refine (No Folder Context)"
+    scope_info = detect_workspace_scope(workspace_dir)
+    scope = scope_info.get("scope")
+    if scope == "course_folder":
+        root_dir = Path(scope_info["root_dir"])
         try:
-            cfg = json.loads((wdir / "course_config.json").read_text(encoding="utf-8"))
+            cfg = json.loads((root_dir / "course_config.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             cfg = {}
-        code = str(cfg.get("course_code") or wdir.name).strip()
+        code = str(cfg.get("course_code") or root_dir.name).strip()
         title = str(cfg.get("course_title") or "").strip()
         mode = str(cfg.get("source_lock_mode") or "local_only").strip()
         label = f"{code} ({title})" if title else code
         return f"Course workspace: {label} | Source lock: {mode}"
-    return f"Workspace: {wdir.name}"
+    if scope == "main_plugin_repo":
+        return "Main Plugin Project (brightspace-study-sync)"
+    return "Quick Refine (No Folder Context)"
 
 
 def build_handoff_packet(
@@ -239,7 +338,7 @@ def build_handoff_packet(
     ws_summary = _describe_workspace(workspace_dir)
 
     lines: list[str] = [
-        "Refine the user's rough feedback into ONE copy-ready Antigravity execution prompt.",
+        "Apply the agy-prompt-refiner skill and refine the user's rough feedback into ONE copy-ready Antigravity execution prompt.",
         "",
         "Rules for your reply:",
         "- Return ONLY the final execution prompt with zero preamble, explanation, or outer code fence.",
@@ -249,6 +348,17 @@ def build_handoff_packet(
         "",
         f"Context: {ws_summary}",
     ]
+    if workspace_dir is not None:
+        binding = load_pipeline_binding(workspace_dir)
+        cursor = load_pipeline_state(workspace_dir)
+        doc_id = binding.get("dev_pipeline_doc_id") or ""
+        sheet_id = binding.get("build_tracker_sheet_id") or ""
+        spec_rev = cursor.get("spec_rev") or ""
+        if doc_id or sheet_id or spec_rev:
+            lines.append(
+                f"Pipeline: Spec Rev {spec_rev or 'unset'} | "
+                f"Doc {doc_id or 'unset'} | Sheet {sheet_id or 'unset'}"
+            )
     if context_label:
         lines.append(f"Source target: {context_label.strip()}")
     if bare_triggers:
@@ -412,7 +522,9 @@ def _read_text_arg(text_arg: str | None, file_arg: str | None) -> str:
 def cmd_package(args: argparse.Namespace) -> int:
     wdir = Path(args.workspace).expanduser().resolve()
     state = load_gemini_state(wdir)
-    mode = args.mode or state.get("session_mode") or "continue"
+    mode_map = {"reuse": "continue", "fresh": "new"}
+    raw_mode = mode_map.get(args.mode, args.mode) if args.mode else None
+    mode = raw_mode or state.get("session_mode") or "continue"
     if mode not in VALID_SESSION_MODES:
         mode = "continue"
     active_thread = "" if mode == "new" else str(state.get("thread_url") or "")
@@ -455,7 +567,7 @@ def cmd_package(args: argparse.Namespace) -> int:
             "status": next_status,
             "status_message": next_msg,
             "last_entry_id": entry_id,
-            "default_triggers": built["triggers"] or list(DEFAULT_TRIGGERS),
+            "default_triggers": built["triggers"] or default_gemini_state()["default_triggers"],
         },
     )
 
@@ -550,9 +662,10 @@ def cmd_set_status(args: argparse.Namespace) -> int:
     if args.thread_url is not None:
         updates["thread_url"] = str(args.thread_url).strip()
     if args.mode is not None:
-        if args.mode not in VALID_SESSION_MODES:
+        mapped_mode = {"reuse": "continue", "fresh": "new"}.get(args.mode, args.mode)
+        if mapped_mode not in VALID_SESSION_MODES:
             raise ValueError(f"Invalid mode: {args.mode!r}")
-        updates["session_mode"] = args.mode
+        updates["session_mode"] = mapped_mode
     updated = save_gemini_state(wdir, updates)
     print(json.dumps(updated, indent=2))
     return 0
@@ -573,11 +686,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_pkg = sub.add_parser("package", help="Build and log a Gemini handoff packet")
-    p_pkg.add_argument("--workspace", default=".", help="Course or project workspace directory")
+    p_pkg.add_argument("--workspace", "--workspace-dir", dest="workspace", default=".", help="Course or project workspace directory")
     p_pkg.add_argument("--comments", required=True, help="User's rough feedback comments")
     p_pkg.add_argument("--output-text", default="", help="Previous AGY output snippet")
     p_pkg.add_argument("--input-file", default="", help="Optional file containing output/diff")
-    p_pkg.add_argument("--mode", choices=sorted(VALID_SESSION_MODES), default=None)
+    p_pkg.add_argument("--mode", choices=sorted(set(VALID_SESSION_MODES) | {"reuse", "fresh"}), default=None)
     p_pkg.add_argument("--triggers", action="append", default=None, help="Bare slash/@ triggers")
     p_pkg.add_argument("--max-chars", type=int, default=DEFAULT_MAX_CONTEXT_CHARS)
     p_pkg.add_argument("--context-label", default="", help="Optional label for snippet source")
@@ -586,7 +699,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pkg.set_defaults(func=cmd_package)
 
     p_rec = sub.add_parser("record-response", help="Sanitize and save Gemini's returned prompt")
-    p_rec.add_argument("--workspace", default=".", help="Course or project workspace directory")
+    p_rec.add_argument("--workspace", "--workspace-dir", dest="workspace", default=".", help="Course or project workspace directory")
     p_rec.add_argument("--entry-id", default="", help="History entry ID to update")
     p_rec.add_argument("--response-text", default="", help="Raw response text from Gemini")
     p_rec.add_argument("--response-file", default="", help="Optional file with raw response")
@@ -595,15 +708,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_rec.set_defaults(func=cmd_record_response)
 
     p_st = sub.add_parser("set-status", help="Update Gemini bridge status in workspace state")
-    p_st.add_argument("--workspace", default=".", help="Course or project workspace directory")
+    p_st.add_argument("--workspace", "--workspace-dir", dest="workspace", default=".", help="Course or project workspace directory")
     p_st.add_argument("--status", required=True, choices=sorted(VALID_STATUSES))
     p_st.add_argument("--message", default="", help="Short status text")
     p_st.add_argument("--thread-url", default=None, help="Optional Gemini thread URL")
-    p_st.add_argument("--mode", default=None, choices=sorted(VALID_SESSION_MODES))
+    p_st.add_argument("--mode", default=None, choices=sorted(set(VALID_SESSION_MODES) | {"reuse", "fresh"}))
     p_st.set_defaults(func=cmd_set_status)
 
     p_get = sub.add_parser("state", help="Print current Gemini bridge state and history")
-    p_get.add_argument("--workspace", default=".", help="Course or project workspace directory")
+    p_get.add_argument("--workspace", "--workspace-dir", dest="workspace", default=".", help="Course or project workspace directory")
     p_get.add_argument("--limit", type=int, default=5)
     p_get.set_defaults(func=cmd_state)
 
