@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any
 
@@ -306,18 +307,24 @@ def parse_pipeline_doc_delta(
 
 
 def _default_gdrive_export(doc_id: str) -> str:
-    proc = subprocess.run(
-        ["gdrive", "export", doc_id, "--mime", "text/plain"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=30,
-    )
-    if proc.returncode != 0:
-        err = (proc.stderr or proc.stdout or f"gdrive exited with code {proc.returncode}").strip()
-        raise RuntimeError(err)
-    return proc.stdout
+    with tempfile.TemporaryDirectory() as tmpdir:
+        out_file = Path(tmpdir) / "pipeline_export.txt"
+        proc = subprocess.run(
+            ["gdrive", "readonly", "export", doc_id, str(out_file), "--format", "txt"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+        )
+        if proc.returncode != 0:
+            err = (
+                proc.stderr or proc.stdout or f"gdrive exited with code {proc.returncode}"
+            ).strip()
+            raise RuntimeError(err)
+        if out_file.is_file():
+            return out_file.read_text(encoding="utf-8", errors="replace")
+        return proc.stdout
 
 
 def write_drive_sync_payload(
@@ -415,8 +422,6 @@ def pull_pipeline(
                 if delay > 0:
                     sleep_fn(delay)
                 continue
-            if attempt < total_tries - 1 and isinstance(exc, FileNotFoundError):
-                break
             break
 
     if raw_doc is None:

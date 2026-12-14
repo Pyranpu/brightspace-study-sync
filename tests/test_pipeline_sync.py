@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
@@ -224,6 +225,24 @@ class PipelineSyncTests(unittest.TestCase):
             )
             self.assertEqual(rc_allowed, 0)
             self.assertTrue((other / ".gitignore").is_file())
+
+    def test_default_gdrive_export_temp_file_and_stdout_fallback(self) -> None:
+        def _fake_file_run(cmd: list[str], **_kwargs: object) -> mock.Mock:
+            self.assertEqual(cmd[:4], ["gdrive", "readonly", "export", "doc-live-1"])
+            self.assertEqual(cmd[5:], ["--format", "txt"])
+            Path(cmd[4]).write_text("Spec Rev: 2026-12-14.01\nPart A\n", encoding="utf-8")
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(pipeline_sync.subprocess, "run", side_effect=_fake_file_run):
+            text = pipeline_sync._default_gdrive_export("doc-live-1")
+        self.assertIn("Spec Rev: 2026-12-14.01", text)
+
+        def _fake_stdout_run(cmd: list[str], **_kwargs: object) -> mock.Mock:
+            return mock.Mock(returncode=0, stdout="Spec Rev: stdout-1\n", stderr="")
+
+        with mock.patch.object(pipeline_sync.subprocess, "run", side_effect=_fake_stdout_run):
+            text_out = pipeline_sync._default_gdrive_export("doc-live-2")
+        self.assertEqual(text_out, "Spec Rev: stdout-1\n")
 
 
 if __name__ == "__main__":
