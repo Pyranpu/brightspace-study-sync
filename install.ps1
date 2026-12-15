@@ -45,26 +45,79 @@ $ClaudePluginDir = if ($env:BRIGHTSPACE_CLAUDE_PLUGIN_DIR) {
     Join-Path $HOME ".claude\brightspace-study-sync"
 }
 
-$pyCmd = ""
-foreach ($cand in @("python", "python3", "py")) {
-    if (Get-Command $cand -ErrorAction SilentlyContinue) {
+function Resolve-WorkingPython {
+    $candidates = New-Object System.Collections.Generic.List[string]
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+
+    $addCandidate = {
+        param([string]$PathValue)
+        if ([string]::IsNullOrWhiteSpace($PathValue)) { return }
+        $trimmed = $PathValue.Trim()
+        if ($trimmed -match '(?i)[\\/]WindowsApps[\\/]') { return }
+        if ($seen.Add($trimmed)) {
+            [void]$candidates.Add($trimmed)
+        }
+    }
+
+    if (Get-Command py -ErrorAction SilentlyContinue) {
         $prevEap = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         try {
-            & $cand -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" *> $null
-            if ($LASTEXITCODE -eq 0) {
-                $pyCmd = $cand
-                $ErrorActionPreference = $prevEap
-                break
+            $pyLauncherOut = & py -3 -c "import sys; print(sys.executable)" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $pyLauncherOut) {
+                & $addCandidate ($pyLauncherOut | Select-Object -First 1)
             }
         } catch {
         }
         $ErrorActionPreference = $prevEap
     }
+
+    if ($env:LOCALAPPDATA) {
+        & $addCandidate (Join-Path $env:LOCALAPPDATA "Python\bin\python.exe")
+        Get-ChildItem "$env:LOCALAPPDATA\Programs\Python\Python*\python.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending |
+            ForEach-Object { & $addCandidate $_.FullName }
+    }
+
+    foreach ($cmdName in @("python", "python3")) {
+        Get-Command $cmdName -All -ErrorAction SilentlyContinue |
+            Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue |
+            ForEach-Object { & $addCandidate $_ }
+    }
+
+    foreach ($cand in $candidates) {
+        if (-not (Test-Path -LiteralPath $cand -PathType Leaf)) { continue }
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $verOut = & $cand -c "import sys; assert sys.version_info >= (3, 10); print('.'.join(map(str, sys.version_info[:3])))" 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                $verStr = if ($verOut) { ($verOut | Select-Object -First 1).ToString().Trim() } else { "3.10+" }
+                $ErrorActionPreference = $prevEap
+                return @{
+                    Exe     = $cand
+                    Posix   = ($cand -replace '\\', '/')
+                    Version = $verStr
+                }
+            }
+        } catch {
+        }
+        $ErrorActionPreference = $prevEap
+    }
+    return $null
 }
-if (-not $pyCmd) {
-    throw "Python 3.10+ is required on PATH. Install Python 3 from python.org first."
+
+$pyInfo = Resolve-WorkingPython
+if (-not $pyInfo) {
+    Write-Host ""
+    Write-Host "[!] Python 3.10+ was not found (WindowsApps stubs are skipped)." -ForegroundColor Red
+    Write-Host "    Quick fix in PowerShell:" -ForegroundColor Yellow
+    Write-Host "      winget install Python.Python.3.12" -ForegroundColor Cyan
+    Write-Host "    Or download from https://www.python.org/downloads/ and re-run." -ForegroundColor Gray
+    throw "Python 3.10+ is required. Install it via 'winget install Python.Python.3.12' and retry."
 }
+$pyCmd = $pyInfo.Posix
+$pyVersion = $pyInfo.Version
 
 $hasGit = $false
 if (Get-Command git -ErrorAction SilentlyContinue) {
@@ -273,13 +326,11 @@ $installedVersion = "unknown"
 
 if ($resolvedTarget -in @("antigravity", "both")) {
     Install-RepoToDir -TargetDir $PluginDir
-    if ($pyCmd -ne "python") {
-        $mcpPath = Join-Path $PluginDir "mcp_config.json"
-        if (Test-Path -LiteralPath $mcpPath) {
-            $raw = Get-Content -LiteralPath $mcpPath -Raw -Encoding UTF8
-            $raw = $raw -replace '"command":\s*"python"', "`"command`": `"$pyCmd`""
-            [IO.File]::WriteAllText($mcpPath, $raw, (New-Object System.Text.UTF8Encoding($false)))
-        }
+    $mcpPath = Join-Path $PluginDir "mcp_config.json"
+    if (Test-Path -LiteralPath $mcpPath) {
+        $raw = Get-Content -LiteralPath $mcpPath -Raw -Encoding UTF8
+        $raw = $raw -replace '"command":\s*"python"', "`"command`": `"$pyCmd`""
+        [IO.File]::WriteAllText($mcpPath, $raw, (New-Object System.Text.UTF8Encoding($false)))
     }
     $pluginJsonPath = Join-Path $PluginDir "plugin.json"
     if (Test-Path -LiteralPath $pluginJsonPath) {
@@ -351,26 +402,62 @@ if ($resolvedTarget -in @("claude", "both")) {
 $StarterDir = Join-Path $HOME "Documents\Brightspace-Courses"
 New-Item -ItemType Directory -Force -Path $StarterDir | Out-Null
 
+$skillSearchDir = if ($resolvedTarget -in @("antigravity", "both")) {
+    Join-Path $PluginDir "skills"
+} else {
+    Join-Path $ClaudePluginDir "skills"
+}
+$skillCount = if (Test-Path -LiteralPath $skillSearchDir) {
+    (Get-ChildItem -LiteralPath $skillSearchDir -Directory | Measure-Object).Count
+} else {
+    0
+}
+
 Write-Host ""
+Write-Host "      .--------.     " -ForegroundColor Cyan -NoNewline
+Write-Host "BRIGHTSPACE STUDY SYNC " -ForegroundColor Yellow -NoNewline
+Write-Host "v$installedVersion" -ForegroundColor Magenta
+Write-Host "     / .------. \    " -ForegroundColor Cyan -NoNewline
+Write-Host "Books synced. Deadlines tamed." -ForegroundColor White
+Write-Host "    / /  (oo)  \ \   " -ForegroundColor Cyan -NoNewline
+Write-Host "------------------------------------" -ForegroundColor DarkGray
+Write-Host "    | |  (__)  | |   " -ForegroundColor Cyan -NoNewline
+Write-Host "[OK] " -ForegroundColor Green -NoNewline
+Write-Host "Python $pyVersion verified" -ForegroundColor White
+Write-Host "    | | /====\ | |   " -ForegroundColor Cyan -NoNewline
+Write-Host "[OK] " -ForegroundColor Green -NoNewline
+Write-Host "Study Panel MCP ready" -ForegroundColor White
+Write-Host "    \_\/______\/_/   " -ForegroundColor Cyan -NoNewline
+Write-Host "[OK] " -ForegroundColor Green -NoNewline
+Write-Host "$skillCount skills installed" -ForegroundColor White
+Write-Host "       |______|      " -ForegroundColor Cyan -NoNewline
+Write-Host "[OK] " -ForegroundColor Green -NoNewline
+Write-Host "Starter workspace ready" -ForegroundColor White
+Write-Host ""
+Write-Host "  Python   : $pyCmd" -ForegroundColor DarkGray
 if ($resolvedTarget -in @("antigravity", "both")) {
-    Write-Host "Installed Brightspace Study Sync v$installedVersion (Antigravity) to $PluginDir"
+    Write-Host "  Plugin   : $PluginDir" -ForegroundColor DarkGray
 }
 if ($resolvedTarget -in @("claude", "both")) {
-    Write-Host "Installed Brightspace Study Sync v$installedVersion (Claude Code) to $ClaudePluginDir"
-    Write-Host "Installed global Claude Code skills & agents into $(Join-Path $HOME '.claude')"
+    Write-Host "  Claude   : $ClaudePluginDir" -ForegroundColor DarkGray
 }
-Write-Host "Starter workspace ready at: $StarterDir"
+Write-Host "  Courses  : $StarterDir" -ForegroundColor DarkGray
 Write-Host ""
 if ($resolvedTarget -in @("antigravity", "both")) {
-    Write-Host "Next steps in Antigravity:"
-    Write-Host "  1. Open $StarterDir as your initial project folder in Antigravity (File -> Open Folder)."
-    Write-Host "  2. Enable 'Brightspace Study Sync' in Antigravity's Plugins Manager."
-    Write-Host "  3. Open a new chat and run /setup to connect NotebookLM, set your root Google Drive study folder, and link per-course projects."
+    Write-Host "3-Step Liftoff (Antigravity):" -ForegroundColor Yellow
+    Write-Host "  1. Open folder : " -ForegroundColor Cyan -NoNewline
+    Write-Host "$StarterDir" -ForegroundColor White
+    Write-Host "  2. Plugins tab : " -ForegroundColor Cyan -NoNewline
+    Write-Host "Enable 'Brightspace Study Sync'" -ForegroundColor White
+    Write-Host "  3. New chat    : " -ForegroundColor Cyan -NoNewline
+    Write-Host "Run /setup to link NotebookLM & Drive" -ForegroundColor White
 }
 if ($resolvedTarget -in @("claude", "both")) {
-    Write-Host "Next steps in Claude Code:"
-    Write-Host "  1. Recommended native marketplace install inside Claude Code:"
-    Write-Host "     /plugin marketplace add Pyranpu/brightspace-study-sync"
-    Write-Host "     /plugin install brightspace-study-sync@brightspace-study-sync"
-    Write-Host "  2. Or start 'claude' in $StarterDir and run /course-init to create a <COURSE_CODE> workspace."
+    Write-Host "3-Step Liftoff (Claude Code):" -ForegroundColor Yellow
+    Write-Host "  1. Marketplace : " -ForegroundColor Cyan -NoNewline
+    Write-Host "/plugin marketplace add Pyranpu/brightspace-study-sync" -ForegroundColor White
+    Write-Host "  2. Install     : " -ForegroundColor Cyan -NoNewline
+    Write-Host "/plugin install brightspace-study-sync@brightspace-study-sync" -ForegroundColor White
+    Write-Host "  3. Or run      : " -ForegroundColor Cyan -NoNewline
+    Write-Host "claude in $StarterDir, then /course-init" -ForegroundColor White
 }

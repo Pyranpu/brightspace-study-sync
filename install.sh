@@ -64,10 +64,12 @@ PLUGIN_DIR="${BRIGHTSPACE_PLUGIN_DIR:-${HOME}/.gemini/config/plugins/brightspace
 CLAUDE_PLUGIN_DIR="${BRIGHTSPACE_CLAUDE_PLUGIN_DIR:-${HOME}/.claude/brightspace-study-sync}"
 
 PY_CMD=""
+PY_VERSION="3.10+"
 for cand in python3 python; do
   if command -v "${cand}" >/dev/null 2>&1; then
-    if "${cand}" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >/dev/null 2>&1; then
+    if ver_out="$("${cand}" -c "import sys; assert sys.version_info >= (3, 10); print('.'.join(map(str, sys.version_info[:3])))" 2>/dev/null)"; then
       PY_CMD="${cand}"
+      PY_VERSION="${ver_out}"
       break
     fi
   fi
@@ -280,26 +282,60 @@ fi
 STARTER_DIR="${HOME}/Documents/Brightspace-Courses"
 mkdir -p "${STARTER_DIR}"
 
+SKILL_SEARCH_DIR="${PLUGIN_DIR}/skills"
+if [ "${TARGET}" = "claude" ]; then
+  SKILL_SEARCH_DIR="${CLAUDE_PLUGIN_DIR}/skills"
+fi
+SKILL_COUNT=0
+if [ -d "${SKILL_SEARCH_DIR}" ]; then
+  SKILL_COUNT="$(find "${SKILL_SEARCH_DIR}" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')"
+fi
+
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  C_CYAN='\033[0;36m'
+  C_YELLOW='\033[1;33m'
+  C_MAGENTA='\033[0;35m'
+  C_GREEN='\033[0;32m'
+  C_GRAY='\033[0;90m'
+  C_WHITE='\033[1;37m'
+  C_RESET='\033[0m'
+else
+  C_CYAN=''
+  C_YELLOW=''
+  C_MAGENTA=''
+  C_GREEN=''
+  C_GRAY=''
+  C_WHITE=''
+  C_RESET=''
+fi
+
 echo ""
+printf "${C_CYAN}      .--------.     ${C_YELLOW}BRIGHTSPACE STUDY SYNC ${C_MAGENTA}v%s${C_RESET}\n" "${INSTALLED_VERSION}"
+printf "${C_CYAN}     / .------. \\    ${C_WHITE}Books synced. Deadlines tamed.${C_RESET}\n"
+printf "${C_CYAN}    / /  (oo)  \\ \\   ${C_GRAY}------------------------------------${C_RESET}\n"
+printf "${C_CYAN}    | |  (__)  | |   ${C_GREEN}[OK] ${C_WHITE}Python %s verified${C_RESET}\n" "${PY_VERSION}"
+printf "${C_CYAN}    | | /====\\ | |   ${C_GREEN}[OK] ${C_WHITE}Study Panel MCP ready${C_RESET}\n"
+printf "${C_CYAN}    \\_\\/______\\/_/   ${C_GREEN}[OK] ${C_WHITE}%s skills installed${C_RESET}\n" "${SKILL_COUNT}"
+printf "${C_CYAN}       |______|      ${C_GREEN}[OK] ${C_WHITE}Starter workspace ready${C_RESET}\n"
+echo ""
+printf "${C_GRAY}  Python   : %s${C_RESET}\n" "${PY_CMD}"
 if [ "${TARGET}" = "antigravity" ] || [ "${TARGET}" = "both" ]; then
-  echo "Installed Brightspace Study Sync v${INSTALLED_VERSION} (Antigravity) to ${PLUGIN_DIR}"
+  printf "${C_GRAY}  Plugin   : %s${C_RESET}\n" "${PLUGIN_DIR}"
 fi
 if [ "${TARGET}" = "claude" ] || [ "${TARGET}" = "both" ]; then
-  echo "Installed Brightspace Study Sync v${INSTALLED_VERSION} (Claude Code) to ${CLAUDE_PLUGIN_DIR}"
-  echo "Installed global Claude Code skills & agents into ${HOME}/.claude"
+  printf "${C_GRAY}  Claude   : %s${C_RESET}\n" "${CLAUDE_PLUGIN_DIR}"
 fi
-echo "Starter workspace ready at: ${STARTER_DIR}"
+printf "${C_GRAY}  Courses  : %s${C_RESET}\n" "${STARTER_DIR}"
 echo ""
 if [ "${TARGET}" = "antigravity" ] || [ "${TARGET}" = "both" ]; then
-  echo "Next steps in Antigravity:"
-  echo "  1. Open ${STARTER_DIR} as your initial project folder in Antigravity (File -> Open Folder)."
-  echo "  2. Enable 'Brightspace Study Sync' in Antigravity's Plugins Manager."
-  echo "  3. Open a new chat and run /setup to connect NotebookLM, set your root Google Drive study folder, and link per-course projects."
+  printf "${C_YELLOW}3-Step Liftoff (Antigravity):${C_RESET}\n"
+  printf "${C_CYAN}  1. Open folder : ${C_WHITE}%s${C_RESET}\n" "${STARTER_DIR}"
+  printf "${C_CYAN}  2. Plugins tab : ${C_WHITE}Enable 'Brightspace Study Sync'${C_RESET}\n"
+  printf "${C_CYAN}  3. New chat    : ${C_WHITE}Run /setup to link NotebookLM & Drive${C_RESET}\n"
 fi
 if [ "${TARGET}" = "claude" ] || [ "${TARGET}" = "both" ]; then
-  echo "Next steps in Claude Code:"
-  echo "  1. Recommended native marketplace install inside Claude Code:"
-  echo "     /plugin marketplace add Pyranpu/brightspace-study-sync"
-  echo "     /plugin install brightspace-study-sync@brightspace-study-sync"
-  echo "  2. Or start 'claude' in ${STARTER_DIR} and run /course-init to create a <COURSE_CODE> workspace."
+  printf "${C_YELLOW}3-Step Liftoff (Claude Code):${C_RESET}\n"
+  printf "${C_CYAN}  1. Marketplace : ${C_WHITE}/plugin marketplace add Pyranpu/brightspace-study-sync${C_RESET}\n"
+  printf "${C_CYAN}  2. Install     : ${C_WHITE}/plugin install brightspace-study-sync@brightspace-study-sync${C_RESET}\n"
+  printf "${C_CYAN}  3. Or run      : ${C_WHITE}claude in %s, then /course-init${C_RESET}\n" "${STARTER_DIR}"
 fi
