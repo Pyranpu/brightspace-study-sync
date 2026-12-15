@@ -84,7 +84,7 @@ python scripts/course_sync.py style preset minimal --global
 python scripts/course_sync.py style set panel.accent_hex "#1A73E8" --global
 ```
 
-- **Presets:** `cat_compact` (default), `minimal` (no mascot), `plain` (strict ASCII, no ANSI color).
+- **Presets:** `cat_compact` (default: cat banner with colored status dots), `minimal` (no mascot, tighter output), `plain` (Plain Mode: ASCII-only `[OK]`/`[!]` markers with no mascot or emoji, also offered during `/setup`).
 - **Environment flags:** `NO_COLOR=1`, `TERM=dumb`, `BSS_STYLE_PRESET`, `BSS_GLYPH_MODE=ascii|unicode|auto`.
 - **Custom mascot file:** Set `mascot_file` to a relative path inside your personal config directory (capped at 6 lines and 24 display columns; invalid or external paths fall back to the built-in cat).
 

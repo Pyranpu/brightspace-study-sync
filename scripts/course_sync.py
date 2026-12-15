@@ -3549,7 +3549,7 @@ def cmd_setup_check(args: argparse.Namespace) -> int:
         return 0
     banner = ui_style.render_banner("Brightspace Study Sync Setup", "Environment and companion plugin check", style)
     table = ui_style.render_table(rows, style)
-    footer = "> Next: Connect any missing tools above, or run `/brightspace-sync` inside a course folder."
+    footer = "> Next: Connect any missing tools above, or switch display anytime with `course_sync.py style preset plain --global` (or `cat_compact`)."
     parts = [p for p in (banner, table, footer if style.get("show_footer", True) else "") if p]
     print(ui_style.sanitize_output("\n\n".join(parts), strip_ansi=bool(style.get("no_color"))))
     return 0

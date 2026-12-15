@@ -93,6 +93,8 @@ Only guide the user through what still needs attention from Step A. Handle **one
    - Invite them to drop in a past assignment, rubric, or slide deck for `/build-course-style`, or let them know they can jump straight in using the built-in starter style backed by the 5-area Anti-AI Reference Pack.
 5. **If everything is already `Ready`:**
    Confirm everything is connected and ready, remind them to open each course's `<COURSE_CODE>/` folder as its own Antigravity project so **Study Sources** stays isolated, and ask which course they want to sync first (or whether they want to update a saved preference such as `drive_folder_name`, `courses_root`, or `study_style`).
+6. **Optional Display Style Choice (Quick 1-Line Preference):**
+   Offer the user a quick display style choice saved outside Git: **Default (`cat_compact`)** for the cat banner with colored status dots, **Compact (`minimal`)** for no mascot and tighter output, or **Plain Mode (`plain`)** for ASCII-only `[OK]`/`[!]` markers with no mascot or emoji (ideal for minimal output and legacy terminals). If they choose one, persist it via `python "<plugin>/scripts/course_sync.py" style preset <cat_compact|minimal|plain> --global`.
 
 ## Step D: Save Personal Defaults (When Updating Settings)
 

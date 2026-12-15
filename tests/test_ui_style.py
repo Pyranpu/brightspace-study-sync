@@ -134,6 +134,36 @@ class TestUiStyle(unittest.TestCase):
         self.assertNotIn("```", after_banner)
         self.assertIn("\U0001f7e2 Ready", after_banner)
 
+    def test_gate9_plain_preset_persists_globally_and_renders_ascii(self) -> None:
+        import contextlib
+        import io
+        import json
+        from unittest import mock
+        import course_sync
+
+        with tempfile.TemporaryDirectory() as tmp:
+            clean_env = {k: v for k, v in os.environ.items() if k not in ("NO_COLOR", "BSS_GLYPH_MODE", "BSS_STYLE_PRESET", "CLAUDE_PLUGIN_DATA")}
+            clean_env["PLUGIN_DATA"] = tmp
+            clean_env["TERM"] = "xterm-256color"
+            with mock.patch.dict(os.environ, clean_env, clear=True):
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    rc_set = course_sync.main(["style", "preset", "plain", "--global"])
+                self.assertEqual(rc_set, 0)
+                cfg_file = Path(tmp) / "style.json"
+                self.assertTrue(cfg_file.is_file())
+                self.assertEqual(json.loads(cfg_file.read_text(encoding="utf-8"))["preset"], "plain")
+
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    rc_chk = course_sync.main(["setup-check"])
+                self.assertEqual(rc_chk, 0)
+                out = buf.getvalue()
+                self.assertIn("[OK] Ready", out)
+                self.assertIn("[!] Warn", out)
+                self.assertNotIn("/\\_/\\", out)
+                self.assertNotIn("\U0001f7e2", out)
+                self.assertIsInstance(out.encode("cp1252"), bytes)
+
     def test_gate6_stdlib_only_imports(self) -> None:
         source = (SCRIPTS_DIR / "ui_style.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
