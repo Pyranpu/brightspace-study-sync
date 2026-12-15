@@ -49,6 +49,7 @@ from gemini_refine import (  # noqa: E402
     normalize_bare_triggers,
     save_gemini_state,
 )
+import ui_style  # noqa: E402
 
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
 PANEL_HTML_PATH = SCRIPTS_DIR.parent / "ui" / "dist" / "panel.html"
@@ -461,6 +462,8 @@ def build_state(
         resolved_last = str(Path(last_dir).expanduser().resolve()) if last_dir else ""
         selected = discovered_by_resolved.get(resolved_last, Path(courses[0]["course_dir"]))
     else:
+        resolved_style = ui_style.load_style(workspace_dir=workspace_dir)
+        panel_cfg = resolved_style.get("panel") or {}
         if use_repo_gemini:
             repo_dir = Path(workspace_scope["root_dir"])
             gemini_state = load_gemini_state(repo_dir)
@@ -486,6 +489,16 @@ def build_state(
             "workspace_scope": workspace_scope,
             "gemini": gemini_state,
             "gemini_history": gemini_history,
+            "style": {
+                "preset": resolved_style["preset"],
+                "density": resolved_style["density"],
+                "panel": {
+                    "accentHex": panel_cfg.get("accent_hex", "#1A73E8"),
+                    "density": resolved_style["density"],
+                    "showMascotBadge": bool(panel_cfg.get("show_mascot_badge", True)),
+                    "preset": resolved_style["preset"],
+                },
+            },
         }
 
     _persist_last_course_dir(selected)
@@ -511,6 +524,9 @@ def build_state(
         if isinstance(it, dict):
             it["group"] = resolve_source_group(it)
             it["is_discovery_quarantined"] = is_discovery_quarantined(it)
+
+    resolved_style = ui_style.load_style(workspace_dir=selected)
+    panel_cfg = resolved_style.get("panel") or {}
 
     return {
         "courses_root": str(root),
@@ -539,27 +555,41 @@ def build_state(
         "workspace_scope": workspace_scope,
         "gemini": gemini_state,
         "gemini_history": gemini_history,
+        "style": {
+            "preset": resolved_style["preset"],
+            "density": resolved_style["density"],
+            "panel": {
+                "accentHex": panel_cfg.get("accent_hex", "#1A73E8"),
+                "density": resolved_style["density"],
+                "showMascotBadge": bool(panel_cfg.get("show_mascot_badge", True)),
+                "preset": resolved_style["preset"],
+            },
+        },
     }
 
 
 def _format_summary(state: dict[str, Any]) -> str:
+    style = ui_style.load_style(cli_flags={"plain": True}, workspace_dir=state.get("course_dir"))
     if not state.get("course_dir") or not state.get("config"):
-        return (
+        return ui_style.sanitize_output(
             f"No synced courses found under {state.get('courses_root')}. "
-            "Run brightspace-sync to initialize a course workspace."
+            "Run brightspace-sync to initialize a course workspace.",
+            strip_ansi=True,
         )
     cfg = state["config"]
     lock = state.get("lock_status") or {}
     code = _sanitize_context_text(cfg.get("course_code") or Path(state["course_dir"]).name, 48)
     title = _sanitize_context_text(cfg.get("course_title") or "", 96)
     header = f"{code} ({title})" if title else code
-    return (
-        f"Study Sources for {header}: "
+    marker = ui_style.format_status("ready" if lock.get("is_securely_locked") else "warn", style)
+    return ui_style.sanitize_output(
+        f"Study Sources for {header}: {marker} | "
         f"{lock.get('status_label', 'UNKNOWN')} | "
         f"Strictness: {state.get('strictness_level', lock.get('strictness_level', 'level_1_open'))} | "
         f"Pool: {lock.get('quota_pool_label', 'Unknown')} | "
         f"Active: {lock.get('active_count', 0)}/{lock.get('total_primary_count', 0)} | "
-        f"Pending NLM sync: {lock.get('pending_nlm_sync_count', 0)}"
+        f"Pending NLM sync: {lock.get('pending_nlm_sync_count', 0)}",
+        strip_ansi=True,
     )
 
 

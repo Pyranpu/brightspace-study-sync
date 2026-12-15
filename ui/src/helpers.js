@@ -469,3 +469,29 @@ export const TUTORIAL_STEPS = [
     body: "Review the AF-3 Trust Bar to confirm generated outputs meet your verification threshold.",
   },
 ];
+
+const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
+const VALID_DENSITIES = new Set(["compact", "standard", "spacious"]);
+
+export function validateAccentHex(value) {
+  const clean = String(value ?? "").trim();
+  return HEX_COLOR_RE.test(clean) ? clean : null;
+}
+
+export function applyPanelStyle(root, panelStyle) {
+  if (!root || !panelStyle || typeof panelStyle !== "object") return false;
+  const validHex = validateAccentHex(panelStyle.accentHex);
+  if (validHex && root.style && typeof root.style.setProperty === "function") {
+    root.style.setProperty("--bss-accent", validHex);
+  }
+  const density = String(panelStyle.density || "standard").trim().toLowerCase();
+  if (root.classList) {
+    for (const d of VALID_DENSITIES) {
+      root.classList.remove(`density-${d}`);
+    }
+    if (VALID_DENSITIES.has(density)) {
+      root.classList.add(`density-${density}`);
+    }
+  }
+  return Boolean(validHex);
+}

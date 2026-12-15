@@ -16,6 +16,16 @@
       "type": "string",
       "description": "Optional Python 3.10+ executable override for Brightspace Study Sync hooks and CLI.",
       "default": ""
+    },
+    "stylePreset": {
+      "type": "string",
+      "description": "Default CLI and Study Panel style preset (cat_compact, minimal, or plain).",
+      "default": "cat_compact"
+    },
+    "glyphMode": {
+      "type": "string",
+      "description": "Status marker mode for CLI output (auto, unicode, or ascii).",
+      "default": "auto"
     }
   }
 }

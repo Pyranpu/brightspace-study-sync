@@ -11,6 +11,7 @@ courses/
 Brightspace-Courses/
 .brightspace-sync/
 .brightspace-sync/extensions.json
+.brightspace-sync/style.json
 .sync_staging/
 *.pdf
 *.pptx

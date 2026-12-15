@@ -11,6 +11,7 @@ import {
   STUDIO_PRESETS,
   STUDIO_PROMPT_MAX_CHARS,
   TUTORIAL_STEPS,
+  applyPanelStyle,
   buildStudioPresetPrompt,
   categoryDisplayName,
   describeDrivePill,
@@ -982,6 +983,9 @@ function renderAf3TrustBar() {
 
 function renderState(state) {
   currentState = state;
+  if (state?.style?.panel) {
+    applyPanelStyle(document.documentElement, state.style.panel);
+  }
   renderHeader(state);
   renderCourseLibrary(state);
   renderCourseLauncher(state);

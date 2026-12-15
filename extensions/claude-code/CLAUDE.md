@@ -88,6 +88,7 @@ Use fast, lightweight models for routine file indexing, metadata formatting, and
 | Methodology & AI Log | `methodology_log.py` | Auto-saves AI disclosure and methodology log entries for course deliverables |
 | Browser & Prompt Fallback | Optional GA Claude in Chrome or `--claude-fallback --copy` | Clean fallback for API-key, WSL, cloud-provider, and ZDR environments (never sets `CLAUDE_CODE_ENABLE_CFC=1`) |
 | Dev Pipeline Sync | `/pipeline-sync` or `pipeline_sync.py` | Binds Doc/Sheet IDs across courses and projects; offline status, Part A/B delta pull, and `.sync_staging/drive_sync_payload.md` |
+| CLI & Panel Styling | `course_sync.py style show` / `setup-check` | Neutral defaults (`cat_compact`, `#1A73E8`), ASCII `NO_COLOR`/`--plain` parity, and persistent personal overrides outside Git |
 | MCP Config Locations | `~/.claude.json` (user) or `./.mcp.json` (project) | Recommended maintained `notebooklm-mcp-cli` and `54yyyu/zotero-mcp` |
 
 ## 6. Available Skills

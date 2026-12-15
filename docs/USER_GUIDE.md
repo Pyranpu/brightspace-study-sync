@@ -188,3 +188,7 @@ Use `"sync_mode": "brightspace_repo"` when working inside the main Brightspace L
      --workspace "." --sync
    ```
 3. **Check your tracking files:** Confirm `deliverables/PROJECT_RESOURCES.md` shows the updated Drive Link / File ID across its 8 columns (`Resource ID | Relative Path | Type | Status | Last Updated | Purpose & Callable Summary | Drive Link / File ID | Notes`) and `.sync_staging/session_ledger.md` has a matching timestamped entry.
+
+## 5. Dual-Track Styling Defaults (`scripts/ui_style.py`)
+
+By default, CLI status tables and the Study Sources panel use neutral styling (`cat_compact` preset, `#1A73E8` panel accent, and explicit text labels beside every status marker). You can switch presets (`--compact`, `--plain`, `--no-color`) per command or save a personal overlay outside Git with `course_sync.py style init --global` and `course_sync.py style set panel.accent_hex "#RRGGBB" --global`.

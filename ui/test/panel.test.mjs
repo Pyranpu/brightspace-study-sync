@@ -10,6 +10,7 @@ import {
   STUDIO_PRESETS,
   STUDIO_PROMPT_MAX_CHARS,
   TUTORIAL_STEPS,
+  applyPanelStyle,
   buildStudioPresetPrompt,
   describeDrivePill,
   evaluateAf3TrustBar,
@@ -21,6 +22,7 @@ import {
   parseSemesterCode,
   sanitizeContextText,
   syncStatusTag,
+  validateAccentHex,
 } from "../src/helpers.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -211,4 +213,33 @@ test("ui/src files pass static hygiene (no em-dash, en-dash, or Playbook)", () =
     assert.equal(content.includes("\u2013"), false, `En-dash found in ${entry.name}`);
     assert.equal(/playbook/i.test(content), false, `"Playbook" found in ${entry.name}`);
   }
+});
+
+test("panel style helper validates 6-digit hex, ignores injection strings, and dist/panel.html has zero external network tags", () => {
+  assert.equal(validateAccentHex("#1A73E8"), "#1A73E8");
+  assert.equal(validateAccentHex("red; background: url(https://evil.invalid)"), null);
+  assert.equal(validateAccentHex("#123"), null);
+
+  const props = {};
+  const classes = new Set(["density-compact"]);
+  const fakeRoot = {
+    style: { setProperty: (k, v) => { props[k] = v; } },
+    classList: {
+      remove: (c) => classes.delete(c),
+      add: (c) => classes.add(c),
+    },
+  };
+
+  assert.equal(applyPanelStyle(fakeRoot, { accentHex: "#2E7D32", density: "spacious" }), true);
+  assert.equal(props["--bss-accent"], "#2E7D32");
+  assert.equal(classes.has("density-spacious"), true);
+  assert.equal(classes.has("density-compact"), false);
+
+  assert.equal(applyPanelStyle(fakeRoot, { accentHex: "javascript:alert(1)", density: "compact" }), false);
+  assert.equal(props["--bss-accent"], "#2E7D32");
+  assert.equal(classes.has("density-compact"), true);
+
+  const raw = fs.readFileSync(distHtmlPath, "utf8");
+  assert.equal(/<script[^>]+src\s*=/i.test(raw), false, "External script src tag found in dist/panel.html");
+  assert.equal(/<link[^>]+href\s*=\s*["']https?:/i.test(raw), false, "External stylesheet link found in dist/panel.html");
 });

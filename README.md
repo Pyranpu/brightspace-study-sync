@@ -71,6 +71,25 @@ curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main
 
 **Next step:** Follow the **[Setup Guide](docs/SETUP_GUIDE.md)** to add your first course, connect Google Drive and NotebookLM, and run your first Cheat-Learn practice session.
 
+Out of the box, Brightspace Study Sync uses a neutral blue accent (`#1A73E8`), a compact 3-line ASCII cat banner (`cat_compact`), and clear text status labels that work cleanly in both Windows terminals and the Study Sources panel.
+
+<details>
+<summary>Optional: Customize CLI theme, accent color, or mascot outside Git</summary>
+
+Personal overrides are saved outside the repository (`~/.config/brightspace-study-sync/style.json` or `PLUGIN_DATA/style.json`) so plugin updates never overwrite them:
+
+```bash
+python scripts/course_sync.py style init --global
+python scripts/course_sync.py style preset minimal --global
+python scripts/course_sync.py style set panel.accent_hex "#1A73E8" --global
+```
+
+- **Presets:** `cat_compact` (default), `minimal` (no mascot), `plain` (strict ASCII, no ANSI color).
+- **Environment flags:** `NO_COLOR=1`, `TERM=dumb`, `BSS_STYLE_PRESET`, `BSS_GLYPH_MODE=ascii|unicode|auto`.
+- **Custom mascot file:** Set `mascot_file` to a relative path inside your personal config directory (capped at 6 lines and 24 display columns; invalid or external paths fall back to the built-in cat).
+
+</details>
+
 ---
 
 ## Guides & Links

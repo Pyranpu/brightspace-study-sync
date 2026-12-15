@@ -65,6 +65,7 @@ from strictness import (  # noqa: E402
     set_strictness_level,
     validate_brick_response,
 )
+import ui_style  # noqa: E402
 
 
 CATEGORY_DIRS: list[tuple[str, str]] = [
@@ -2979,16 +2980,33 @@ def cmd_status(args: argparse.Namespace) -> int:
         )
     if getattr(args, "json", False):
         print(json.dumps({"courses": rows}, indent=2, ensure_ascii=False))
-    elif not rows:
-        print("No synced course workspaces found.")
-    else:
-        for r in rows:
-            q = r["quota_status"]
-            print(
-                f"{r['course_code']}: strictness={r['strictness_level']} "
-                f"active={r['active_count']}/{r['total_primary_count']} "
-                f"rubric_met={q['met']} instructions={r['custom_instructions']['char_count']}/9500"
-            )
+        return 0
+
+    style = _resolve_style_from_args(args, cdir_arg or None)
+    if not rows:
+        banner = ui_style.render_banner("Brightspace Study Sync Status", "No synced course workspaces found.", style)
+        body = ui_style.render_table(
+            [{"name": "Courses", "status": "warn", "detail": "Run /brightspace-sync or course_sync.py init"}],
+            style,
+        )
+        parts = [p for p in (banner, body, "Next: Run `/setup` or `course_sync.py init --course CODE` to initialize a course.") if p]
+        print(ui_style.sanitize_output("\n\n".join(parts), strip_ansi=bool(style.get("no_color"))))
+        return 0
+
+    table_rows: list[dict[str, str]] = []
+    for r in rows:
+        q = r["quota_status"]
+        st_key = "ready" if (r["is_securely_locked"] and q["met"]) else "warn"
+        detail = (
+            f"{r['strictness_level']} | active {r['active_count']}/{r['total_primary_count']} | "
+            f"instructions {r['custom_instructions']['char_count']}/9500"
+        )
+        table_rows.append({"name": str(r["course_code"]), "status": st_key, "detail": detail})
+    banner = ui_style.render_banner("Brightspace Study Sync Status", f"{len(rows)} course workspace(s) checked", style)
+    table = ui_style.render_table(table_rows, style)
+    footer = "Next: Run `course_sync.py sources --course-dir <path> list` to inspect or toggle primary sources."
+    parts = [p for p in (banner, table, footer if style.get("show_footer", True) else "") if p]
+    print(ui_style.sanitize_output("\n\n".join(parts), strip_ansi=bool(style.get("no_color"))))
     return 0
 
 
@@ -3390,10 +3408,169 @@ def cmd_sync(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cli_style_flags(args: argparse.Namespace) -> dict[str, Any]:
+    return {
+        "style": getattr(args, "style", None),
+        "compact": bool(getattr(args, "compact", False)),
+        "plain": bool(getattr(args, "plain", False)),
+        "no_color": bool(getattr(args, "no_color", False)),
+    }
+
+
+def _resolve_style_from_args(args: argparse.Namespace, workspace_dir: str | Path | None = None) -> dict[str, Any]:
+    ws = workspace_dir or getattr(args, "workspace_dir", None) or getattr(args, "course_dir", None) or None
+    return ui_style.load_style(cli_flags=_cli_style_flags(args), workspace_dir=ws)
+
+
+def _style_target_path(args: argparse.Namespace) -> tuple[Path, str]:
+    use_ws = bool(getattr(args, "workspace", False))
+    if use_ws:
+        ws_dir = Path(str(getattr(args, "workspace_dir", "") or ".")).expanduser()
+        return ws_dir / ".brightspace-sync" / "style.json", "workspace"
+    return ui_style.get_personal_config_path(), "global"
+
+
+def cmd_style(args: argparse.Namespace) -> int:
+    """Inspect or manage personal and workspace style overlays."""
+    subcmd = getattr(args, "style_cmd", "show")
+    ws_dir = getattr(args, "workspace_dir", None) or None
+    if subcmd == "show":
+        style = _resolve_style_from_args(args, ws_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(style, indent=2, ensure_ascii=False))
+            return 0
+        banner = ui_style.render_banner(
+            "Brightspace Study Sync Style",
+            f"Preset: {style['preset']} | Density: {style['density']} | Glyphs: {style['resolved_glyph_mode']}",
+            style,
+        )
+        rows = [
+            {"name": "Personal Overlay", "status": "ready" if ui_style.get_personal_config_path().is_file() else "not_installed", "detail": str(ui_style.get_personal_config_path())},
+            {"name": "Panel Accent", "status": "ready", "detail": str(style.get("panel", {}).get("accent_hex", "#1A73E8"))},
+            {"name": "Built-in Mascot", "status": "ready" if style.get("mascot") else "disabled", "detail": f"{len(style.get('mascot') or [])} line(s)"},
+        ]
+        table = ui_style.render_table(rows, style)
+        footer = "Next: Run `course_sync.py style preset <cat_compact|minimal|plain> --global` or `style set panel.accent_hex #1A73E8 --global`."
+        parts = [p for p in (banner, table, footer if style.get("show_footer", True) else "") if p]
+        print(ui_style.sanitize_output("\n\n".join(parts), strip_ansi=bool(style.get("no_color"))))
+        return 0
+
+    target_path, scope = _style_target_path(args)
+    if subcmd == "init":
+        if target_path.is_file():
+            existing = json.loads(target_path.read_text(encoding="utf-8"))
+        else:
+            existing = {
+                "schema_version": 1,
+                "preset": "cat_compact",
+                "density": "standard",
+                "glyph_mode": "auto",
+                "panel": {"accent_hex": "#1A73E8", "show_mascot_badge": True},
+            }
+            save_json_atomic(target_path, existing)
+        print(f"Initialized {scope} style config at {target_path}", file=sys.stderr)
+        if getattr(args, "json", False):
+            print(json.dumps({"scope": scope, "path": str(target_path), "style": existing}, indent=2))
+        else:
+            print(str(target_path))
+        return 0
+
+    if subcmd == "set":
+        current: dict[str, Any] = {}
+        if target_path.is_file():
+            try:
+                current = json.loads(target_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                current = {}
+        try:
+            updated = ui_style.set_nested_key(current, args.key, args.value)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+        save_json_atomic(target_path, updated)
+        print(f"Updated {args.key} in {target_path}", file=sys.stderr)
+        if getattr(args, "json", False):
+            print(json.dumps({"scope": scope, "path": str(target_path), "style": updated}, indent=2))
+        else:
+            print(f"{args.key}={args.value}")
+        return 0
+
+    if subcmd == "preset":
+        if args.name not in ui_style.PRESETS:
+            print(f"Unknown preset: {args.name}", file=sys.stderr)
+            return 2
+        current = {}
+        if target_path.is_file():
+            try:
+                current = json.loads(target_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                current = {}
+        current["preset"] = args.name
+        save_json_atomic(target_path, current)
+        print(f"Set preset={args.name} in {target_path}", file=sys.stderr)
+        if getattr(args, "json", False):
+            print(json.dumps({"scope": scope, "path": str(target_path), "preset": args.name}, indent=2))
+        else:
+            print(args.name)
+        return 0
+
+    if subcmd == "reset":
+        if target_path.is_file():
+            target_path.unlink()
+            print(f"Removed {scope} style config: {target_path}", file=sys.stderr)
+        else:
+            print(f"No {scope} style config to remove at {target_path}", file=sys.stderr)
+        if getattr(args, "json", False):
+            print(json.dumps({"scope": scope, "path": str(target_path), "reset": True}, indent=2))
+        else:
+            print("reset")
+        return 0
+
+    return 1
+
+
+def cmd_setup_check(args: argparse.Namespace) -> int:
+    """Emit deterministic setup status table for /setup."""
+    style = _resolve_style_from_args(args, getattr(args, "workspace_dir", None))
+    profile = load_user_profile()
+    plugins_dir = Path.home() / ".gemini" / "config" / "plugins"
+    rows: list[dict[str, str]] = [
+        {"name": "Python CLI", "status": "ready", "detail": f"Python {sys.version_info.major}.{sys.version_info.minor}"},
+        {"name": "Google Drive Profile", "status": "ready" if profile.get("drive_folder_id") else "warn", "detail": str(profile.get("drive_folder_name") or profile.get("drive_folder_id") or "No root folder saved yet")},
+        {"name": "NotebookLM Default", "status": "ready" if profile.get("notebooklm_enabled") else "warn", "detail": f"Lock mode: {profile.get('lock_mode', 'local_only')}"},
+        {"name": "Style Reference", "status": "ready", "detail": f"Preset {style['preset']} (accent {style['panel']['accent_hex']})"},
+        {"name": "Usage Monitor", "status": "ready" if (plugins_dir / "usage-monitor").is_dir() else "not_installed", "detail": "Sidebar quota & context monitor"},
+        {"name": "agy-fast", "status": "ready" if (plugins_dir / "agy-fast").is_dir() else "not_installed", "detail": "Batched search, read, and edit helper"},
+        {"name": "Notion Plugin", "status": "ready" if (plugins_dir / "notion").is_dir() else "not_installed", "detail": "Optional Master Semester Hub"},
+        {"name": "Ponytail", "status": "ready" if (plugins_dir / "ponytail").is_dir() else "not_installed", "detail": "Optional /ponytail and /ponytail-review"},
+    ]
+    if getattr(args, "json", False):
+        print(json.dumps({"style": style["preset"], "items": rows}, indent=2, ensure_ascii=False))
+        return 0
+    banner = ui_style.render_banner("Brightspace Study Sync Setup", "Environment and companion plugin check", style)
+    table = ui_style.render_table(rows, style)
+    footer = "Next: Connect any missing tools above, or run `/brightspace-sync` inside a course folder."
+    parts = [p for p in (banner, table, footer if style.get("show_footer", True) else "") if p]
+    print(ui_style.sanitize_output("\n\n".join(parts), strip_ansi=bool(style.get("no_color"))))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
+    style_parent = argparse.ArgumentParser(add_help=False)
+    style_parent.add_argument("--style", default=argparse.SUPPRESS, choices=sorted(ui_style.PRESETS), help="Style preset override.")
+    style_parent.add_argument("--compact", action="store_true", default=argparse.SUPPRESS, help="Compact output density.")
+    style_parent.add_argument("--plain", action="store_true", default=argparse.SUPPRESS, help="Plain ASCII output without color.")
+    style_parent.add_argument("--no-color", action="store_true", default=argparse.SUPPRESS, help="Disable ANSI color sequences.")
+    style_parent.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Emit structured JSON.")
+
     parser = argparse.ArgumentParser(
         description="Manage isolated Brightspace study workspaces and sync plans."
     )
+    parser.add_argument("--style", default=None, choices=sorted(ui_style.PRESETS), help="Style preset override.")
+    parser.add_argument("--compact", action="store_true", help="Compact output density.")
+    parser.add_argument("--plain", action="store_true", help="Plain ASCII output without color.")
+    parser.add_argument("--no-color", action="store_true", help="Disable ANSI color sequences.")
+    parser.add_argument("--json", action="store_true", help="Emit structured JSON.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init", help="Initialize a course workspace directory.")
@@ -3492,10 +3669,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_usage.add_argument("--resets-at", default="", help="Optional ISO reset timestamp.")
     p_usage.add_argument("--all-courses", action="store_true", help="Apply to sibling course workspaces too.")
 
-    p_status = sub.add_parser("status", help="Show workspace strictness, source lock, and instructions status.")
+    p_status = sub.add_parser("status", parents=[style_parent], help="Show workspace strictness, source lock, and instructions status.")
     p_status.add_argument("--course-dir", default="", help="Optional single course workspace path.")
     p_status.add_argument("--courses-root", default="", help="Optional courses root directory.")
-    p_status.add_argument("--json", action="store_true", help="Print structured JSON.")
 
     p_strict = sub.add_parser("strictness", help="Inspect or change 3-level strictness and rubric quotas.")
     p_strict.add_argument("--course-dir", required=True, help="Path to course workspace.")
@@ -3580,10 +3756,33 @@ def build_parser() -> argparse.ArgumentParser:
     p_sync.add_argument("--extract-dir", default="", help="Optional extraction directory.")
     p_sync.add_argument("--copy", action="store_true", help="Best-effort copy handoff prompt to clipboard.")
 
+    p_setup = sub.add_parser("setup-check", parents=[style_parent], help="Show deterministic setup status table.")
+    p_setup.add_argument("--workspace-dir", default="", help="Optional active workspace directory.")
+
+    p_style = sub.add_parser("style", parents=[style_parent], help="Inspect or configure dual-track CLI and panel styling.")
+    style_sub = p_style.add_subparsers(dest="style_cmd", required=True)
+    for cname in ("show", "init", "reset"):
+        sp = style_sub.add_parser(cname, parents=[style_parent], help=f"{cname.title()} style configuration.")
+        sp.add_argument("--global", dest="use_global", action="store_true", help="Target persistent personal config outside Git.")
+        sp.add_argument("--workspace", action="store_true", help="Target workspace .brightspace-sync/style.json.")
+        sp.add_argument("--workspace-dir", default="", help="Optional workspace directory.")
+    sp_set = style_sub.add_parser("set", parents=[style_parent], help="Set a dotted style key.")
+    sp_set.add_argument("key", help="Dotted style key (e.g. panel.accent_hex).")
+    sp_set.add_argument("value", help="Value to set.")
+    sp_set.add_argument("--global", dest="use_global", action="store_true", help="Target persistent personal config outside Git.")
+    sp_set.add_argument("--workspace", action="store_true", help="Target workspace .brightspace-sync/style.json.")
+    sp_set.add_argument("--workspace-dir", default="", help="Optional workspace directory.")
+    sp_preset = style_sub.add_parser("preset", parents=[style_parent], help="Select a named style preset.")
+    sp_preset.add_argument("name", choices=sorted(ui_style.PRESETS), help="Preset name.")
+    sp_preset.add_argument("--global", dest="use_global", action="store_true", help="Target persistent personal config outside Git.")
+    sp_preset.add_argument("--workspace", action="store_true", help="Target workspace .brightspace-sync/style.json.")
+    sp_preset.add_argument("--workspace-dir", default="", help="Optional workspace directory.")
+
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
+    ui_style.configure_windows_stdio()
     parser = build_parser()
     args = parser.parse_args(argv)
     handlers = {
@@ -3610,6 +3809,8 @@ def main(argv: list[str] | None = None) -> int:
         "config": cmd_config,
         "anki": cmd_anki,
         "sync": cmd_sync,
+        "setup-check": cmd_setup_check,
+        "style": cmd_style,
     }
     handler = handlers.get(args.command)
     return handler(args) if handler else 1
