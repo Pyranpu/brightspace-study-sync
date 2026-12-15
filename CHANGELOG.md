@@ -2,6 +2,54 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.6.1] - 2026-12-07
+
+### Fixed
+- **Drive Link Status Badge Clarity (`ui/src/helpers.js`, `ui/src/panel.js`, `ui/src/index.html`):** Renamed `"Offline Mode"` to `"Drive Offline"` with explicit Drive link tooltips and `aria-label` attributes (`describeDrivePill`), plus tooltip/aria metadata on `#reconnect-btn`, keeping Drive status distinct from `"Notebook Locked"` without shifting header layout.
+- **Auto-Detect Cleared NotebookLM Chat History (`scripts/claude_hooks.py`, `ui/src/panel.js`):** Automatically cleared `sources_dirty_chat_reset_needed` on successful `delete_chat_history` `PostToolUse` calls and added focus, visibility, and active-banner polling in the Study Panel so the stale chat warning collapses cleanly with confirmation once cleared while keeping `"Mark Cleared"` as a manual fallback.
+
+## [0.6.0] - 2026-12-07
+
+### Added
+- **Shared Stdlib Core (`scripts/strictness.py`, `scripts/instructions_builder.py`, `scripts/research_pipeline.py`):** Decomposed monolithic helpers into zero-dependency Python 3.10+ modules shared across Antigravity CLI, Study Sources MCP App, and Claude Code hooks:
+  - **3-Level Strictness & Verbatim Hard-Stop Brick Protocol:** Deterministic idempotent migration from legacy `source_lock_mode` (`level_1_open`, `level_2_research`, `level_3_locked`), configurable Level 3 refereed quotas, explicit provenance-loss downgrade confirmation, strict exclusion of `03-Discovery-Reports/` from primary quotas, and verbatim Level 2/3 Brick validation.
+  - **Mode-Aware Configure Chat Refresh (`<= 9,500` chars):** Builds `notebooklm_custom_instructions.txt` automatically on `sync-plan --target notebooklm` and `course_sync.py instructions build`, preserving Protected Core -> Style Card -> per-course `AGENTS.md` priority, tracking `custom_instructions_hash`, `custom_instructions_synced_at`, and `custom_instructions_length_mode` (`Default`, `Longer`, `Shorter`), and enforcing 3 push tiers (MCP `chat_configure` with all 3 parameters together, browser modal, `--copy`).
+  - **Selective 3-Tier Deep Research + Retrieve Full-Text PDF Cascade:** Supports `tier_0_skip`, `tier_1_consumer`, and opt-in `tier_2_api` (`deep-research-preview-04-2026`, `background=True`, `collaborative_planning=True`, `--confirm-paid-api`, env-only `GEMINI_API_KEY`) quarantined inside `sources/03-Discovery-Reports/`, paired with `course_sync.py retrieve-plan` (CrossRef/OpenAlex verification, OpenAlex OA -> Unpaywall -> arXiv cascade, clean paywall halts, and Omni/Scopus/IEEE Xplore EZproxy/Dimensions/ILL/Zotero guidance).
+- **Claude Code Native Parity (`hooks/hooks.json`, `scripts/claude_hooks.py`, `scripts/run_hook.sh`, `extensions/claude-code/skills/`):** Replaced retired `.claude/commands/*.md` with deterministic lifecycle hooks (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`), 4 non-overlapping Claude skills (`course-init`, `course-ingest`, `course-qa`, `course-sources`), `.claude/rules/deliverables.md`, and terminal CLI subcommands (`status`, `strictness`, `sources`, `instructions`, `studio`, `retrieve-plan`, `deep-research`).
+- **Node UI Smoke Tests & 3-OS GitHub Actions CI (`ui/test/panel.test.mjs`, `.github/workflows/ci.yml`):** Added zero-dependency `node --test` smoke tests and cross-platform CI across Ubuntu, macOS, and Windows.
+- **Verified Public Interactive Gemini Notebook Demo:** Audited and published the 7-source live demo notebook (`https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c`).
+
+### Fixed
+- **Thread-Safe MCP State & Shared Drive Listing Parser (`scripts/study_panel_mcp.py`, `scripts/course_sync.py`):** Protected config/manifest read-modify-writes with `_STATE_IO_LOCK`, switched `_run_drive_sync_worker` to `gdrive readonly ls ... --max 0 --json`, unified `parse_gdrive_ls_output`, added `60s`/`180s` `drive-upload` timeouts, added SEP-1865 `_meta.ui.csp`, and sanitized context text against OWASP LLM01 injection.
+- **LTI Exclusions, View-Only PDFs & Atomic Installers (`scripts/course_sync.py`, `skills/brightspace-sync/SKILL.md`, `install.ps1`, `install.sh`):** Blocked external graded LTI tools (Gradescope, Crowdmark, Mobius, WeBWorK, Pearson, McGraw-Hill, Wiley) while keeping Kaltura media intact, removed `<iframe>` PDF bypass guidance, hardened lock-safe staged ZIP upgrades (`[WinError 5]` recovery), and added `-Ref` / `--ref` tag pinning.
+
+## [0.5.4] - 2026-12-07
+
+### Added
+- **Companion Plugin Detection (`scripts/gemini_refine.py`, `scripts/study_panel_mcp.py`, `skills/setup/SKILL.md`):** Added disk detection for external companion plugins (`ponytail`, `agy-fast`, `usage-monitor`) in `detect_companion_plugins()`, updated `/setup` Step A/B to report Ponytail's real installed status, and listed Ponytail beside `agy-fast` and `Usage Monitor` in `README.md`, `rules/AGENTS.md`, and `docs/EXTENSIONS.md`.
+- **Two-Project Workspace Scope Detection (`detect_workspace_scope`):** Walks up to 3 parent levels to distinguish a **Course Folder** (`course_config.json`), the **Main Plugin Project** (`plugin.json` for `brightspace-study-sync`), and **Quick Refine (No Folder Context)** when opened outside a recognized workspace.
+- **Quick Refine Fallback & `agy-prompt-refiner` Skill Ping:** Kept **Refine in Gemini** enabled outside course folders with a scope badge, an out-of-folder guidance notice, an optional snippet field, a clearer comment-box placeholder, a disabled-with-hint `/ponytail-review` state when Ponytail is missing, and an explicit `agy-prompt-refiner` + bare-trigger instruction at the top of `build_handoff_packet()`.
+
+### Changed
+- **Workspace Boundaries & Documentation (`README.md`, `skills/setup/SKILL.md`, `skills/gemini-refine/SKILL.md`, `docs/EXTENSIONS.md`):** Documented the two-project model clearly across `/setup`, `README.md`, and `docs/EXTENSIONS.md` while keeping the `README.md` header logo and badges intact.
+
+### Verified
+- Rebuilt `ui/dist/panel.html`, added unit tests in `tests/test_brightspace_sync.py` and `tests/test_study_panel_mcp.py` for companion detection, workspace scope detection, and handoff packet headers, passed the full `unittest` suite, and completed `/ponytail-review`.
+
+## [0.5.3] - 2026-12-07
+
+### Added
+- **Extended Notion Master Semester Hub (`/notion-hub`, `skills/notion-hub/SKILL.md`):** Added a dedicated `/notion-hub` workflow that aggregates all synced Brightspace courses into one relational Master Notion Semester Hub featuring a compact Quick Links rail, a **Courses Gallery**, a **Modules & Readings** tracker grouped by course, a 4-view **Assessments & Deadlines** database (`Upcoming`, `Calendar`, `No Due Date`, and `Completed`), and per-course filtered inline linked views.
+- **Native Notion MCP Styling & Theme Presets (`swamp_frog`, `clean_minimal`, `clone_template`):** Documented and wired native `cover`, `icon`, `full_width`, SQL DDL `RELATION` schemas, and `notion-create-view` workflows directly through Antigravity's hosted Notion MCP (zero manual API tokens, zero `.env` files, and zero browser automation required for routine syncs).
+- **Deterministic Multi-Course Notion Planner (`scripts/course_sync.py notion-plan`, `mark-synced --target notion`):** Added `notion-plan` (supporting `--course-dir` or semester-wide `--courses-root`), persisted Notion Hub/data-source IDs and themes in `~/.brightspace-study-sync/profile.json` via `profile-init`, added `sync.notion` in `course_config.json`, and recorded `notion_page_id` / `notion_synced_sha256` on manifest items so re-syncs never create duplicate rows.
+
+### Changed
+- **Assessment Deadlines Visibility (`scripts/course_sync.py export_deadlines`):** Included TOC-level quiz and exam titles and due dates (tagged `[Assessment]`) in `DEADLINES.md`, `course.ics`, and Notion `Assessments & Deadlines`, while strictly preserving `excluded_assessment` download blocks and NotebookLM Source isolation.
+- **Reader & Onboarding Docs (`README.md`, `docs/MANIFEST_SCHEMA.md`, `skills/brightspace-sync/SKILL.md`, `skills/setup/SKILL.md`, `rules/AGENTS.md`):** Documented the full Master Notion Semester Hub workflow, free Marketplace starter options, and `v0.5.3` CLI/manifest schemas.
+
+### Verified
+- Expanded `unittest` suite across `tests/test_brightspace_sync.py` and `tests/test_study_panel_mcp.py` (testing `[Assessment]` deadline visibility, strict NotebookLM exclusion invariants, `profile-init` Notion persistence, multi-course `notion-plan`, and idempotent `mark-synced --target notion`), validated all plugin manifest JSON files, verified zero em dashes across modified files, built a live Swamp / Frog Pond Master Semester Hub in Notion, and completed `/ponytail-review`.
+
 ## [0.5.2] - 2026-12-07
 
 ### Added

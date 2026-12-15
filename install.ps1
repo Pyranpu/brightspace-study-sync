@@ -1,5 +1,6 @@
 param(
-    [string]$Target = ""
+    [string]$Target = "",
+    [string]$Ref = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,8 +18,22 @@ if ($resolvedTarget -notin @("antigravity", "claude", "both")) {
     throw "Invalid install target '$resolvedTarget'. Expected 'antigravity', 'claude', or 'both'."
 }
 
+$resolvedRef = if ($Ref) {
+    $Ref.Trim()
+} elseif ($env:BRIGHTSPACE_INSTALL_REF) {
+    $env:BRIGHTSPACE_INSTALL_REF.Trim()
+} else {
+    "main"
+}
+
 $RepoUrl = "https://github.com/Pyranpu/brightspace-study-sync.git"
-$ZipUrl = "https://github.com/Pyranpu/brightspace-study-sync/archive/refs/heads/main.zip"
+$ZipUrl = if ($resolvedRef -match '^v\d') {
+    "https://github.com/Pyranpu/brightspace-study-sync/archive/refs/tags/$resolvedRef.zip"
+} else {
+    "https://github.com/Pyranpu/brightspace-study-sync/archive/refs/heads/$resolvedRef.zip"
+}
+$LocalSourceDir = if ($env:BRIGHTSPACE_LOCAL_SOURCE_DIR) { $env:BRIGHTSPACE_LOCAL_SOURCE_DIR.Trim() } else { "" }
+
 $PluginDir = if ($env:BRIGHTSPACE_PLUGIN_DIR) {
     $env:BRIGHTSPACE_PLUGIN_DIR
 } else {
@@ -89,23 +104,103 @@ function Invoke-GitSafe {
     }
 }
 
+function Assert-ValidStagedPlugin([string]$StageDir) {
+    $pj = Join-Path $StageDir "plugin.json"
+    if (-not (Test-Path -LiteralPath $pj)) {
+        throw "Staged source is missing plugin.json ($StageDir)."
+    }
+    try {
+        $parsed = Get-Content -LiteralPath $pj -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not $parsed.name -or -not $parsed.version) {
+            throw "Invalid plugin.json metadata."
+        }
+    } catch {
+        throw "Failed to parse staged plugin.json: $($_.Exception.Message)"
+    }
+}
+
+function Sync-StagedPluginDir([string]$StageDir, [string]$TargetDir) {
+    Assert-ValidStagedPlugin -StageDir $StageDir
+    New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
+
+    $skipTop = @(".git", ".brightspace-sync", ".sync_staging", "node_modules", "__pycache__")
+    $preserveDirs = @(".git", ".brightspace-sync", ".sync_staging", "node_modules")
+
+    $stagedFiles = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    Get-ChildItem -LiteralPath $StageDir -Recurse -File -Force | ForEach-Object {
+        $rel = $_.FullName.Substring($StageDir.Length).TrimStart('\', '/')
+        $firstSeg = ($rel -split '[\\/]', 2)[0]
+        if ($firstSeg -in $skipTop -or $rel -match '(^|[\\/])(__pycache__|node_modules)([\\/]|$)' -or $_.Extension -eq ".pyc") {
+            return
+        }
+        [void]$stagedFiles.Add($rel)
+        $dst = Join-Path $TargetDir $rel
+        $dstParent = Split-Path $dst -Parent
+        if (-not (Test-Path -LiteralPath $dstParent)) {
+            New-Item -ItemType Directory -Force -Path $dstParent | Out-Null
+        }
+        try {
+            Copy-Item -LiteralPath $_.FullName -Destination $dst -Force
+        } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+            throw (
+                "File lock or permission error upgrading '$rel' ([WinError 5] / file in use). " +
+                "Close or reload Antigravity's 'study_panel' MCP server (or any running python process using this plugin) and retry."
+            )
+        }
+    }
+
+    # Prune stale repo files deleted in newer releases while preserving user/runtime data
+    Get-ChildItem -LiteralPath $TargetDir -Recurse -File -Force | ForEach-Object {
+        $rel = $_.FullName.Substring($TargetDir.Length).TrimStart('\', '/')
+        $firstSeg = ($rel -split '[\\/]', 2)[0]
+        if ($firstSeg -in $preserveDirs) {
+            return
+        }
+        if (-not $stagedFiles.Contains($rel)) {
+            try {
+                Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop
+            } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+                Write-Warning "Skipped removing busy file '$rel': $($_.Exception.Message)"
+            }
+        }
+    }
+
+    # Remove stale empty command directories from <0.6.0 installs
+    $legacyCommands = Join-Path $TargetDir "extensions\claude-code\.claude\commands"
+    if (Test-Path -LiteralPath $legacyCommands) {
+        Remove-Item -LiteralPath $legacyCommands -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Install-FromZipArchive([string]$TargetDir, [string]$ArchiveUrl) {
-    Write-Host "Downloading brightspace-study-sync archive into $TargetDir..."
+    Write-Host "Downloading brightspace-study-sync ($resolvedRef) archive into $TargetDir..."
     $tmpRoot = Join-Path ([IO.Path]::GetTempPath()) ("bss-" + [Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Force -Path $tmpRoot | Out-Null
-    $zipPath = Join-Path $tmpRoot "main.zip"
+    $zipPath = Join-Path $tmpRoot "source.zip"
     try {
         Invoke-WebRequest -UseBasicParsing -Uri $ArchiveUrl -OutFile $zipPath
         Expand-Archive -Path $zipPath -DestinationPath $tmpRoot -Force
-        $extractedDir = Join-Path $tmpRoot "brightspace-study-sync-main"
-        if (-not (Test-Path -LiteralPath $extractedDir)) {
-            throw "Expected extracted folder not found in archive."
+        $extracted = Get-ChildItem -LiteralPath $tmpRoot -Directory | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "plugin.json") } | Select-Object -First 1
+        if (-not $extracted) {
+            throw "Expected plugin.json folder not found in downloaded archive."
         }
-        if (Test-Path -LiteralPath $TargetDir) {
-            Copy-Item -Path (Join-Path $extractedDir "*") -Destination $TargetDir -Recurse -Force
-        } else {
-            Move-Item -LiteralPath $extractedDir -Destination $TargetDir
+        Sync-StagedPluginDir -StageDir $extracted.FullName -TargetDir $TargetDir
+    } finally {
+        Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Install-FromLocalDir([string]$SourceDir, [string]$TargetDir) {
+    $resolvedSrc = (Resolve-Path -LiteralPath $SourceDir).Path
+    Write-Host "Installing brightspace-study-sync from local source $resolvedSrc -> $TargetDir..."
+    $tmpRoot = Join-Path ([IO.Path]::GetTempPath()) ("bss-stage-" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $tmpRoot | Out-Null
+    try {
+        Assert-ValidStagedPlugin -StageDir $resolvedSrc
+        Get-ChildItem -LiteralPath $resolvedSrc -Force | Where-Object { $_.Name -notin @(".git", "node_modules") } | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $tmpRoot $_.Name) -Recurse -Force
         }
+        Sync-StagedPluginDir -StageDir $tmpRoot -TargetDir $TargetDir
     } finally {
         Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
@@ -114,6 +209,20 @@ function Install-FromZipArchive([string]$TargetDir, [string]$ArchiveUrl) {
 function Install-RepoToDir([string]$TargetDir) {
     $parentDir = Split-Path $TargetDir -Parent
     New-Item -ItemType Directory -Force -Path $parentDir | Out-Null
+
+    if ($LocalSourceDir) {
+        if (-not (Test-Path -LiteralPath $LocalSourceDir -PathType Container)) {
+            throw "BRIGHTSPACE_LOCAL_SOURCE_DIR does not exist: $LocalSourceDir"
+        }
+        if (Test-Path -LiteralPath $TargetDir) {
+            $item = Get-Item -LiteralPath $TargetDir -Force
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                cmd /c rmdir "`"$TargetDir`""
+            }
+        }
+        Install-FromLocalDir -SourceDir $LocalSourceDir -TargetDir $TargetDir
+        return
+    }
 
     $done = $false
     if (Test-Path -LiteralPath $TargetDir) {
@@ -124,53 +233,30 @@ function Install-RepoToDir([string]$TargetDir) {
             if ($LASTEXITCODE -ne 0) {
                 throw "Failed to remove junction at $TargetDir."
             }
-        } elseif ((Test-Path -LiteralPath (Join-Path $TargetDir ".git")) -and $hasGit) {
+        } elseif ((Test-Path -LiteralPath (Join-Path $TargetDir ".git")) -and $hasGit -and $resolvedRef -eq "main") {
             Write-Host "Updating existing brightspace-study-sync installation at $TargetDir..."
             [void](Invoke-GitSafe -C $TargetDir checkout -- mcp_config.json)
             if (Invoke-GitSafe -C $TargetDir pull --ff-only) {
                 $done = $true
             } else {
-                Write-Host "git pull did not succeed cleanly; trying ZIP archive sync in place..."
+                Write-Host "git pull did not succeed cleanly; trying lock-safe staged ZIP upgrade..."
                 Install-FromZipArchive -TargetDir $TargetDir -ArchiveUrl $ZipUrl
                 $done = $true
             }
         } elseif ((Test-Path -LiteralPath (Join-Path $TargetDir "plugin.json")) -or ((Get-ChildItem -LiteralPath $TargetDir -Force | Measure-Object).Count -eq 0)) {
-            Write-Host "Upgrading existing directory in place at $TargetDir..."
-            if ($hasGit -and (Invoke-GitSafe -C $TargetDir init)) {
-                $hasOrigin = Invoke-GitSafe -C $TargetDir remote get-url origin
-                if ($hasOrigin) {
-                    [void](Invoke-GitSafe -C $TargetDir remote set-url origin $RepoUrl)
-                } else {
-                    [void](Invoke-GitSafe -C $TargetDir remote add origin $RepoUrl)
-                }
-                if ((Invoke-GitSafe -C $TargetDir fetch --depth 1 origin main) -and (Invoke-GitSafe -C $TargetDir checkout -B main origin/main --force)) {
-                    $done = $true
-                }
-            }
-            if (-not $done) {
-                if (Test-Path -LiteralPath (Join-Path $TargetDir ".git")) {
-                    Remove-Item -LiteralPath (Join-Path $TargetDir ".git") -Recurse -Force -ErrorAction SilentlyContinue
-                }
-                Install-FromZipArchive -TargetDir $TargetDir -ArchiveUrl $ZipUrl
-                $done = $true
-            }
+            Write-Host "Upgrading existing directory cleanly at $TargetDir..."
+            Install-FromZipArchive -TargetDir $TargetDir -ArchiveUrl $ZipUrl
+            $done = $true
         } else {
             $backupDir = "$TargetDir.bak-$(Get-Date -Format 'yyyyMMddHHmmss')"
             Write-Host "Moving existing non-plugin files aside to $backupDir..."
-            try {
-                Move-Item -LiteralPath $TargetDir -Destination $backupDir
-            } catch {
-                New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
-                Get-ChildItem -LiteralPath $TargetDir -Force | Move-Item -Destination $backupDir -Force
-                Install-FromZipArchive -TargetDir $TargetDir -ArchiveUrl $ZipUrl
-                $done = $true
-            }
+            Move-Item -LiteralPath $TargetDir -Destination $backupDir
         }
     }
 
     if (-not $done) {
         $cloned = $false
-        if ($hasGit) {
+        if ($hasGit -and $resolvedRef -eq "main") {
             Write-Host "Cloning brightspace-study-sync into $TargetDir..."
             $cloned = Invoke-GitSafe clone $RepoUrl $TargetDir
             if (-not $cloned) {
@@ -206,21 +292,54 @@ if ($resolvedTarget -in @("claude", "both")) {
     $claudeRootPosix = ($ClaudePluginDir -replace '\\', '/').TrimEnd('/')
     $claudeUserDir = Join-Path $HOME ".claude"
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    foreach ($subdir in @("commands", "agents")) {
-        $srcDir = Join-Path $ClaudePluginDir "extensions\claude-code\.claude\$subdir"
-        if (Test-Path -LiteralPath $srcDir) {
-            $dstDir = Join-Path $claudeUserDir $subdir
-            New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
-            Get-ChildItem -LiteralPath $srcDir -Filter "*.md" | ForEach-Object {
-                $content = [IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8)
-                $content = $content.Replace('${CLAUDE_PLUGIN_ROOT}', $claudeRootPosix)
-                if ($pyCmd -ne "python") {
-                    $content = $content.Replace('python "', "$pyCmd `"")
+
+    # Copy unified root skills + Claude-native skills + agents
+    $skillsDst = Join-Path $claudeUserDir "skills"
+    New-Item -ItemType Directory -Force -Path $skillsDst | Out-Null
+    foreach ($skillBase in @(
+        (Join-Path $ClaudePluginDir "skills"),
+        (Join-Path $ClaudePluginDir "extensions\claude-code\skills")
+    )) {
+        if (Test-Path -LiteralPath $skillBase) {
+            Get-ChildItem -LiteralPath $skillBase -Directory | ForEach-Object {
+                $targetSkill = Join-Path $skillsDst $_.Name
+                New-Item -ItemType Directory -Force -Path $targetSkill | Out-Null
+                Copy-Item -Path (Join-Path $_.FullName "*") -Destination $targetSkill -Recurse -Force
+                $skillMd = Join-Path $targetSkill "SKILL.md"
+                if (Test-Path -LiteralPath $skillMd) {
+                    $txt = [IO.File]::ReadAllText($skillMd, [System.Text.Encoding]::UTF8)
+                    $txt = $txt.Replace('${CLAUDE_PLUGIN_ROOT}', $claudeRootPosix)
+                    if ($pyCmd -ne "python") {
+                        $txt = $txt.Replace('python "', "$pyCmd `"")
+                    }
+                    [IO.File]::WriteAllText($skillMd, $txt, $utf8NoBom)
                 }
-                [IO.File]::WriteAllText((Join-Path $dstDir $_.Name), $content, $utf8NoBom)
             }
         }
     }
+
+    $agentsSrc = Join-Path $ClaudePluginDir "extensions\claude-code\.claude\agents"
+    if (Test-Path -LiteralPath $agentsSrc) {
+        $agentsDst = Join-Path $claudeUserDir "agents"
+        New-Item -ItemType Directory -Force -Path $agentsDst | Out-Null
+        Get-ChildItem -LiteralPath $agentsSrc -Filter "*.md" | ForEach-Object {
+            $content = [IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8)
+            $content = $content.Replace('${CLAUDE_PLUGIN_ROOT}', $claudeRootPosix)
+            if ($pyCmd -ne "python") {
+                $content = $content.Replace('python "', "$pyCmd `"")
+            }
+            [IO.File]::WriteAllText((Join-Path $agentsDst $_.Name), $content, $utf8NoBom)
+        }
+    }
+
+    if ((Get-Command claude -ErrorAction SilentlyContinue) -and (-not $env:BRIGHTSPACE_SKIP_CLAUDE_CLI)) {
+        Write-Host "Claude CLI detected; validating plugin manifest..."
+        try {
+            & claude plugin validate $ClaudePluginDir --strict --json *> $null
+        } catch {
+        }
+    }
+
     if ($installedVersion -eq "unknown") {
         $claudePluginJson = Join-Path $ClaudePluginDir "plugin.json"
         if (Test-Path -LiteralPath $claudePluginJson) {
@@ -238,7 +357,7 @@ if ($resolvedTarget -in @("antigravity", "both")) {
 }
 if ($resolvedTarget -in @("claude", "both")) {
     Write-Host "Installed Brightspace Study Sync v$installedVersion (Claude Code) to $ClaudePluginDir"
-    Write-Host "Installed global Claude Code commands & agents into $(Join-Path $HOME '.claude')"
+    Write-Host "Installed global Claude Code skills & agents into $(Join-Path $HOME '.claude')"
 }
 Write-Host "Starter workspace ready at: $StarterDir"
 Write-Host ""
@@ -250,8 +369,8 @@ if ($resolvedTarget -in @("antigravity", "both")) {
 }
 if ($resolvedTarget -in @("claude", "both")) {
     Write-Host "Next steps in Claude Code:"
-    Write-Host "  1. Run 'claude' in $StarterDir (or any folder) and run /course-init to create a <COURSE_CODE> workspace."
-    Write-Host "  2. cd into $StarterDir\<COURSE_CODE>, place downloaded Brightspace files + toc.json in .sync_staging\, and run /course-ingest."
-    Write-Host "  3. Or load directly via Claude Code's native plugin manager: /plugin marketplace add Pyranpu/brightspace-study-sync"
+    Write-Host "  1. Recommended native marketplace install inside Claude Code:"
+    Write-Host "     /plugin marketplace add Pyranpu/brightspace-study-sync"
+    Write-Host "     /plugin install brightspace-study-sync@brightspace-study-sync"
+    Write-Host "  2. Or start 'claude' in $StarterDir and run /course-init to create a <COURSE_CODE> workspace."
 }
-$global:LASTEXITCODE = 0

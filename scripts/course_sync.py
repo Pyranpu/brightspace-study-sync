@@ -19,8 +19,52 @@ import time
 from typing import Any
 from urllib.parse import unquote, urlparse
 import xml.etree.ElementTree as ET
+import urllib.parse
 import zipfile
 from datetime import datetime, timezone
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from anki_sync import (  # noqa: E402
+    ANKICONNECT_URL,
+    DEFAULT_NOTETYPE,
+    _load_cards_json,
+    push_image_occlusion,
+    push_notes_to_anki,
+)
+from instructions_builder import (  # noqa: E402
+    INSTRUCTION_MODES,
+    MAX_CUSTOM_INSTRUCTIONS_CHARS,
+    VALID_LENGTH_MODES,
+    build_custom_instructions_bundle,
+    build_notebook_summary,
+    write_custom_instructions_file,
+)
+from research_pipeline import (  # noqa: E402
+    DEEP_RESEARCH_MODEL,
+    DEEP_RESEARCH_TIERS,
+    build_retrieve_plan,
+    cascade_open_access_retrieval,
+    extract_candidate_references,
+    run_deep_research,
+    verify_reference_crossref_openalex,
+)
+from strictness import (  # noqa: E402
+    DISCOVERY_QUARANTINE_CATEGORY,
+    HARD_STOP_BANNER_L2,
+    HARD_STOP_BANNER_L3,
+    LEVEL_TO_LOCK_MODE,
+    STRICTNESS_LEVELS,
+    default_rubric_quotas,
+    evaluate_rubric_quotas,
+    format_hard_stop_brick,
+    is_discovery_quarantined,
+    migrate_strictness_config,
+    set_strictness_level,
+    validate_brick_response,
+)
 
 
 CATEGORY_DIRS: list[tuple[str, str]] = [
@@ -82,10 +126,17 @@ NOTEBOOKLM_FORBIDDEN_PATHS = (
     "course.ics",
     "notebooklm_custom_instructions.txt",
     ".brightspace-sync",
+    ".claude",
+    "style-guides",
+    "03-Discovery-Reports",
 )
 
 LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
 STUDY_STYLES = {"exam_cram", "deep_conceptual", "flashcards", "balanced"}
+NOTION_THEMES = {"swamp_frog", "clean_minimal", "clone_template"}
+VALID_WORKFLOW_MODES = ("antigravity_default", "gemini_offload")
+VALID_STORAGE_MODES = ("google_drive", "local")
+GEMINI_DRIVE_MAX_BYTES = 10 * 1024 * 1024
 
 
 def utc_now_iso() -> str:
@@ -139,9 +190,26 @@ def is_primary_local_path(local_path: Any) -> bool:
         return False
     if not norm.startswith(("sources/", "pages/")):
         return False
-    if norm.startswith(("style-guides/", "notes/")):
+    if norm.startswith(("style-guides/", "notes/", f"sources/{DISCOVERY_QUARANTINE_CATEGORY}/")):
         return False
     return not any(norm == p or norm.endswith(f"/{p}") for p in NOTEBOOKLM_FORBIDDEN_PATHS)
+
+
+def resolve_source_group(item: dict[str, Any]) -> str:
+    """Resolve smart Drive-aligned source group for a manifest item."""
+    lp = str(item.get("local_path") or "").replace("\\", "/").lstrip("./")
+    cat = str(item.get("category") or "").strip()
+    if is_discovery_quarantined(item):
+        return DISCOVERY_QUARANTINE_CATEGORY
+    if lp.startswith("sources/01-Base-Papers/") or cat == "01-Base-Papers":
+        return "01-Base-Papers"
+    if lp.startswith("sources/02-Secondary-Sources/") or cat == "02-Secondary-Sources":
+        return "02-Secondary-Sources"
+    if any(lp == p or lp.endswith(f"/{p}") for p in NOTEBOOKLM_FORBIDDEN_PATHS) or item.get("is_primary_source") is False:
+        return "Project Context"
+    if lp.startswith("pages/") or cat == "pages":
+        return "pages"
+    return cat or "99-Unsorted"
 
 
 def get_profile_path() -> Path:
@@ -780,7 +848,7 @@ def screen_toc(course_dir: Path, toc_data: Any, include_videos: bool = False) ->
         t_url = t["url"]
         prev = existing.get(tid, {})
 
-        if _is_excluded_assessment(t_type, t_url, t.get("activity_type")):
+        if _is_excluded_assessment(t_type, t_url, t.get("activity_type"), t.get("title", "")):
             action = "excluded_assessment"
         elif t.get("inline_html"):
             action = "inline_html"
@@ -883,11 +951,14 @@ def export_deadlines(
     code = config.get("course_code", course_dir.name)
     entries: list[tuple[str, str, str, str]] = []
     for t in topics:
-        if _is_excluded_assessment(t.get("type_identifier", ""), t.get("url", ""), t.get("activity_type")):
-            continue
+        is_assess = _is_excluded_assessment(
+            t.get("type_identifier", ""), t.get("url", ""), t.get("activity_type"), t.get("title", "")
+        )
         due = str(t.get("due_date") or "").strip()
         if due:
-            entries.append((due, t.get("title", "Item"), t.get("module_path", ""), f"topic-{t.get('topic_id')}"))
+            raw_title = str(t.get("title", "Item"))
+            label = f"{raw_title} [Assessment]" if is_assess else raw_title
+            entries.append((due, label, t.get("module_path", ""), f"topic-{t.get('topic_id')}"))
     for idx, ev in enumerate(extra_events or [], start=1):
         due = str(ev.get("DueDate") or ev.get("EndDate") or ev.get("due_date") or "").strip()
         if due:
@@ -985,6 +1056,7 @@ def _ingest_html_item(
         "source_url": t_url,
         "sha256": sha,
         "last_modified": topic["last_modified"],
+        "due_date": topic.get("due_date") or prev.get("due_date") or None,
         "synced_at": now,
         "locked": prev_locked,
         "active_for_query": prev.get("active_for_query", True),
@@ -993,6 +1065,8 @@ def _ingest_html_item(
         "drive_synced_sha256": prev.get("drive_synced_sha256"),
         "notebooklm_synced_sha256": prev.get("notebooklm_synced_sha256"),
         "notebooklm_source_id": prev.get("notebooklm_source_id"),
+        "notion_page_id": prev.get("notion_page_id"),
+        "notion_synced_sha256": prev.get("notion_synced_sha256"),
         "notes": "",
     }
     return record, changed, rel_path
@@ -1043,7 +1117,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         mod_title = mod_path.split(" / ")[-1]
 
         # 1. Screen 1: Hard assessment exclusion
-        if _is_excluded_assessment(t_type, t_url, topic.get("activity_type")):
+        if _is_excluded_assessment(t_type, t_url, topic.get("activity_type"), topic.get("title", "")):
             screen_counts["screen1_excluded_assessments"] += 1
             new_items[tid] = {
                 "topic_id": tid,
@@ -1057,6 +1131,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "source_url": t_url,
                 "sha256": "",
                 "last_modified": topic["last_modified"],
+                "due_date": topic.get("due_date") or prev.get("due_date") or None,
                 "synced_at": now,
                 "locked": prev_locked,
                 "active_for_query": False,
@@ -1065,6 +1140,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "drive_synced_sha256": None,
                 "notebooklm_synced_sha256": None,
                 "notebooklm_source_id": None,
+                "notion_page_id": prev.get("notion_page_id"),
+                "notion_synced_sha256": prev.get("notion_synced_sha256"),
                 "notes": "Excluded graded or timed assessment.",
             }
             actions_preview.append((tid, "excluded_assessment", "-", "-"))
@@ -1109,6 +1186,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                     "source_url": t_url,
                     "sha256": "",
                     "last_modified": topic["last_modified"],
+                    "due_date": topic.get("due_date") or prev.get("due_date") or None,
                     "synced_at": now,
                     "locked": prev_locked,
                     "active_for_query": False,
@@ -1117,6 +1195,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                     "drive_synced_sha256": None,
                     "notebooklm_synced_sha256": None,
                     "notebooklm_source_id": None,
+                    "notion_page_id": prev.get("notion_page_id"),
+                    "notion_synced_sha256": prev.get("notion_synced_sha256"),
                     "notes": f"Screen 2 integrity failed: {valid_msg}",
                 }
                 actions_preview.append((tid, "screen2_rejected", matched_dl.name, valid_msg))
@@ -1174,6 +1254,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "source_url": t_url,
                 "sha256": sha,
                 "last_modified": topic["last_modified"],
+                "due_date": topic.get("due_date") or prev.get("due_date") or None,
                 "synced_at": now,
                 "locked": prev_locked,
                 "active_for_query": default_active,
@@ -1182,6 +1263,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "drive_synced_sha256": prev.get("drive_synced_sha256"),
                 "notebooklm_synced_sha256": prev.get("notebooklm_synced_sha256"),
                 "notebooklm_source_id": prev.get("notebooklm_source_id"),
+                "notion_page_id": prev.get("notion_page_id"),
+                "notion_synced_sha256": prev.get("notion_synced_sha256"),
                 "notes": f"Embedded title: {doc_title}" if doc_title else "",
             }
             actions_preview.append((tid, "downloaded", matched_dl.name, rel_path))
@@ -1193,6 +1276,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
             preserved = dict(prev)
             preserved["module_path"] = mod_path
             preserved["title"] = topic["title"]
+            if topic.get("due_date"):
+                preserved["due_date"] = topic.get("due_date")
             new_items[tid] = preserved
             actions_preview.append((tid, "preserved_cached", preserved.get("original_filename", "") or "-", prev_rel))
             continue
@@ -1242,6 +1327,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "source_url": t_url,
                 "sha256": sha,
                 "last_modified": topic["last_modified"],
+                "due_date": topic.get("due_date") or prev.get("due_date") or None,
                 "synced_at": now,
                 "locked": prev_locked,
                 "active_for_query": False,
@@ -1250,6 +1336,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 "drive_synced_sha256": prev.get("drive_synced_sha256"),
                 "notebooklm_synced_sha256": None,
                 "notebooklm_source_id": None,
+                "notion_page_id": prev.get("notion_page_id"),
+                "notion_synced_sha256": prev.get("notion_synced_sha256"),
                 "notes": stub_note,
             }
             actions_preview.append((tid, "external_link_logged", "-", rel_path))
@@ -1269,6 +1357,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
             "source_url": t_url,
             "sha256": "",
             "last_modified": topic["last_modified"],
+            "due_date": topic.get("due_date") or prev.get("due_date") or None,
             "synced_at": now,
             "locked": prev_locked,
             "active_for_query": False,
@@ -1277,6 +1366,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
             "drive_synced_sha256": None,
             "notebooklm_synced_sha256": None,
             "notebooklm_source_id": None,
+            "notion_page_id": prev.get("notion_page_id"),
+            "notion_synced_sha256": prev.get("notion_synced_sha256"),
             "notes": note,
         }
         actions_preview.append((tid, "needs_manual_action", topic.get("filename", "") or "-", "-"))
@@ -1322,19 +1413,46 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     return 0
 
 
+_LTI_ASSESSMENT_DOMAINS = (
+    "gradescope.com",
+    "crowdmark.com",
+    "digitaled.com",
+    "mobius",
+    "webwork",
+    "pearsonmylab",
+    "masteringengineering",
+    "mheducation.com",
+    "wileyplus.com",
+)
+_ASSESSMENT_KEYWORDS_RE = re.compile(
+    r"\b(?:quiz|quizzes|exam|midterm|final\s+exam|test\s*\d*|assessment|survey|graded\s+submission)\b"
+)
+_LECTURE_MEDIA_RE = re.compile(r"\b(?:kaltura|mediaspace|lecture\s+recording|recording|echo360|panopto)\b")
+
+
 def _is_excluded_assessment(
-    type_identifier: str, url: str, activity_type: Any = None
+    type_identifier: str,
+    url: str,
+    activity_type: Any = None,
+    title: str = "",
 ) -> bool:
-    """Return True if a topic represents a quiz, exam, or survey."""
+    """Return True if a topic represents a quiz, exam, survey, or graded external LTI assessment."""
     if type_identifier.strip().lower() in EXCLUDED_TYPE_IDENTIFIERS:
         return True
     if activity_type == 4:
         return True
     low_url = url.lower()
+    low_title = title.lower()
     if "/d2l/lms/quizzing/" in low_url or "/d2l/lms/survey/" in low_url:
         return True
     if re.search(r"[?&]type=(?:quiz|survey|exam)\b", low_url):
         return True
+    if any(dom in low_url for dom in _LTI_ASSESSMENT_DOMAINS):
+        return True
+    is_lti = "/lti/" in low_url or type_identifier.strip().lower() in {"ltilink", "lti"}
+    if is_lti and not _LECTURE_MEDIA_RE.search(f"{low_url} {low_title}"):
+        if _ASSESSMENT_KEYWORDS_RE.search(f"{low_url} {low_title}"):
+            return True
     return False
 
 
@@ -1549,13 +1667,24 @@ def _default_config(
     lock_mode = str(prof.get("default_lock_mode") or "local_only")
     if lock_mode not in LOCK_MODES:
         lock_mode = "local_only"
-    return {
+    lock_to_level = {
+        "local_only": "level_1_open",
+        "local_and_notebooklm": "level_2_research",
+        "strict_notebooklm": "level_3_locked",
+    }
+    base_cfg: dict[str, Any] = {
         "schema_version": "1.0",
         "course_code": course_code,
         "course_title": title or course_code,
         "brightspace_url": url,
         "org_unit_id": org_unit_id,
         "source_lock_mode": lock_mode,
+        "strictness_level": lock_to_level[lock_mode],
+        "custom_instructions_length_mode": "Default",
+        "custom_instructions_hash": "",
+        "custom_instructions_synced_at": None,
+        "workflow_mode": "antigravity_default",
+        "storage_mode": "google_drive",
         "include_videos": bool(prof.get("include_videos", False)),
         "sync": {
             "google_drive": {
@@ -1589,8 +1718,15 @@ def _default_config(
                     "@match-my-writing-style",
                 ],
             },
+            "notion": {
+                "enabled": bool(prof.get("default_notion_enabled", False)),
+                "course_page_id": None,
+                "course_page_url": "",
+                "last_synced_at": None,
+            },
         },
     }
+    return migrate_strictness_config(base_cfg)
 
 
 def _default_manifest(course_code: str) -> dict[str, Any]:
@@ -1607,19 +1743,21 @@ def _render_course_agents_md(course_code: str, title: str) -> str:
     return (
         f"# {course_code} Study Workspace Instructions\n\n"
         f"Course: {title or course_code}\n\n"
-        "## Guardrails\n"
-        "- Graded quizzes, exams, and active timed assessments are excluded and must never be scraped.\n"
+        "## Hard Invariants\n"
+        "- Graded quizzes, exams, surveys, and graded LTI assessment URLs are excluded and never scraped.\n"
         "- Only primary course files in `sources/` and `pages/` belong in NotebookLM Sources.\n"
-        "- Keep `notes/`, `style-guides/`, `manifest.json`, `course_config.json`, `sync_report.md`, "
-        "`AGENTS.md`, and `CLAUDE.md` out of NotebookLM Sources; pass rules via `notebooklm_custom_instructions.txt`.\n"
-        "- When `source_lock_mode` is `strict_notebooklm` in `course_config.json`, answer course questions "
-        "by querying the locked NotebookLM notebook instead of relying on ungrounded model memory.\n\n"
+        "- Keep `notes/`, `style-guides/`, `sources/03-Discovery-Reports/`, `manifest.json`, `course_config.json`, `sync_report.md`, `AGENTS.md`, `CLAUDE.md`, and `notebooklm_custom_instructions.txt` out of active NotebookLM Sources.\n"
+        "- Respect active `strictness_level` (`level_1_open`, `level_2_research`, `level_3_locked`) and print the verbatim Hard-Stop Brick Banner if full-text primary/secondary sources are missing.\n\n"
+        "## 3-Course Engineering Baseline (GNG5301, ITD7100, Research Skills)\n"
+        "- Communication (GNG5301): Tailor depth to the audience without distorting facts; state Problem before Solution; declare Out-of-Scope bounds; avoid overclaiming; separate verified results, untested paths, and open risks; address Can we / Should we / How should we.\n"
+        "- Ethics & Integrity (ITD7100): Apply the 6 ICAI values, 8 ethical AI principles, Intellectual Ownership Test (defend arguments aloud without AI), upfront instructor approval, AI-use disclosure (tools, stages, limits), and confidential IP custody.\n"
+        "- Research Discipline: Follow the Wikipedia Rule (discovery only, never primary evidence), Scopus Boolean multi-sort expanded-abstract PDF screening, 3-pass reading with predatory-journal checks, Retrieve Full-Text PDF cascade across all strictness levels, and Zotero/DOI hygiene.\n\n"
         "## 3-Pool Quota Router (Antigravity as Hub)\n"
         "| Task / Stage | Recommended Pool | Why |\n"
         "| :--- | :--- | :--- |\n"
-        "| Brightspace sync, single-folder Drive sync, `.docx` diffs, local scripts, LaTeX/Excel | **Antigravity Local** | Local file access and verification tools |\n"
-        "| Grounded course Q&A, citations, flashcards, quizzes, mind maps, Studio audio/video/slides | **NotebookLM API Pool** | Separate free/Pro quota and source-grounded RAG |\n"
-        "| Open-web literature brainstorming and broad drafting outside course files | **Gemini Web** | Preserves Antigravity and NotebookLM study pools |\n"
+        "| Brightspace sync, Drive sync, `.docx` diffs, local scripts, LaTeX/Excel | **Antigravity Local** | Local file access and verification tools |\n"
+        "| Grounded course Q&A, citations, flashcards, quizzes, mind maps, Studio outputs | **NotebookLM API Pool** | Separate quota and source-grounded RAG |\n"
+        "| Selective topic discovery and prompt refinement | **Gemini Web / Deep Research** | Preserves Antigravity and NotebookLM study pools |\n"
     )
 
 
@@ -1628,11 +1766,29 @@ def _render_course_claude_md(course_code: str, title: str) -> str:
         f"# {course_code} Claude Code Workspace Instructions\n\n"
         f"Course: {title or course_code}\n\n"
         "## Grounding & Environment Boundaries\n"
-        "- Claude Code operates in `local_only` mode on this workspace (no NotebookLM or Gemini quota pools are available here).\n"
-        "- Always read `COURSE_INDEX.md` and `notes/summaries/` first for fast orientation, then verify details in `sources/` and `pages/`.\n"
-        "- Graded quizzes, exams, and timed assessments are excluded and must never be scraped.\n"
-        "- Keep `sources/` and `pages/` clean; write study outputs into `notes/study-sets/` and rubrics into `style-guides/`.\n"
-        "- Available project slash commands in `.claude/commands/`: `/course-init`, `/course-ingest`, `/course-qa`, `/study-sets`, `/style-diff`, `/drive-split`, `/gemini-refine` (plus subagents in `.claude/agents/`).\n"
+        "- Claude Code operates in `local_only` mode on workspace files (no built-in NotebookLM or Gemini web quota pools here).\n"
+        "- Read `COURSE_INDEX.md` and `notes/summaries/` first, then verify details directly in `sources/` and `pages/`.\n"
+        "- Graded quizzes, exams, surveys, and graded LTI assessment URLs are excluded and never scraped.\n"
+        "- Keep `sources/` and `pages/` clean; quarantine discovery outputs in `sources/03-Discovery-Reports/`; save deliverables under `notes/` and Style Cards in `style-guides/`.\n"
+        "- Use plugin skills `/course-init`, `/course-ingest`, `/course-qa`, `/course-sources`, `/study-sets`, `/setup`, and subagents in `.claude/agents/`.\n"
+        "- Deliverable rules under `notes/**`, `drafts/**`, and `**/*.docx` live in `.claude/rules/deliverables.md`.\n"
+    )
+
+
+def _render_deliverables_rule_md(course_code: str, title: str) -> str:
+    return (
+        "---\n"
+        'paths:\n'
+        '  - "notes/**"\n'
+        '  - "drafts/**"\n'
+        '  - "**/*.docx"\n'
+        "---\n\n"
+        f"# {course_code} Deliverable Standards ({title or course_code})\n\n"
+        "- Ground every technical claim, figure, and citation in verified full-text PDFs or local course files (`sources/`, `pages/`).\n"
+        "- Never invent citations, statutory section numbers, page numbers, or unuploaded titles from memory.\n"
+        "- Under `level_2_research` or `level_3_locked`, enforce rubric full-text source quotas and stop with the verbatim Hard-Stop Brick Banner when required files are missing.\n"
+        "- Apply GNG5301 framing (Problem before Solution, Out-of-Scope, verified vs. untested vs. open risks), ITD7100 Intellectual Ownership Test + AI disclosure, and IEEE/Zotero metadata checks.\n"
+        "- Use `diff_docx.py` for format-only edits on shared `.docx` files so teammate wording remains untouched.\n"
     )
 
 
@@ -1670,10 +1826,14 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     config_path = course_dir / "course_config.json"
     if not config_path.exists():
-        save_json_atomic(
-            config_path,
-            _default_config(course_code, args.title or "", args.url or "", args.org_unit_id or "", profile),
-        )
+        cfg = _default_config(course_code, args.title or "", args.url or "", args.org_unit_id or "", profile)
+        wf_mode = str(getattr(args, "workflow_mode", "") or "").strip()
+        st_mode = str(getattr(args, "storage_mode", "") or "").strip()
+        if wf_mode:
+            cfg["workflow_mode"] = wf_mode
+        if st_mode:
+            cfg["storage_mode"] = st_mode
+        save_json_atomic(config_path, cfg)
 
     manifest_path = course_dir / "manifest.json"
     if not manifest_path.exists():
@@ -1690,18 +1850,25 @@ def cmd_init(args: argparse.Namespace) -> int:
     plugin_root = Path(__file__).resolve().parent.parent
     plugin_root_posix = plugin_root.as_posix()
     claude_ext_dir = plugin_root / "extensions" / "claude-code" / ".claude"
-    for subdir in ("commands", "agents"):
-        src_dir = claude_ext_dir / subdir
-        if src_dir.is_dir():
-            dst_dir = course_dir / ".claude" / subdir
-            dst_dir.mkdir(parents=True, exist_ok=True)
-            for tmpl in src_dir.glob("*.md"):
-                dst_file = dst_dir / tmpl.name
-                if not dst_file.exists():
-                    rendered = tmpl.read_text(encoding="utf-8").replace(
-                        "${CLAUDE_PLUGIN_ROOT}", plugin_root_posix
-                    )
-                    dst_file.write_text(rendered, encoding="utf-8")
+    agents_src = claude_ext_dir / "agents"
+    if agents_src.is_dir():
+        dst_dir = course_dir / ".claude" / "agents"
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for tmpl in agents_src.glob("*.md"):
+            dst_file = dst_dir / tmpl.name
+            if not dst_file.exists():
+                rendered = tmpl.read_text(encoding="utf-8").replace(
+                    "${CLAUDE_PLUGIN_ROOT}", plugin_root_posix
+                )
+                dst_file.write_text(rendered, encoding="utf-8")
+
+    rules_dir = course_dir / ".claude" / "rules"
+    rules_dir.mkdir(parents=True, exist_ok=True)
+    deliv_rule = rules_dir / "deliverables.md"
+    if not deliv_rule.exists():
+        deliv_rule.write_text(
+            _render_deliverables_rule_md(course_code, args.title or ""), encoding="utf-8"
+        )
 
     gitignore_path = course_dir / ".gitignore"
     if not gitignore_path.exists():
@@ -1790,47 +1957,20 @@ def _yaml_quote(value: str) -> str:
     return f'"{escaped}"'
 
 
-def build_custom_instructions(course_dir: Path, max_chars: int = 10000) -> str:
+def build_custom_instructions(
+    course_dir: Path,
+    max_chars: int = MAX_CUSTOM_INSTRUCTIONS_CHARS,
+    mode: str = "private_course",
+    length_mode: str | None = None,
+) -> str:
     """Build NotebookLM Configure Chat > Custom instructions strictly capped at max_chars."""
-    cdir = Path(course_dir)
-    config, manifest = load_course_state(cdir)
-    code = config.get("course_code", cdir.name)
-    title = config.get("course_title", code)
-    active_primary = [
-        item
-        for item in manifest.get("items", {}).values()
-        if item.get("active_for_query") and item.get("is_primary_source")
-    ]
-
-    sections = [
-        f"Course: {code} ({title})",
-        "",
-        "Grounding and Citation Rules:",
-        "- Answer strictly from the primary course sources checked in NotebookLM Sources.",
-        "- Cite exact source titles and page/slide numbers when supported by the sources.",
-        "- Never invent citations, equations, or policies not present in enabled sources.",
-        "- If a question requires graded quiz/exam materials or missing files, state the gap clearly.",
-        f"- Active primary sources count: {len(active_primary)}",
-    ]
-
-    style_dir = cdir / "style-guides"
-    if style_dir.exists():
-        for md_file in sorted(style_dir.glob("*.md")):
-            content = md_file.read_text(encoding="utf-8", errors="replace").strip()
-            if content:
-                sections.extend(["", f"## Style Guide: {md_file.name}", content])
-
-    agents_file = cdir / "AGENTS.md"
-    if agents_file.exists():
-        content = agents_file.read_text(encoding="utf-8", errors="replace").strip()
-        if content:
-            sections.extend(["", "## Workspace Rules", content])
-
-    text = "\n".join(sections).replace("\u2014", "-")
-    if len(text) > max_chars:
-        suffix = "\n[Truncated to fit limit]"
-        text = text[: max(0, max_chars - len(suffix))].rstrip() + suffix
-    return text[:max_chars]
+    bundle = build_custom_instructions_bundle(
+        course_dir,
+        max_chars=max_chars,
+        mode=mode,
+        length_mode=length_mode,
+    )
+    return bundle["instructions"]
 
 
 def is_item_nlm_supported(item: dict[str, Any]) -> tuple[bool, str]:
@@ -1929,10 +2069,16 @@ def compute_lock_status(course_dir: Path) -> dict[str, Any]:
         status_label = "UNLOCKED \u00b7 Local / Mixed"
 
     max_sources = int(nlm_cfg.get("max_sources") or RECOMMENDED_MAX_NLM_SOURCES)
+    migrated_cfg = migrate_strictness_config(config)
+    quota_status = evaluate_rubric_quotas(migrated_cfg, manifest)
 
     return {
         "is_securely_locked": is_securely_locked,
         "lock_mode": lock_mode,
+        "strictness_level": migrated_cfg["strictness_level"],
+        "rubric_quotas": migrated_cfg["rubric_quotas"],
+        "provenance_loss_confirmed": migrated_cfg["provenance_loss_confirmed"],
+        "quota_status": quota_status,
         "notebooklm_enabled": notebooklm_enabled,
         "notebook_url": notebook_url,
         "sources_dirty_chat_reset_needed": dirty_reset,
@@ -1989,6 +2135,7 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
 
     to_remove: list[dict[str, Any]] = []
 
+    inst_bundle: dict[str, Any] | None = None
     if target == "google_drive":
         pending = _collect_pending_drive_items(manifest)
     elif target == "notebooklm":
@@ -2000,9 +2147,10 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
                 pending.append(enriched)
             elif _item_needs_nlm_remove(item):
                 to_remove.append(item)
-        instructions = build_custom_instructions(course_dir, max_chars=10000)
-        (course_dir / "notebooklm_custom_instructions.txt").write_text(
-            instructions, encoding="utf-8"
+        inst_bundle = write_custom_instructions_file(
+            course_dir,
+            max_chars=MAX_CUSTOM_INSTRUCTIONS_CHARS,
+            mode="private_course",
         )
 
     payload: dict[str, Any] = {
@@ -2022,6 +2170,212 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
         payload["total_eligible_active"] = total_eligible
         payload["recommended_max_sources"] = max_sources
         payload["over_source_cap"] = total_eligible > max_sources
+        if inst_bundle is not None:
+            payload["custom_instructions_meta"] = {
+                "path": inst_bundle["path"],
+                "char_count": inst_bundle["char_count"],
+                "max_chars": inst_bundle["max_chars"],
+                "hash": inst_bundle["hash"],
+                "length_mode": inst_bundle["length_mode"],
+                "drift_detected": inst_bundle["drift_detected"],
+                "push_params_required": {
+                    "goal": "custom",
+                    "response_length": inst_bundle["length_mode"].lower(),
+                },
+            }
+    print(json.dumps(payload, indent=2, ensure_ascii=False))
+    return 0
+
+
+def _notion_item_fingerprint(item: dict[str, Any]) -> str:
+    """Return a stable fingerprint for a manifest item even when sha256 is empty."""
+    sha = str(item.get("sha256") or "").strip()
+    if sha:
+        return sha
+    sig = "|".join(
+        [
+            str(item.get("title") or ""),
+            str(item.get("due_date") or ""),
+            str(item.get("module_path") or ""),
+            str(item.get("status") or ""),
+        ]
+    )
+    return compute_sha256_bytes(sig.encode("utf-8"))[:16]
+
+
+def _infer_assessment_type(title: str, item: dict[str, Any]) -> str:
+    """Classify an assessment or deadline row for Notion select tags."""
+    low = title.lower()
+    t_type = str(item.get("type_identifier") or "").lower()
+    if "final" in low:
+        return "Final Assessment"
+    if "exam" in low or "midterm" in low or t_type == "exam":
+        return "Exam"
+    if "quiz" in low or t_type == "quiz" or item.get("status") == "excluded_assessment":
+        return "Quiz"
+    return "Assignment"
+
+
+def _parse_deadlines_md(course_dir: Path) -> list[dict[str, str]]:
+    """Parse fallback dated rows from DEADLINES.md when manifest items lack due_date."""
+    dead_path = course_dir / "DEADLINES.md"
+    if not dead_path.is_file():
+        return []
+    rows: list[dict[str, str]] = []
+    for raw in dead_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line.startswith("|") or line.startswith("| Due Date") or line.startswith("| ---"):
+            continue
+        parts = [p.strip() for p in line.strip("|").split("|")]
+        if len(parts) >= 3 and parts[0]:
+            rows.append({"due_date": parts[0], "title": parts[1], "module_path": parts[2]})
+    return rows
+
+
+def cmd_notion_plan(args: argparse.Namespace) -> int:
+    """Build deterministic single-course or semester-wide JSON payload for Notion Hub sync."""
+    profile = load_user_profile()
+    include_synced = bool(getattr(args, "include_synced", False))
+
+    course_dirs: list[Path] = []
+    if getattr(args, "course_dir", ""):
+        course_dirs = [Path(args.course_dir)]
+    else:
+        raw_root = str(getattr(args, "courses_root", "") or profile.get("courses_root") or "")
+        root = Path(raw_root).expanduser() if raw_root else (Path.home() / "Documents" / "Brightspace-Courses")
+        if root.is_dir():
+            for child in sorted(root.iterdir(), key=lambda p: p.name.lower()):
+                if child.is_dir() and (child / "course_config.json").is_file() and (child / "manifest.json").is_file():
+                    course_dirs.append(child)
+
+    courses: list[dict[str, Any]] = []
+    modules: list[dict[str, Any]] = []
+    assessments: list[dict[str, Any]] = []
+
+    for cdir in course_dirs:
+        config, manifest = load_course_state(cdir)
+        code = str(config.get("course_code") or cdir.name)
+        items = manifest.get("items", {})
+        sync = config.get("sync", {})
+        drive_cfg = sync.get("google_drive", {})
+        nlm_cfg = sync.get("notebooklm", {})
+        notion_cfg = sync.get("notion", {})
+
+        folder_id = str(drive_cfg.get("folder_id") or "").strip()
+        drive_url = f"https://drive.google.com/drive/folders/{folder_id}" if folder_id else ""
+        active_count = sum(1 for it in items.values() if _is_notebooklm_eligible(it))
+
+        mod_groups: dict[str, list[dict[str, Any]]] = {}
+        course_assess: list[dict[str, Any]] = []
+        seen_titles: set[str] = set()
+
+        for tid, item in items.items():
+            mod_path = str(item.get("module_path") or "General")
+            status = str(item.get("status") or "")
+            if status != "excluded_assessment":
+                mod_groups.setdefault(mod_path, []).append(item)
+
+            is_assess = status == "excluded_assessment"
+            cat = str(item.get("category") or "")
+            due = str(item.get("due_date") or "").strip() or None
+            if is_assess or cat == "03-Assignments-Projects" or due:
+                title = str(item.get("title") or tid)
+                seen_titles.add(title.lower())
+                fp = _notion_item_fingerprint(item)
+                needs_sync = (item.get("notion_synced_sha256") != fp) or not item.get("notion_page_id")
+                if include_synced or needs_sync:
+                    course_assess.append(
+                        {
+                            "course_code": code,
+                            "topic_id": tid,
+                            "title": title,
+                            "due_date": due,
+                            "module_path": mod_path,
+                            "assessment_type": _infer_assessment_type(title, item),
+                            "is_excluded_assessment": is_assess,
+                            "notion_page_id": item.get("notion_page_id"),
+                            "fingerprint": fp,
+                            "needs_sync": needs_sync,
+                        }
+                    )
+
+        for idx, dl in enumerate(_parse_deadlines_md(cdir), start=1):
+            clean_title = dl["title"].replace(" [Assessment]", "").strip()
+            if clean_title.lower() in seen_titles:
+                continue
+            course_assess.append(
+                {
+                    "course_code": code,
+                    "topic_id": f"deadline-{idx}",
+                    "title": clean_title,
+                    "due_date": dl["due_date"],
+                    "module_path": dl["module_path"],
+                    "assessment_type": _infer_assessment_type(clean_title, {}),
+                    "is_excluded_assessment": "[Assessment]" in dl["title"],
+                    "notion_page_id": None,
+                    "fingerprint": "",
+                    "needs_sync": True,
+                }
+            )
+
+        for mod_path, mod_items in mod_groups.items():
+            mod_title = mod_path.split(" / ")[-1]
+            summary_rel = f"notes/summaries/{slugify(mod_title, fallback='module')}.md"
+            sample_paths = [
+                str(it.get("local_path"))
+                for it in mod_items
+                if it.get("local_path") and is_primary_local_path(str(it.get("local_path")))
+            ][:5]
+            modules.append(
+                {
+                    "course_code": code,
+                    "module_key": f"{code}::{slugify(mod_path, fallback='general')}",
+                    "module_path": mod_path,
+                    "summary_path": summary_rel if (cdir / summary_rel).is_file() else "",
+                    "file_count": len(mod_items),
+                    "sample_paths": sample_paths,
+                }
+            )
+
+        assessments.extend(course_assess)
+        courses.append(
+            {
+                "course_code": code,
+                "course_title": str(config.get("course_title") or code),
+                "course_dir": cdir.as_posix(),
+                "brightspace_url": str(config.get("brightspace_url") or ""),
+                "google_drive_url": drive_url,
+                "notebooklm_url": str(nlm_cfg.get("notebook_url") or ""),
+                "notion_enabled": bool(notion_cfg.get("enabled", False)),
+                "course_page_id": notion_cfg.get("course_page_id"),
+                "course_page_url": str(notion_cfg.get("course_page_url") or ""),
+                "last_synced_at": notion_cfg.get("last_synced_at"),
+                "topic_count": len(items),
+                "has_items": len(items) > 0,
+                "active_source_count": active_count,
+                "module_count": len(mod_groups),
+                "assessment_count": len(course_assess),
+            }
+        )
+
+    payload = {
+        "schema_version": "1.0",
+        "profile_notion": {
+            "enabled": bool(profile.get("default_notion_enabled", False)),
+            "notion_hub_page_id": str(profile.get("notion_hub_page_id") or ""),
+            "notion_hub_url": str(profile.get("notion_hub_url") or ""),
+            "notion_courses_ds_id": str(profile.get("notion_courses_ds_id") or ""),
+            "notion_modules_ds_id": str(profile.get("notion_modules_ds_id") or ""),
+            "notion_deadlines_ds_id": str(profile.get("notion_deadlines_ds_id") or ""),
+            "notion_theme": str(profile.get("notion_theme") or "swamp_frog"),
+            "notion_term": str(profile.get("notion_term") or ""),
+        },
+        "course_count": len(courses),
+        "courses": courses,
+        "modules": modules,
+        "assessments": assessments,
+        "pending_assessment_count": sum(1 for a in assessments if a.get("needs_sync")),
+    }
     print(json.dumps(payload, indent=2, ensure_ascii=False))
     return 0
 
@@ -2047,6 +2401,14 @@ def _apply_mark_synced_item(
             item["notebooklm_synced_sha256"] = sha
             if remote_id:
                 item["notebooklm_source_id"] = remote_id
+    elif target == "notion":
+        if removed:
+            item["notion_synced_sha256"] = None
+            item["notion_page_id"] = None
+        else:
+            item["notion_synced_sha256"] = _notion_item_fingerprint(item)
+            if remote_id:
+                item["notion_page_id"] = remote_id
 
 
 def cmd_mark_synced(args: argparse.Namespace) -> int:
@@ -2057,9 +2419,11 @@ def cmd_mark_synced(args: argparse.Namespace) -> int:
     batch_json = str(getattr(args, "batch_json", "") or "").strip()
     clear_chat = bool(getattr(args, "clear_chat_reset", False))
     removed = bool(getattr(args, "removed", False))
+    course_page_id = str(getattr(args, "course_page_id", "") or "").strip()
+    course_page_url = str(getattr(args, "course_page_url", "") or "").strip()
 
-    if not tid and not batch_json and not clear_chat:
-        print("Provide --topic-id, --batch-json, or --clear-chat-reset.", file=sys.stderr)
+    if not tid and not batch_json and not clear_chat and not (args.target == "notion" and (course_page_id or course_page_url)):
+        print("Provide --topic-id, --batch-json, --clear-chat-reset, or --course-page-id.", file=sys.stderr)
         return 1
 
     items = manifest.get("items", {})
@@ -2115,25 +2479,58 @@ def cmd_mark_synced(args: argparse.Namespace) -> int:
         config.setdefault("sync", {}).setdefault("notebooklm", {})["sources_dirty_chat_reset_needed"] = False
         save_json_atomic(course_dir / "course_config.json", config)
         print("Cleared sources_dirty_chat_reset_needed flag.")
+
+    if args.target == "notion" and (changed or course_page_id or course_page_url):
+        notion_cfg = config.setdefault("sync", {}).setdefault("notion", {})
+        notion_cfg["enabled"] = True
+        if course_page_id:
+            notion_cfg["course_page_id"] = course_page_id
+        if course_page_url:
+            notion_cfg["course_page_url"] = course_page_url
+        notion_cfg["last_synced_at"] = utc_now_iso()
+        save_json_atomic(course_dir / "course_config.json", config)
+        if course_page_id or course_page_url:
+            print(f"Updated Notion course sync state for {course_dir.name}.")
     return 0
 
 
-def _parse_gdrive_ls_entries(raw_stdout: str) -> dict[str, str]:
-    """Parse gdrive readonly ls --json output (top-level array or {files: [...]}) into {name: id}."""
-    text = raw_stdout.strip()
+def parse_gdrive_ls_output(stdout: str) -> list[dict[str, str]]:
+    """Parse gdrive readonly ls output (JSON array/object or tab/space lines) into uniform rows."""
+    text = (stdout or "").strip()
     if not text:
-        return {}
-    parsed = json.loads(text)
-    if parsed is None:
-        return {}
-    entries = parsed.get("files", []) if isinstance(parsed, dict) else parsed
-    if not isinstance(entries, list):
-        return {}
-    by_name: dict[str, str] = {}
-    for entry in entries:
-        if isinstance(entry, dict) and entry.get("name") and entry.get("id"):
-            by_name[str(entry["name"])] = str(entry["id"])
-    return by_name
+        return []
+    if text[0] in "[{":
+        raw = json.loads(text)
+        if raw is None:
+            return []
+        rows = raw.get("files", []) if isinstance(raw, dict) else raw
+        if not isinstance(rows, list):
+            return []
+        parsed: list[dict[str, str]] = []
+        for row in rows:
+            if isinstance(row, dict) and row.get("id") and row.get("name"):
+                parsed.append(
+                    {
+                        "id": str(row["id"]).strip(),
+                        "name": str(row["name"]).strip(),
+                        "mimeType": str(row.get("mimeType") or ""),
+                    }
+                )
+        return parsed
+    files: list[dict[str, str]] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.lower().startswith(("id\t", "id ", "---")):
+            continue
+        parts = line.split("\t", 1) if "\t" in line else line.split(None, 1)
+        if len(parts) == 2 and parts[0] and parts[1]:
+            files.append({"id": parts[0].strip(), "name": parts[1].strip(), "mimeType": ""})
+    return files
+
+
+def _parse_gdrive_ls_entries(raw_stdout: str) -> dict[str, str]:
+    """Parse gdrive readonly ls output into {name: id}."""
+    return {row["name"]: row["id"] for row in parse_gdrive_ls_output(raw_stdout)}
 
 
 def _extract_gdrive_upload_id(raw_stdout: str) -> str:
@@ -2194,9 +2591,13 @@ def cmd_drive_upload(args: argparse.Namespace) -> int:
             text=True,
             encoding="utf-8",
             errors="replace",
+            timeout=60,
         )
     except FileNotFoundError:
         print(f"gdrive CLI not found: {raw_bin}", file=sys.stderr)
+        return 1
+    except subprocess.TimeoutExpired:
+        print("gdrive readonly ls timed out after 60s.", file=sys.stderr)
         return 1
     if ls_res.returncode != 0:
         err_msg = (ls_res.stderr or ls_res.stdout or "gdrive readonly ls failed").strip()[:300]
@@ -2272,13 +2673,19 @@ def cmd_drive_upload(args: argparse.Namespace) -> int:
                         if existing_id
                         else [gdrive_exe, "mutate", "upload", str(target_path), "--parent", folder_id, "--json"]
                     )
-                    up_res = subprocess.run(
-                        cmd,
-                        capture_output=True,
-                        text=True,
-                        encoding="utf-8",
-                        errors="replace",
-                    )
+                    try:
+                        up_res = subprocess.run(
+                            cmd,
+                            capture_output=True,
+                            text=True,
+                            encoding="utf-8",
+                            errors="replace",
+                            timeout=180,
+                        )
+                    except subprocess.TimeoutExpired:
+                        failed += 1
+                        errors.append(f"{tid} ({upload_name}): gdrive upload timed out after 180s")
+                        break
 
                 if up_res.returncode == 0:
                     file_id = _extract_gdrive_upload_id(up_res.stdout) or existing_id
@@ -2352,6 +2759,14 @@ def cmd_profile_init(args: argparse.Namespace) -> int:
         "default_notebooklm_enabled": bool(args.notebooklm_enabled) if args.notebooklm_enabled is not None else bool(existing.get("default_notebooklm_enabled", False)),
         "default_lock_mode": args.lock_mode or existing.get("default_lock_mode") or "local_only",
         "include_videos": bool(args.include_videos) if args.include_videos is not None else bool(existing.get("include_videos", False)),
+        "default_notion_enabled": bool(args.notion_enabled) if getattr(args, "notion_enabled", None) is not None else bool(existing.get("default_notion_enabled", False)),
+        "notion_hub_page_id": getattr(args, "notion_hub_id", "") or existing.get("notion_hub_page_id") or "",
+        "notion_hub_url": getattr(args, "notion_hub_url", "") or existing.get("notion_hub_url") or "",
+        "notion_courses_ds_id": getattr(args, "notion_courses_ds_id", "") or existing.get("notion_courses_ds_id") or "",
+        "notion_modules_ds_id": getattr(args, "notion_modules_ds_id", "") or existing.get("notion_modules_ds_id") or "",
+        "notion_deadlines_ds_id": getattr(args, "notion_deadlines_ds_id", "") or existing.get("notion_deadlines_ds_id") or "",
+        "notion_theme": getattr(args, "notion_theme", "") or existing.get("notion_theme") or "swamp_frog",
+        "notion_term": getattr(args, "notion_term", "") or existing.get("notion_term") or "",
         "updated_at": utc_now_iso(),
     }
     out = save_user_profile(profile)
@@ -2501,6 +2916,480 @@ def cmd_export_deadlines(args: argparse.Namespace) -> int:
     return 0
 
 
+def _copy_clipboard_best_effort(text: str) -> bool:
+    """Copy text to system clipboard using OS tools when available."""
+    for cmd in (["clip"], ["pbcopy"], ["wl-copy"], ["xclip", "-selection", "clipboard"]):
+        exe = shutil.which(cmd[0])
+        if not exe:
+            continue
+        try:
+            proc = subprocess.run(
+                [exe, *cmd[1:]],
+                input=text,
+                text=True,
+                encoding="utf-8",
+                capture_output=True,
+                timeout=5,
+            )
+            if proc.returncode == 0:
+                return True
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return False
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    """Show strictness, source lock, quota, and custom instructions status."""
+    cdir_arg = str(getattr(args, "course_dir", "") or "").strip()
+    root_arg = str(getattr(args, "courses_root", "") or "").strip()
+    targets: list[Path] = []
+    if cdir_arg:
+        targets = [Path(cdir_arg).expanduser()]
+    else:
+        prof = load_user_profile()
+        root = Path(root_arg or str(prof.get("courses_root") or (Path.home() / "Documents" / "Brightspace-Courses"))).expanduser()
+        if root.is_dir():
+            targets = sorted(
+                p for p in root.iterdir()
+                if p.is_dir() and (p / "course_config.json").is_file() and (p / "manifest.json").is_file()
+            )
+    rows: list[dict[str, Any]] = []
+    for cdir in targets:
+        config, manifest = load_course_state(cdir)
+        lock = compute_lock_status(cdir)
+        inst = build_custom_instructions_bundle(cdir)
+        rows.append(
+            {
+                "course_dir": str(cdir),
+                "course_code": config.get("course_code", cdir.name),
+                "strictness_level": lock["strictness_level"],
+                "source_lock_mode": lock["lock_mode"],
+                "is_securely_locked": lock["is_securely_locked"],
+                "active_count": lock["active_count"],
+                "total_primary_count": lock["total_primary_count"],
+                "quota_status": lock["quota_status"],
+                "custom_instructions": {
+                    "char_count": inst["char_count"],
+                    "max_chars": inst["max_chars"],
+                    "hash": inst["hash"],
+                    "drift_detected": inst["drift_detected"],
+                    "length_mode": inst["length_mode"],
+                },
+            }
+        )
+    if getattr(args, "json", False):
+        print(json.dumps({"courses": rows}, indent=2, ensure_ascii=False))
+    elif not rows:
+        print("No synced course workspaces found.")
+    else:
+        for r in rows:
+            q = r["quota_status"]
+            print(
+                f"{r['course_code']}: strictness={r['strictness_level']} "
+                f"active={r['active_count']}/{r['total_primary_count']} "
+                f"rubric_met={q['met']} instructions={r['custom_instructions']['char_count']}/9500"
+            )
+    return 0
+
+
+def cmd_strictness(args: argparse.Namespace) -> int:
+    """Inspect or change strictness level and rubric quotas with provenance-loss confirmation."""
+    course_dir = Path(args.course_dir)
+    config, manifest = load_course_state(course_dir)
+    updated = migrate_strictness_config(config)
+
+    quotas = dict(updated["rubric_quotas"])
+    quota_changed = False
+    for flag, key in (
+        ("min_base", "min_base_papers"),
+        ("min_secondary", "min_secondary_refereed"),
+        ("min_total", "min_total_primary"),
+    ):
+        val = getattr(args, flag, None)
+        if val is not None:
+            quotas[key] = max(0, int(val))
+            quota_changed = True
+
+    target_level = str(getattr(args, "set_level", "") or "").strip()
+    if target_level:
+        updated, err = set_strictness_level(
+            updated,
+            target_level,
+            provenance_loss_confirmed=bool(getattr(args, "confirm_provenance_loss", False)),
+            rubric_quotas=quotas if quota_changed else None,
+        )
+        if err:
+            print(json.dumps({"error": err, "strictness_level": updated.get("strictness_level")}), file=sys.stderr)
+            return 2
+        save_json_atomic(course_dir / "course_config.json", updated)
+    elif quota_changed:
+        updated, err = set_strictness_level(
+            updated,
+            updated["strictness_level"],
+            rubric_quotas=quotas,
+        )
+        if err:
+            print(json.dumps({"error": err}), file=sys.stderr)
+            return 2
+        save_json_atomic(course_dir / "course_config.json", updated)
+
+    result = evaluate_rubric_quotas(updated, manifest)
+    result["provenance_loss_confirmed"] = updated["provenance_loss_confirmed"]
+    result["source_lock_mode"] = updated["source_lock_mode"]
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_sources(args: argparse.Namespace) -> int:
+    """List or toggle primary sources and smart Drive-aligned source groups."""
+    course_dir = Path(args.course_dir)
+    config, manifest = load_course_state(course_dir)
+    items = manifest.get("items", {})
+    subcmd = args.sources_cmd
+
+    if subcmd == "list":
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for tid, it in sorted(items.items()):
+            grp = resolve_source_group(it)
+            grouped.setdefault(grp, []).append(
+                {
+                    "topic_id": tid,
+                    "title": it.get("title", ""),
+                    "local_path": it.get("local_path", ""),
+                    "active_for_query": bool(it.get("active_for_query")),
+                    "is_primary_source": bool(it.get("is_primary_source")),
+                    "is_discovery_quarantined": is_discovery_quarantined(it),
+                }
+            )
+        print(json.dumps({"course_dir": str(course_dir), "groups": grouped}, indent=2, ensure_ascii=False))
+        return 0
+
+    active = not bool(getattr(args, "inactive", False))
+    changed = 0
+    if subcmd == "toggle":
+        tid = str(args.topic_id).strip()
+        if tid not in items:
+            print(f"Unknown topic_id: {tid}", file=sys.stderr)
+            return 1
+        item = items[tid]
+        if active:
+            ok, reason = is_item_nlm_supported(item)
+            if not ok:
+                print(reason, file=sys.stderr)
+                return 2
+        if item.get("active_for_query") != active:
+            item["active_for_query"] = active
+            changed += 1
+    elif subcmd == "group-toggle":
+        group = str(args.group).strip()
+        for it in items.values():
+            if resolve_source_group(it) != group and str(it.get("category") or "") != group:
+                continue
+            if active:
+                ok, _ = is_item_nlm_supported(it)
+                if not ok:
+                    continue
+            if it.get("active_for_query") != active:
+                it["active_for_query"] = active
+                changed += 1
+
+    if changed > 0:
+        manifest["updated_at"] = utc_now_iso()
+        save_json_atomic(course_dir / "manifest.json", manifest)
+        nlm_cfg = config.setdefault("sync", {}).setdefault("notebooklm", {})
+        if nlm_cfg.get("enabled"):
+            nlm_cfg["sources_dirty_chat_reset_needed"] = True
+            save_json_atomic(course_dir / "course_config.json", config)
+    print(json.dumps({"changed": changed, "active": active}, indent=2))
+    return 0
+
+
+def cmd_instructions(args: argparse.Namespace) -> int:
+    """Build or check status of <=9,500-char Configure Chat custom instructions."""
+    course_dir = Path(args.course_dir)
+    mode = str(getattr(args, "mode", "private_course") or "private_course")
+    length_mode = getattr(args, "length_mode", None) or None
+    if args.instructions_cmd == "status":
+        bundle = build_custom_instructions_bundle(
+            course_dir, max_chars=MAX_CUSTOM_INSTRUCTIONS_CHARS, mode=mode, length_mode=length_mode
+        )
+        meta = {k: v for k, v in bundle.items() if k != "instructions"}
+        print(json.dumps(meta, indent=2, ensure_ascii=False))
+        return 0
+
+    bundle = write_custom_instructions_file(
+        course_dir,
+        max_chars=MAX_CUSTOM_INSTRUCTIONS_CHARS,
+        mode=mode,
+        length_mode=length_mode,
+        mark_synced=bool(getattr(args, "mark_synced", False)),
+    )
+    out = dict(bundle)
+    if getattr(args, "summary", False):
+        try:
+            config, manifest = load_course_state(course_dir)
+        except FileNotFoundError:
+            cfg_path = course_dir / "course_config.json"
+            man_path = course_dir / "manifest.json"
+            config = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+            manifest = json.loads(man_path.read_text(encoding="utf-8")) if man_path.is_file() else {}
+        notebook_summary = build_notebook_summary(config, bundle["hash"], manifest)
+        out["notebook_summary"] = notebook_summary
+        out["summary_hash_short"] = bundle["hash"][:8]
+        copied = _copy_clipboard_best_effort(notebook_summary) if getattr(args, "copy", False) else False
+    else:
+        copied = _copy_clipboard_best_effort(bundle["instructions"]) if getattr(args, "copy", False) else False
+    out["copied_to_clipboard"] = copied
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_studio(args: argparse.Namespace) -> int:
+    """List or safely read files under notes/study-sets/ (path-traversal and size capped)."""
+    course_dir = Path(args.course_dir).expanduser().resolve()
+    study_sets_root = (course_dir / "notes" / "study-sets").resolve()
+    viewable_exts = {".md", ".txt", ".csv", ".json", ".html"}
+    max_bytes = 120_000
+
+    if args.studio_cmd == "list":
+        outputs: list[dict[str, Any]] = []
+        if study_sets_root.is_dir():
+            for p in sorted(study_sets_root.rglob("*")):
+                if p.is_file() and p.suffix.lower() in viewable_exts:
+                    outputs.append(
+                        {
+                            "rel_path": p.relative_to(course_dir).as_posix(),
+                            "size_bytes": p.stat().st_size,
+                        }
+                    )
+        print(json.dumps({"course_dir": str(course_dir), "outputs": outputs}, indent=2))
+        return 0
+
+    rel = str(args.rel_path).strip()
+    target = (course_dir / rel).resolve()
+    if not target.is_relative_to(study_sets_root):
+        print("Refusing to read outside notes/study-sets/.", file=sys.stderr)
+        return 2
+    if not target.is_file():
+        print(f"Studio output not found: {rel}", file=sys.stderr)
+        return 1
+    raw = target.read_bytes()
+    truncated = len(raw) > max_bytes
+    print(
+        json.dumps(
+            {
+                "rel_path": rel,
+                "truncated": truncated,
+                "content": raw[:max_bytes].decode("utf-8", errors="replace"),
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def cmd_retrieve_plan(args: argparse.Namespace) -> int:
+    """Build mandatory Retrieve Full-Text PDF verification and retrieval plan."""
+    course_dir = Path(args.course_dir)
+    (course_dir / "sources" / "01-Base-Papers").mkdir(parents=True, exist_ok=True)
+    (course_dir / "sources" / "02-Secondary-Sources").mkdir(parents=True, exist_ok=True)
+    src = str(getattr(args, "input_file", "") or getattr(args, "text", "") or "").strip()
+    if not src:
+        print("Provide --input-file or --text.", file=sys.stderr)
+        return 1
+    plan = build_retrieve_plan(
+        course_dir,
+        src,
+        offline=bool(getattr(args, "offline", False)),
+        email=str(getattr(args, "email", "") or "").strip() or None,
+    )
+    print(json.dumps(plan, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_deep_research(args: argparse.Namespace) -> int:
+    """Run selective 3-tier Deep Research router with quarantined storage."""
+    course_dir = Path(args.course_dir)
+    result = run_deep_research(
+        course_dir,
+        args.topic,
+        tier=args.tier,
+        confirm_paid_api=bool(getattr(args, "confirm_paid_api", False)),
+        poll_timeout=int(getattr(args, "poll_timeout", 180)),
+    )
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_config(args: argparse.Namespace) -> int:
+    """Inspect or update workflow_mode and storage_mode in course_config.json."""
+    course_dir = Path(args.course_dir).expanduser()
+    config_path = course_dir / "course_config.json"
+    if not config_path.is_file():
+        raise FileNotFoundError(f"Missing course_config.json in {course_dir}")
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    wf_mode = str(getattr(args, "workflow_mode", "") or "").strip()
+    st_mode = str(getattr(args, "storage_mode", "") or "").strip()
+    changed = False
+    if wf_mode:
+        config["workflow_mode"] = wf_mode
+        changed = True
+    elif "workflow_mode" not in config:
+        config["workflow_mode"] = "antigravity_default"
+    if st_mode:
+        config["storage_mode"] = st_mode
+        changed = True
+    elif "storage_mode" not in config:
+        config["storage_mode"] = "google_drive"
+    if changed:
+        save_json_atomic(config_path, config)
+    print(
+        json.dumps(
+            {
+                "course_dir": str(course_dir),
+                "workflow_mode": config["workflow_mode"],
+                "storage_mode": config["storage_mode"],
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def _resolve_anki_strictness(strictness_arg: str, course_dir_arg: str) -> str:
+    if strictness_arg:
+        return strictness_arg
+    if course_dir_arg:
+        cfg_path = Path(course_dir_arg).expanduser() / "course_config.json"
+        if cfg_path.is_file():
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            migrated = migrate_strictness_config(cfg)
+            return str(migrated["strictness_level"])
+    return "level_1_open"
+
+
+def cmd_anki(args: argparse.Namespace) -> int:
+    """Push cards or image occlusion notes to Anki via AnkiConnect."""
+    strictness = _resolve_anki_strictness(
+        str(getattr(args, "strictness", "") or "").strip(),
+        str(getattr(args, "course_dir", "") or "").strip(),
+    )
+    try:
+        if args.anki_cmd == "push":
+            cards = _load_cards_json(args.input)
+            result = push_notes_to_anki(
+                cards,
+                deck=args.deck,
+                notetype=args.notetype,
+                strictness_level=strictness,
+                url=args.url,
+            )
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        if args.anki_cmd == "occlude":
+            boxes_arg = str(args.boxes)
+            boxes_path = Path(boxes_arg).expanduser()
+            boxes_raw = boxes_path.read_text(encoding="utf-8") if boxes_path.is_file() else boxes_arg
+            parsed_boxes = json.loads(boxes_raw)
+            if isinstance(parsed_boxes, dict) and isinstance(parsed_boxes.get("boxes"), list):
+                boxes = parsed_boxes["boxes"]
+            elif isinstance(parsed_boxes, list):
+                boxes = parsed_boxes
+            else:
+                raise ValueError("Boxes must be a JSON list of box objects.")
+            result = push_image_occlusion(
+                args.image,
+                boxes,
+                deck=args.deck,
+                header=args.header,
+                source=args.source,
+                strictness_level=strictness,
+                url=args.url,
+            )
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+    except Exception as exc:
+        print(f"Anki {args.anki_cmd} failed: {exc}", file=sys.stderr)
+        return 1
+    return 1
+
+
+def cmd_sync(args: argparse.Namespace) -> int:
+    """Extract a TOC zip handoff locally and emit a Gemini Web sync prompt."""
+    course_dir = Path(args.course_dir).expanduser().resolve()
+    zip_path = Path(args.toc_zip_handoff).expanduser().resolve()
+    if not zip_path.is_file():
+        print(f"Zip file not found: {zip_path}", file=sys.stderr)
+        return 1
+    extract_dir_arg = str(getattr(args, "extract_dir", "") or "").strip()
+    extract_root = (
+        Path(extract_dir_arg).expanduser().resolve()
+        if extract_dir_arg
+        else (course_dir / ".sync_staging" / "toc_unzipped").resolve()
+    )
+    extract_root.mkdir(parents=True, exist_ok=True)
+
+    extracted_count = 0
+    oversized_files: list[dict[str, Any]] = []
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for member in zf.infolist():
+            raw_name = member.filename.replace("\\", "/")
+            parts = [p for p in raw_name.split("/") if p]
+            if raw_name.startswith("/") or ".." in parts or (parts and ":" in parts[0]):
+                raise ValueError(f"Unsafe zip entry path: {member.filename}")
+            target = (extract_root / raw_name).resolve()
+            if not target.is_relative_to(extract_root):
+                raise ValueError(f"Zip entry escapes extract_dir: {member.filename}")
+            if member.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(member, "r") as src, target.open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+            extracted_count += 1
+            size_bytes = target.stat().st_size
+            if size_bytes > GEMINI_DRIVE_MAX_BYTES:
+                oversized_files.append(
+                    {
+                        "rel_path": target.relative_to(extract_root).as_posix(),
+                        "size_bytes": size_bytes,
+                        "size_mb": round(size_bytes / (1024 * 1024), 2),
+                    }
+                )
+
+    prompt_lines = [
+        f"Course TOC zip extracted locally to: {extract_root}",
+        f"Extracted files: {extracted_count}",
+        "",
+        "Organize these extracted files into the course workspace categories and sync eligible primary sources to NotebookLM.",
+    ]
+    if oversized_files:
+        prompt_lines.append("")
+        prompt_lines.append(
+            f"Oversized files exceeding {GEMINI_DRIVE_MAX_BYTES // (1024 * 1024)} MB (handle locally instead of Gemini Drive upload):"
+        )
+        for item in oversized_files:
+            prompt_lines.append(f"- {item['rel_path']} ({item['size_mb']} MB)")
+    handoff_prompt = "\n".join(prompt_lines)
+    copied = _copy_clipboard_best_effort(handoff_prompt) if getattr(args, "copy", False) else False
+    print(
+        json.dumps(
+            {
+                "extracted_count": extracted_count,
+                "extract_dir": str(extract_root),
+                "oversized_files": oversized_files,
+                "handoff_prompt": handoff_prompt,
+                "copied_to_clipboard": copied,
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Manage isolated Brightspace study workspaces and sync plans."
@@ -2513,6 +3402,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--url", default="", help="Brightspace course URL.")
     p_init.add_argument("--org-unit-id", default="", help="Brightspace org unit ID.")
     p_init.add_argument("--root", default="", help="Courses root directory.")
+    p_init.add_argument("--workflow-mode", default="", choices=VALID_WORKFLOW_MODES, help="Workflow mode.")
+    p_init.add_argument("--storage-mode", default="", choices=VALID_STORAGE_MODES, help="Storage mode.")
 
     p_ingest = sub.add_parser("ingest", help="Ingest TOC JSON and downloaded/HTML files.")
     p_ingest.add_argument("--course-dir", required=True, help="Path to course workspace.")
@@ -2538,13 +3429,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_mark = sub.add_parser("mark-synced", help="Mark a topic synced or removed for a target.")
     p_mark.add_argument("--course-dir", required=True, help="Path to course workspace.")
     p_mark.add_argument(
-        "--target", required=True, choices=["google_drive", "notebooklm"], help="Sync target."
+        "--target", required=True, choices=["google_drive", "notebooklm", "notion"], help="Sync target."
     )
     p_mark.add_argument("--topic-id", default="", help="Manifest topic_id.")
-    p_mark.add_argument("--remote-id", default="", help="Remote file/source ID (Google Drive or NotebookLM).")
+    p_mark.add_argument("--remote-id", default="", help="Remote file/source/page ID.")
     p_mark.add_argument("--batch-json", default="", help="JSON file of [{topic_id, remote_id, removed}] updates, or '-' for stdin.")
     p_mark.add_argument("--removed", action="store_true", help="Clear synced state after deleting remote source.")
     p_mark.add_argument("--clear-chat-reset", action="store_true", help="Clear sources_dirty_chat_reset_needed flag.")
+    p_mark.add_argument("--course-page-id", default="", help="Notion course page ID to persist in course_config.json.")
+    p_mark.add_argument("--course-page-url", default="", help="Notion course page URL to persist in course_config.json.")
+
+    p_nplan = sub.add_parser("notion-plan", help="Generate single-course or semester-wide Notion Hub sync payload.")
+    p_nplan.add_argument("--course-dir", default="", help="Optional single course workspace path.")
+    p_nplan.add_argument("--courses-root", default="", help="Root directory containing synced course folders.")
+    p_nplan.add_argument("--include-synced", action="store_true", help="Include already-synced assessments.")
 
     p_drive = sub.add_parser("drive-upload", help="Upload pending files to Google Drive with resume and rate-limit backoff.")
     p_drive.add_argument("--course-dir", required=True, help="Path to course workspace.")
@@ -2576,6 +3474,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_prof_init.add_argument("--notebooklm-enabled", action="store_true", default=None, help="Enable NotebookLM by default.")
     p_prof_init.add_argument("--lock-mode", default="", choices=sorted(LOCK_MODES) + [""], help="Default lock mode.")
     p_prof_init.add_argument("--include-videos", action="store_true", default=None, help="Download raw videos by default.")
+    p_prof_init.add_argument("--notion-enabled", action="store_true", default=None, help="Enable Notion Master Hub by default.")
+    p_prof_init.add_argument("--notion-hub-id", default="", help="Master Notion Semester Hub page ID.")
+    p_prof_init.add_argument("--notion-hub-url", default="", help="Master Notion Semester Hub URL.")
+    p_prof_init.add_argument("--notion-courses-ds-id", default="", help="Notion Courses data source ID.")
+    p_prof_init.add_argument("--notion-modules-ds-id", default="", help="Notion Modules data source ID.")
+    p_prof_init.add_argument("--notion-deadlines-ds-id", default="", help="Notion Assessments & Deadlines data source ID.")
+    p_prof_init.add_argument("--notion-theme", default="", choices=sorted(NOTION_THEMES) + [""], help="Notion Hub theme preset.")
+    p_prof_init.add_argument("--notion-term", default="", help="Semester term label for Notion Hub.")
 
     sub.add_parser("profile-show", help="Show saved user profile.")
 
@@ -2585,6 +3491,94 @@ def build_parser() -> argparse.ArgumentParser:
     p_usage.add_argument("--weekly", type=float, required=True, help="Weekly used percent (0-100).")
     p_usage.add_argument("--resets-at", default="", help="Optional ISO reset timestamp.")
     p_usage.add_argument("--all-courses", action="store_true", help="Apply to sibling course workspaces too.")
+
+    p_status = sub.add_parser("status", help="Show workspace strictness, source lock, and instructions status.")
+    p_status.add_argument("--course-dir", default="", help="Optional single course workspace path.")
+    p_status.add_argument("--courses-root", default="", help="Optional courses root directory.")
+    p_status.add_argument("--json", action="store_true", help="Print structured JSON.")
+
+    p_strict = sub.add_parser("strictness", help="Inspect or change 3-level strictness and rubric quotas.")
+    p_strict.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    p_strict.add_argument("--set", dest="set_level", default="", choices=list(STRICTNESS_LEVELS) + [""], help="Target strictness level.")
+    p_strict.add_argument("--confirm-provenance-loss", action="store_true", help="Required confirmation when leaving level_3_locked.")
+    p_strict.add_argument("--min-base", type=int, default=None, help="Minimum base papers in 01-Base-Papers.")
+    p_strict.add_argument("--min-secondary", type=int, default=None, help="Minimum secondary refereed papers in 02-Secondary-Sources.")
+    p_strict.add_argument("--min-total", type=int, default=None, help="Minimum total active primary sources.")
+
+    p_src = sub.add_parser("sources", help="List or toggle primary sources and source groups.")
+    p_src.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    src_sub = p_src.add_subparsers(dest="sources_cmd", required=True)
+    src_sub.add_parser("list", help="List grouped sources.")
+    p_stog = src_sub.add_parser("toggle", help="Toggle one topic_id active_for_query.")
+    p_stog.add_argument("--topic-id", required=True, help="Manifest topic_id.")
+    p_stog.add_argument("--inactive", action="store_true", help="Set active_for_query=false instead of true.")
+    p_gtog = src_sub.add_parser("group-toggle", help="Bulk toggle sources by smart group.")
+    p_gtog.add_argument("--group", required=True, help="Group or category name.")
+    p_gtog.add_argument("--inactive", action="store_true", help="Set active_for_query=false instead of true.")
+
+    p_inst = sub.add_parser("instructions", help="Build or check Configure Chat custom instructions.")
+    p_inst.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    inst_sub = p_inst.add_subparsers(dest="instructions_cmd", required=True)
+    for cname in ("build", "status"):
+        sub_p = inst_sub.add_parser(cname, help=f"{cname.title()} custom instructions.")
+        sub_p.add_argument("--mode", default="private_course", choices=list(INSTRUCTION_MODES))
+        sub_p.add_argument("--length-mode", default="", choices=list(VALID_LENGTH_MODES) + [""])
+        if cname == "build":
+            sub_p.add_argument("--mark-synced", action="store_true", help="Record custom_instructions_synced_at.")
+            sub_p.add_argument("--copy", action="store_true", help="Best-effort copy to clipboard.")
+            sub_p.add_argument("--summary", action="store_true", help="Also build NotebookLM custom notebook summary.")
+
+    p_studio = sub.add_parser("studio", help="List or read exported Studio files safely.")
+    p_studio.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    st_sub = p_studio.add_subparsers(dest="studio_cmd", required=True)
+    st_sub.add_parser("list", help="List viewable outputs under notes/study-sets/.")
+    p_stread = st_sub.add_parser("read", help="Read one Studio output file safely.")
+    p_stread.add_argument("--rel-path", required=True, help="Relative path under notes/study-sets/.")
+
+    p_ret = sub.add_parser("retrieve-plan", help="Verify references and plan full-text PDF retrieval.")
+    p_ret.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    p_ret.add_argument("--input-file", default="", help="Draft/text file containing candidate references.")
+    p_ret.add_argument("--text", default="", help="Inline text/DOI containing candidate references.")
+    p_ret.add_argument("--offline", action="store_true", help="Skip live CrossRef/OpenAlex/Unpaywall network lookups.")
+    p_ret.add_argument("--email", default="", help="Optional contact email for Unpaywall polite pool.")
+
+    p_dr = sub.add_parser("deep-research", help="Selective 3-tier Gemini Deep Research router.")
+    p_dr.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    p_dr.add_argument("--topic", required=True, help="Discovery topic.")
+    p_dr.add_argument("--tier", default="tier_1_consumer", choices=list(DEEP_RESEARCH_TIERS))
+    p_dr.add_argument("--confirm-paid-api", action="store_true", help="Required to execute paid tier_2_api HTTP calls.")
+    p_dr.add_argument("--poll-timeout", type=int, default=180, help="Interactions polling timeout in seconds.")
+
+    p_cfg = sub.add_parser("config", help="Inspect or update workflow_mode and storage_mode.")
+    p_cfg.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    p_cfg.add_argument("--workflow-mode", default="", choices=VALID_WORKFLOW_MODES, help="Workflow mode.")
+    p_cfg.add_argument("--storage-mode", default="", choices=VALID_STORAGE_MODES, help="Storage mode.")
+
+    p_anki = sub.add_parser("anki", help="Push flashcards or image occlusion notes via AnkiConnect.")
+    anki_sub = p_anki.add_subparsers(dest="anki_cmd", required=True)
+    p_apush = anki_sub.add_parser("push", help="Push cards JSON to Anki.")
+    p_apush.add_argument("--course-dir", default="", help="Optional course workspace for strictness lookup.")
+    p_apush.add_argument("-i", "--input", required=True, help="Path to cards JSON file.")
+    p_apush.add_argument("--deck", default="Default", help="Target Anki deck.")
+    p_apush.add_argument("--notetype", default=DEFAULT_NOTETYPE, help="Anki note type.")
+    p_apush.add_argument("--strictness", default="", choices=STRICTNESS_LEVELS, help="Strictness level override.")
+    p_apush.add_argument("--url", default=ANKICONNECT_URL, help="AnkiConnect URL.")
+
+    p_aocc = anki_sub.add_parser("occlude", help="Push an Image Occlusion note to Anki.")
+    p_aocc.add_argument("--course-dir", default="", help="Optional course workspace for strictness lookup.")
+    p_aocc.add_argument("-i", "--image", required=True, help="Path to image file.")
+    p_aocc.add_argument("--boxes", required=True, help="JSON string or file path of occlusion boxes.")
+    p_aocc.add_argument("--deck", default="Default", help="Target Anki deck.")
+    p_aocc.add_argument("--header", default="", help="Card header text.")
+    p_aocc.add_argument("--source", default="", help="Source citation text.")
+    p_aocc.add_argument("--strictness", default="", choices=STRICTNESS_LEVELS, help="Strictness level override.")
+    p_aocc.add_argument("--url", default=ANKICONNECT_URL, help="AnkiConnect URL.")
+
+    p_sync = sub.add_parser("sync", help="Extract a TOC zip handoff locally and emit a Gemini Web prompt.")
+    p_sync.add_argument("--course-dir", required=True, help="Path to course workspace.")
+    p_sync.add_argument("--toc-zip-handoff", required=True, help="Path to TOC zip file.")
+    p_sync.add_argument("--extract-dir", default="", help="Optional extraction directory.")
+    p_sync.add_argument("--copy", action="store_true", help="Best-effort copy handoff prompt to clipboard.")
 
     return parser
 
@@ -2598,6 +3592,7 @@ def main(argv: list[str] | None = None) -> int:
         "screen-toc": cmd_screen_toc,
         "sync-plan": cmd_sync_plan,
         "mark-synced": cmd_mark_synced,
+        "notion-plan": cmd_notion_plan,
         "drive-upload": cmd_drive_upload,
         "report": cmd_report,
         "bundle-nlm": cmd_bundle_nlm,
@@ -2605,6 +3600,16 @@ def main(argv: list[str] | None = None) -> int:
         "record-nlm-usage": cmd_record_nlm_usage,
         "profile-init": cmd_profile_init,
         "profile-show": cmd_profile_show,
+        "status": cmd_status,
+        "strictness": cmd_strictness,
+        "sources": cmd_sources,
+        "instructions": cmd_instructions,
+        "studio": cmd_studio,
+        "retrieve-plan": cmd_retrieve_plan,
+        "deep-research": cmd_deep_research,
+        "config": cmd_config,
+        "anki": cmd_anki,
+        "sync": cmd_sync,
     }
     handler = handlers.get(args.command)
     return handler(args) if handler else 1

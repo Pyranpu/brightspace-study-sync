@@ -1,14 +1,14 @@
 ---
 name: pipeline-sync
-description: Sync Antigravity-to-Gemini Dev Pipeline specs and build tracker payloads uniformly across D:\Documents\Projects\* and D:\Documents\Brightspace-Courses\* without per-folder rule drift.
-argument-hint: "<init|status|pull|write-payload>"
-disable-model-invocation: true
-allowed-tools: Bash, Read, Write
+description: Sync Antigravity-to-Gemini Dev Pipeline specs and build tracker payloads uniformly across project and course workspaces without per-folder rule drift.
+argument_hint: "<init|status|pull|write-payload>"
+disable_model_invocation: true
+allowed_tools: Bash, Read, Write
 ---
 
 # Dev Pipeline Sync (`/pipeline-sync`)
 
-Use this skill in any workspace under `D:\Documents\Projects\*` or `D:\Documents\Brightspace-Courses\*` to bind a Dev Pipeline Google Doc and Build Tracker Sheet, inspect local spec revisions offline, pull Part A deltas with Drive rate-limit fallback, and generate standardized `.sync_staging/drive_sync_payload.md` write-backs.
+Use this skill in any project or course workspace (e.g., `<PROJECTS_DIR>/*` or `<COURSES_DIR>/*`) to bind a Dev Pipeline Google Doc and Build Tracker Sheet, inspect local spec revisions offline, pull Part A deltas with Drive rate-limit fallback, and generate standardized `.sync_staging/drive_sync_payload.md` write-backs.
 
 > Plugin script path: use `~/.gemini/config/plugins/brightspace-study-sync/scripts/pipeline_sync.py` on macOS/Linux or `"$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\pipeline_sync.py"` on Windows PowerShell.
 

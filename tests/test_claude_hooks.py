@@ -74,6 +74,10 @@ class ClaudeHooksAndValidatorTests(unittest.TestCase):
                 "./notes/draft.md",
                 "style-guides/rubric.md",
                 "sources/03-Discovery-Reports/DR_topic.md",
+                ".sync_staging/gemini_handoff/handoff.md",
+                ".sync_staging\\gemini_handoff\\handoff.md",
+                ".sync_staging/state.json",
+                ".brightspace-sync\\extensions.json",
             ):
                 code, out = claude_hooks.handle_pre_tool_use({
                     "cwd": str(cdir),
@@ -128,6 +132,10 @@ class ClaudeHooksAndValidatorTests(unittest.TestCase):
             s_code, s_out = claude_hooks.handle_session_start({"cwd": str(cdir)})
             self.assertEqual(s_code, 0)
             self.assertLess(len(s_out.splitlines()), 15)
+
+            ws_code, ws_out = claude_hooks.handle_session_start({"workspacePaths": [str(cdir)]})
+            self.assertEqual(ws_code, 0)
+            self.assertIn("CVG5175", ws_out)
 
             u_code, u_out = claude_hooks.handle_user_prompt_submit({"cwd": str(cdir)})
             self.assertEqual(u_code, 0)
@@ -189,15 +197,15 @@ class ClaudeHooksAndValidatorTests(unittest.TestCase):
         root_pj = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))
         claude_pj = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         mkt = json.loads((REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
-        self.assertEqual(root_pj["version"], "0.6.1")
-        self.assertEqual(claude_pj["version"], "0.6.1")
+        self.assertEqual(root_pj["version"], "0.7.0")
+        self.assertEqual(claude_pj["version"], "0.7.0")
         self.assertEqual(mkt["name"], "brightspace-study-sync")
         self.assertNotIn("version", mkt["plugins"][0])
 
         # 2. Root + Claude skills have valid frontmatter, <1536 char description, zero name collisions
         root_skills = list((REPO_ROOT / "skills").glob("*/SKILL.md"))
         claude_skills = list((REPO_ROOT / "extensions" / "claude-code" / "skills").glob("*/SKILL.md"))
-        self.assertEqual(len(root_skills), 9)
+        self.assertEqual(len(root_skills), 12)
         self.assertEqual(len(claude_skills), 4)
         seen_names: set[str] = set()
         for sk in root_skills + claude_skills:
@@ -210,13 +218,13 @@ class ClaudeHooksAndValidatorTests(unittest.TestCase):
             self.assertNotIn("\u2014", sk.read_text(encoding="utf-8"), f"Em dash in {sk}")
 
         # 3. hooks/hooks.json quoting + onFailure: block strictly on PreToolUse
-        hooks_cfg = json.loads((REPO_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        hooks_cfg = json.loads((REPO_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["brightspace-study-sync"]
         for event_name, groups in hooks_cfg.items():
             for grp in groups:
                 for hk in grp.get("hooks", []):
                     cmd = hk.get("command", "")
-                    if "${CLAUDE_PLUGIN_ROOT}" in cmd:
-                        self.assertIn('"${CLAUDE_PLUGIN_ROOT}', cmd, f"Unquoted CLAUDE_PLUGIN_ROOT in {event_name}")
+                    self.assertNotIn("${CLAUDE_PLUGIN_ROOT}", cmd, f"Unexpected CLAUDE_PLUGIN_ROOT in {event_name}")
+                    self.assertNotIn("${PLUGIN_ROOT}", cmd, f"Unexpected PLUGIN_ROOT in {event_name}")
                     if event_name == "PreToolUse":
                         self.assertEqual(hk.get("onFailure"), "block")
                     else:

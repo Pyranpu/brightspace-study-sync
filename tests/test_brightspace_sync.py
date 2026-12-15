@@ -922,11 +922,12 @@ class CourseSyncTests(unittest.TestCase):
         cfg["sync"]["notebooklm"]["enabled"] = True
         cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
-        # Verify distinct CLAUDE.md and .claude/commands/*.md scaffolded
+        # Verify distinct CLAUDE.md, .claude/rules/deliverables.md, and .claude/agents/*.md scaffolded
         self.assertIn("3-Pool Quota Router", (course_dir / "AGENTS.md").read_text(encoding="utf-8"))
         self.assertIn("local_only", (course_dir / "CLAUDE.md").read_text(encoding="utf-8"))
-        for cmd in ("course-init.md", "course-ingest.md", "course-qa.md", "study-sets.md", "style-diff.md", "drive-split.md"):
-            self.assertTrue((course_dir / ".claude" / "commands" / cmd).is_file(), f"Missing {cmd}")
+        self.assertTrue((course_dir / ".claude" / "rules" / "deliverables.md").is_file())
+        for ag in ("brightspace-sync-worker.md", "brightspace-study-prep.md"):
+            self.assertTrue((course_dir / ".claude" / "agents" / ag).is_file(), f"Missing {ag}")
 
         # Verify single-folder Google Drive sync plan
         _, manifest = course_sync.load_course_state(course_dir)
@@ -1152,20 +1153,27 @@ sys.exit(2)
 
         self.assertEqual(claude_plugin["name"], "brightspace-study-sync")
         self.assertEqual(claude_plugin["version"], root_plugin["version"])
-        self.assertTrue((REPO_ROOT / claude_plugin["commands"]).is_dir())
+        self.assertTrue((REPO_ROOT / claude_plugin["skills"]).is_dir())
         self.assertTrue((REPO_ROOT / claude_plugin["agents"]).is_dir())
+        self.assertTrue((REPO_ROOT / claude_plugin["hooks"]).is_file())
+        self.assertNotIn("commands", claude_plugin)
 
-        self.assertEqual(marketplace["name"], "pyranpu-brightspace-study-sync")
+        self.assertEqual(marketplace["name"], "brightspace-study-sync")
         self.assertGreaterEqual(len(marketplace["plugins"]), 1)
         entry = marketplace["plugins"][0]
         self.assertEqual(entry["name"], claude_plugin["name"])
-        self.assertEqual(entry["version"], root_plugin["version"])
+        self.assertNotIn("version", entry)
         self.assertEqual(entry["source"], "./")
 
         ext_claude_dir = REPO_ROOT / "extensions" / "claude-code" / ".claude"
-        template_files = list((ext_claude_dir / "commands").glob("*.md")) + list((ext_claude_dir / "agents").glob("*.md"))
-        self.assertTrue(any(p.name == "course-init.md" for p in template_files))
-        for tmpl in template_files:
+        self.assertFalse((ext_claude_dir / "commands").exists(), "Retired commands/ directory should be removed")
+        claude_skill_files = list((REPO_ROOT / "extensions" / "claude-code" / "skills").glob("*/SKILL.md"))
+        agent_files = list((ext_claude_dir / "agents").glob("*.md"))
+        self.assertEqual(
+            {p.parent.name for p in claude_skill_files},
+            {"course-init", "course-ingest", "course-qa", "course-sources"},
+        )
+        for tmpl in claude_skill_files + agent_files:
             txt = tmpl.read_text(encoding="utf-8")
             self.assertNotIn("~/.gemini/", txt, f"Hardcoded ~/.gemini/ in {tmpl}")
             self.assertNotIn("\u2014", txt, f"Em dash in {tmpl}")
@@ -1175,9 +1183,12 @@ sys.exit(2)
         course_dir = self._init_course("CLD510")
         claude_md = (course_dir / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertIn("/course-init", claude_md)
+        self.assertLess(len((course_dir / "AGENTS.md").read_text(encoding="utf-8").splitlines()), 120)
+        self.assertLess(len(claude_md.splitlines()), 120)
+        self.assertTrue((course_dir / ".claude" / "rules" / "deliverables.md").is_file())
         expected_root = REPO_ROOT.as_posix()
-        scaffolded = list((course_dir / ".claude" / "commands").glob("*.md")) + list((course_dir / ".claude" / "agents").glob("*.md"))
-        self.assertEqual(len(scaffolded), len(template_files))
+        scaffolded = list((course_dir / ".claude" / "agents").glob("*.md"))
+        self.assertEqual(len(scaffolded), len(agent_files))
         for sf in scaffolded:
             txt = sf.read_text(encoding="utf-8")
             self.assertNotIn("~/.gemini/", txt, f"Hardcoded ~/.gemini/ in {sf}")
@@ -1309,6 +1320,344 @@ sys.exit(2)
         self.assertTrue(fb["copied_to_clipboard"])
         self.assertEqual(fb["status"], "fallback_local")
         self.assertTrue((plain_dir / ".brightspace-sync" / "gemini_state.json").is_file())
+
+    def test_v053_notion_plan_deadlines_and_idempotent_mark_synced(self) -> None:
+        c1 = self._init_course("NOT530")
+        dl_dir = self.tmp / "v053_dl"
+        dl_dir.mkdir(parents=True, exist_ok=True)
+        make_minimal_pdf(dl_dir / "lec1.pdf", title="Week 1 Intro")
+        make_minimal_pdf(dl_dir / "assign1.pdf", title="Assignment 1 Brief")
+
+        toc = {
+            "Modules": [
+                {
+                    "ModuleId": 1,
+                    "Title": "Week 1: Foundations",
+                    "Topics": [
+                        {
+                            "TopicId": "901",
+                            "Title": "Lecture 1",
+                            "TypeIdentifier": "File",
+                            "Url": "/content/enforced/1/lec1.pdf",
+                        },
+                        {
+                            "TopicId": "902",
+                            "Title": "Assignment 1 Brief",
+                            "TypeIdentifier": "File",
+                            "DueDate": "2026-12-18T23:59:00Z",
+                            "Url": "/content/enforced/1/assign1.pdf",
+                        },
+                        {
+                            "TopicId": "903",
+                            "Title": "Quiz 1",
+                            "TypeIdentifier": "Quiz",
+                            "DueDate": "2026-12-15T23:59:00Z",
+                            "Url": "/d2l/lms/quizzing/quiz_903",
+                        },
+                        {
+                            "TopicId": "904",
+                            "Title": "Final Assessment",
+                            "TypeIdentifier": "Exam",
+                            "Url": "/d2l/lms/quizzing/exam_904",
+                        },
+                    ],
+                }
+            ]
+        }
+        toc_path = self.tmp / "v053_toc.json"
+        toc_path.write_text(json.dumps(toc), encoding="utf-8")
+
+        rc_in, _ = self._run_cli(
+            ["ingest", "--course-dir", str(c1), "--toc", str(toc_path), "--downloads-dir", str(dl_dir)]
+        )
+        self.assertEqual(rc_in, 0)
+
+        # DEADLINES.md includes dated Quiz [Assessment] while manifest & NotebookLM keep it strictly blocked
+        deadlines_txt = (c1 / "DEADLINES.md").read_text(encoding="utf-8")
+        self.assertIn("Quiz 1 [Assessment]", deadlines_txt)
+        self.assertIn("Assignment 1 Brief", deadlines_txt)
+        _, m1 = course_sync.load_course_state(c1)
+        self.assertEqual(m1["items"]["903"]["status"], "excluded_assessment")
+        self.assertFalse(m1["items"]["903"]["is_primary_source"])
+        self.assertFalse(m1["items"]["903"]["active_for_query"])
+        self.assertEqual(m1["items"]["903"]["due_date"], "2026-12-15T23:59:00Z")
+
+        # Profile persists Notion Hub IDs & theme, and newly initialized course inherits enabled flag
+        rc_pi, _ = self._run_cli(
+            [
+                "profile-init",
+                "--notion-enabled",
+                "--notion-hub-id",
+                "hub_abc",
+                "--notion-hub-url",
+                "https://app.notion.com/p/hub_abc",
+                "--notion-courses-ds-id",
+                "cds_1",
+                "--notion-modules-ds-id",
+                "mds_1",
+                "--notion-deadlines-ds-id",
+                "dds_1",
+                "--notion-theme",
+                "swamp_frog",
+                "--notion-term",
+                "Fall 2026",
+            ]
+        )
+        self.assertEqual(rc_pi, 0)
+        c2 = self._init_course("NOT531")
+        cfg2, _ = course_sync.load_course_state(c2)
+        self.assertTrue(cfg2["sync"]["notion"]["enabled"])
+
+        # notion-plan aggregates courses, modules, and dated + undated assessments
+        rc_np, out_np = self._run_cli(["notion-plan", "--courses-root", str(self.root)])
+        self.assertEqual(rc_np, 0)
+        plan = json.loads(out_np)
+        self.assertEqual(plan["course_count"], 2)
+        self.assertEqual(plan["profile_notion"]["notion_theme"], "swamp_frog")
+        self.assertEqual(plan["profile_notion"]["notion_hub_page_id"], "hub_abc")
+        titles = {a["title"]: a for a in plan["assessments"]}
+        self.assertIn("Quiz 1", titles)
+        self.assertIn("Final Assessment", titles)
+        self.assertIn("Assignment 1 Brief", titles)
+        self.assertIsNone(titles["Final Assessment"]["due_date"])
+        self.assertEqual(titles["Final Assessment"]["assessment_type"], "Final Assessment")
+        self.assertEqual(plan["pending_assessment_count"], 3)
+
+        # mark-synced --target notion records course page and item fingerprints idempotently
+        batch_file = self.tmp / "notion_batch.json"
+        batch_file.write_text(
+            json.dumps(
+                [
+                    {"topic_id": "902", "remote_id": "np_902"},
+                    {"topic_id": "903", "remote_id": "np_903"},
+                    {"topic_id": "904", "remote_id": "np_904"},
+                ]
+            ),
+            encoding="utf-8",
+        )
+        rc_ms, _ = self._run_cli(
+            [
+                "mark-synced",
+                "--course-dir",
+                str(c1),
+                "--target",
+                "notion",
+                "--course-page-id",
+                "cpage_530",
+                "--course-page-url",
+                "https://app.notion.com/p/cpage_530",
+                "--batch-json",
+                str(batch_file),
+            ]
+        )
+        self.assertEqual(rc_ms, 0)
+        cfg1_after, m1_after = course_sync.load_course_state(c1)
+        self.assertEqual(cfg1_after["sync"]["notion"]["course_page_id"], "cpage_530")
+        self.assertEqual(m1_after["items"]["904"]["notion_page_id"], "np_904")
+        self.assertTrue(bool(m1_after["items"]["904"]["notion_synced_sha256"]))
+
+        rc_np2, out_np2 = self._run_cli(["notion-plan", "--courses-root", str(self.root)])
+        self.assertEqual(rc_np2, 0)
+        plan2 = json.loads(out_np2)
+        self.assertEqual(plan2["pending_assessment_count"], 0)
+
+        # Zero em dashes across new and updated v0.5.3 docs/skills/scripts
+        for rel in (
+            "scripts/course_sync.py",
+            "skills/notion-hub/SKILL.md",
+            "skills/brightspace-sync/SKILL.md",
+            "skills/setup/SKILL.md",
+            "rules/AGENTS.md",
+            "docs/MANIFEST_SCHEMA.md",
+            "README.md",
+            "CHANGELOG.md",
+        ):
+            self.assertNotIn("\u2014", (REPO_ROOT / rel).read_text(encoding="utf-8"), f"Em dash in {rel}")
+
+    def test_v054_ponytail_companion_workspace_scope_and_handoff_header(self) -> None:
+        plugins_root = self.tmp / "plugins"
+        (plugins_root / "agy-fast").mkdir(parents=True)
+        (plugins_root / "usage-monitor").mkdir(parents=True)
+
+        missing_ponytail = gemini_refine.detect_companion_plugins(plugins_root)
+        self.assertEqual(
+            missing_ponytail,
+            {"ponytail": False, "agy-fast": True, "usage-monitor": True},
+        )
+        state_no_ponytail = gemini_refine.default_gemini_state(ponytail_installed=False)
+        self.assertNotIn("/ponytail-review", state_no_ponytail["default_triggers"])
+        self.assertIn("/plan", state_no_ponytail["default_triggers"])
+
+        (plugins_root / "ponytail").mkdir(parents=True)
+        with_ponytail = gemini_refine.detect_companion_plugins(plugins_root)
+        self.assertTrue(with_ponytail["ponytail"])
+        state_with_ponytail = gemini_refine.default_gemini_state(ponytail_installed=True)
+        self.assertIn("/ponytail-review", state_with_ponytail["default_triggers"])
+
+        # Workspace scope detection: course folder, nested subfolder, OneDrive course, main repo, unrelated dir
+        c1 = self._init_course("CVG5175")
+        nested_course = c1 / "sources" / "01-Lectures"
+        nested_course.mkdir(parents=True, exist_ok=True)
+        self.assertEqual(gemini_refine.detect_workspace_scope(c1)["scope"], "course_folder")
+        self.assertEqual(gemini_refine.detect_workspace_scope(nested_course)["scope"], "course_folder")
+
+        onedrive_course = self.tmp / "OneDrive" / "CVG5175_Project"
+        onedrive_course.mkdir(parents=True)
+        (onedrive_course / "course_config.json").write_text(
+            json.dumps({"course_code": "CVG5175", "course_title": "Geotech"}),
+            encoding="utf-8",
+        )
+        onedrive_scope = gemini_refine.detect_workspace_scope(onedrive_course)
+        self.assertEqual(onedrive_scope["scope"], "course_folder")
+        self.assertEqual(onedrive_scope["course_code"], "CVG5175")
+
+        fake_repo = self.tmp / "Brightspace Link to Antigravity"
+        (fake_repo / "scripts").mkdir(parents=True)
+        (fake_repo / "plugin.json").write_text(
+            json.dumps({"name": "brightspace-study-sync", "version": "0.5.4"}),
+            encoding="utf-8",
+        )
+        self.assertEqual(gemini_refine.detect_workspace_scope(fake_repo)["scope"], "main_plugin_repo")
+        self.assertEqual(
+            gemini_refine.detect_workspace_scope(fake_repo / "scripts")["scope"],
+            "main_plugin_repo",
+        )
+
+        unrelated = self.tmp / "random_notes"
+        unrelated.mkdir(parents=True)
+        (unrelated / "plugin.json").write_text(json.dumps({"name": "other-plugin"}), encoding="utf-8")
+        out_scope = gemini_refine.detect_workspace_scope(unrelated)
+        self.assertEqual(out_scope["scope"], "out_of_folder")
+        self.assertEqual(out_scope["label"], "Quick Refine (No Folder Context)")
+
+        # Handoff packet header includes agy-prompt-refiner skill ping, bare rules, and Quick Refine mode
+        quick_pkg = gemini_refine.build_handoff_packet(
+            comments="Tighten paragraph 2",
+            agy_output="Draft text",
+            workspace_dir=None,
+            triggers=["/plan", "@match-my-writing-style"],
+        )
+        self.assertIn("agy-prompt-refiner", quick_pkg["packet"])
+        self.assertIn("NO backticks and NO quotation marks", quick_pkg["packet"])
+        self.assertIn("Context: Quick Refine (No Folder Context)", quick_pkg["packet"])
+
+        # Manifest versions and zero em dashes across v0.7.0 files
+        for mf in ("plugin.json", ".claude-plugin/plugin.json"):
+            data = json.loads((REPO_ROOT / mf).read_text(encoding="utf-8"))
+            self.assertEqual(data["version"], "0.7.0")
+        mkt = json.loads((REPO_ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+        self.assertEqual(mkt["name"], "brightspace-study-sync")
+        self.assertNotIn("version", mkt["plugins"][0])
+
+        for rel in (
+            "scripts/gemini_refine.py",
+            "scripts/study_panel_mcp.py",
+            "scripts/strictness.py",
+            "scripts/instructions_builder.py",
+            "scripts/research_pipeline.py",
+            "skills/setup/SKILL.md",
+            "skills/gemini-refine/SKILL.md",
+            "rules/AGENTS.md",
+            "docs/EXTENSIONS.md",
+            "README.md",
+            "CHANGELOG.md",
+            "ui/src/index.html",
+            "ui/src/panel.js",
+        ):
+            self.assertNotIn("\u2014", (REPO_ROOT / rel).read_text(encoding="utf-8"), f"Em dash in {rel}")
+
+    def test_v060_strictness_instructions_lti_timeout_and_cli_parity(self) -> None:
+        # 1. Legacy strictness migration (all 4 cases + idempotency + downgrade guard)
+        c_strict_ok = course_sync.migrate_strictness_config({
+            "source_lock_mode": "strict_notebooklm",
+            "sync": {"notebooklm": {"enabled": True, "notebook_url": "https://notebooklm.google.com/notebook/1"}},
+        })
+        self.assertEqual(c_strict_ok["strictness_level"], "level_3_locked")
+        self.assertEqual(c_strict_ok["strictness_migrated_from"], "strict_notebooklm")
+        self.assertEqual(course_sync.migrate_strictness_config(c_strict_ok), c_strict_ok)
+
+        c_strict_nourl = course_sync.migrate_strictness_config({
+            "source_lock_mode": "strict_notebooklm",
+            "sync": {"notebooklm": {"enabled": True, "notebook_url": ""}},
+        })
+        self.assertEqual(c_strict_nourl["strictness_level"], "level_2_research")
+
+        c_hybrid = course_sync.migrate_strictness_config({"source_lock_mode": "local_and_notebooklm"})
+        self.assertEqual(c_hybrid["strictness_level"], "level_2_research")
+
+        c_local = course_sync.migrate_strictness_config({})
+        self.assertEqual(c_local["strictness_level"], "level_1_open")
+
+        _, err_downgrade = course_sync.set_strictness_level(c_strict_ok, "level_2_research")
+        self.assertIsNotNone(err_downgrade)
+        downgraded, err_ok = course_sync.set_strictness_level(
+            c_strict_ok, "level_2_research", provenance_loss_confirmed=True
+        )
+        self.assertIsNone(err_ok)
+        self.assertEqual(downgraded["strictness_level"], "level_2_research")
+        self.assertTrue(downgraded["provenance_loss_confirmed"])
+
+        # 2. <= 9500-char Configure Chat priority trimming (Protected Core preserved, Style trimmed before/after AGENTS)
+        course_dir = self._init_course("STR600")
+        (course_dir / "style-guides" / "style.md").write_text(("Paragraph style note.\n\n" * 350), encoding="utf-8")
+        (course_dir / "AGENTS.md").write_text(("Extra workspace note.\n\n" * 250), encoding="utf-8")
+        bundle = course_sync.write_custom_instructions_file(course_dir)
+        self.assertLessEqual(bundle["char_count"], 9500)
+        self.assertIn(course_sync.HARD_STOP_BANNER_L2, bundle["instructions"])
+        self.assertIn(course_sync.HARD_STOP_BANNER_L3, bundle["instructions"])
+        self.assertIn("GNG5301", bundle["instructions"])
+        self.assertIn("ITD7100", bundle["instructions"])
+        self.assertIn("Wikipedia Rule", bundle["instructions"])
+        self.assertTrue(bundle["drift_detected"])
+        synced_bundle = course_sync.write_custom_instructions_file(course_dir, mark_synced=True)
+        self.assertFalse(synced_bundle["drift_detected"])
+
+        # 3. LTI assessment exclusions keep Kaltura lecture media intact
+        self.assertTrue(course_sync._is_excluded_assessment("Link", "https://www.gradescope.com/courses/1"))
+        self.assertTrue(course_sync._is_excluded_assessment("Link", "https://app.crowdmark.com/sign-in"))
+        self.assertTrue(course_sync._is_excluded_assessment("LtiLink", "/d2l/lti/launch?id=5", title="Midterm Exam Quiz"))
+        self.assertFalse(course_sync._is_excluded_assessment("LtiLink", "https://uottawa.mediaspace.kaltura.com/lti/launch", title="Week 2 Lecture Recording"))
+
+        # 4. New CLI parity subcommands & studio traversal cap
+        rc_s, out_s = self._run_cli(["status", "--course-dir", str(course_dir), "--json"])
+        self.assertEqual(rc_s, 0)
+        self.assertEqual(json.loads(out_s)["courses"][0]["strictness_level"], "level_1_open")
+
+        rc_st, out_st = self._run_cli(["strictness", "--course-dir", str(course_dir), "--set", "level_3_locked"])
+        self.assertEqual(rc_st, 0)
+        self.assertFalse(json.loads(out_st)["met"])
+
+        rc_src, out_src = self._run_cli(["sources", "--course-dir", str(course_dir), "list"])
+        self.assertEqual(rc_src, 0)
+        self.assertIn("groups", json.loads(out_src))
+
+        rc_inst, out_inst = self._run_cli(["instructions", "--course-dir", str(course_dir), "status"])
+        self.assertEqual(rc_inst, 0)
+        self.assertLessEqual(json.loads(out_inst)["char_count"], 9500)
+
+        (course_dir / "notes" / "study-sets" / "note.md").write_text("# Study Note", encoding="utf-8")
+        rc_stl, out_stl = self._run_cli(["studio", "--course-dir", str(course_dir), "list"])
+        self.assertEqual(rc_stl, 0)
+        self.assertEqual(len(json.loads(out_stl)["outputs"]), 1)
+        rc_bad_studio, _ = self._run_cli(["studio", "--course-dir", str(course_dir), "read", "--rel-path", "../../course_config.json"])
+        self.assertEqual(rc_bad_studio, 2)
+
+        # 5. drive-upload handles gdrive timeout cleanly
+        cfg, man = course_sync.load_course_state(course_dir)
+        cfg["sync"]["google_drive"]["enabled"] = True
+        cfg["sync"]["google_drive"]["folder_id"] = "drv_t"
+        course_sync.save_json_atomic(course_dir / "course_config.json", cfg)
+        (course_dir / "sources" / "01-Lectures" / "L01.pdf").write_bytes(b"%PDF-1.4\n")
+        man["items"]["t_timeout"] = {
+            "topic_id": "t_timeout", "category": "01-Lectures",
+            "local_path": "sources/01-Lectures/L01.pdf", "sha256": "abc",
+            "active_for_query": True, "is_primary_source": True,
+        }
+        course_sync.save_json_atomic(course_dir / "manifest.json", man)
+        import subprocess as _sp
+        with mock.patch("subprocess.run", side_effect=_sp.TimeoutExpired(cmd="gdrive", timeout=60)):
+            rc_to = course_sync.main(["drive-upload", "--course-dir", str(course_dir)])
+            self.assertEqual(rc_to, 1)
 
 
 if __name__ == "__main__":

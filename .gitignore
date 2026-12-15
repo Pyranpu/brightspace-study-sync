@@ -9,6 +9,9 @@ __pycache__/
 # Local course data and downloaded materials (never commit)
 courses/
 Brightspace-Courses/
+.brightspace-sync/
+.brightspace-sync/extensions.json
+.sync_staging/
 *.pdf
 *.pptx
 *.docx

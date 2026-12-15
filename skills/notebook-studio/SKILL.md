@@ -1,6 +1,9 @@
 ---
 name: notebook-studio
 description: Trigger NotebookLM Studio generators (flashcards, quiz, mind map, audio/video overview, presentation, report, infographic, data table) with optional fields using NotebookLM's separate compute quota pool, and coach low-budget students across NotebookLM, Gemini Web, and Antigravity.
+argument_hint: "<flashcards|quiz|mind_map|report> [focus]"
+disable_model_invocation: true
+allowed_tools: Bash, Read
 ---
 
 # NotebookLM Studio & 3-Pool Quota Router

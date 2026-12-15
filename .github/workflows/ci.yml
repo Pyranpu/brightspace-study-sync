@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-matrix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install UI dev dependencies and build bundle
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui run build
+
+      - name: Run Node.js UI smoke tests
+        run: node --test ui/test/panel.test.mjs
+
+      - name: Run Python unittest suite
+        run: python -m unittest discover -s tests -v
+
+      - name: Check shell scripts syntax (POSIX)
+        if: runner.os != 'Windows'
+        run: |
+          sh -n install.sh
+          sh -n scripts/run_hook.sh
+
+      - name: Offline installer smoke test (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          tmp_root="$(mktemp -d)"
+          BRIGHTSPACE_LOCAL_SOURCE_DIR="$PWD" \
+          BRIGHTSPACE_PLUGIN_DIR="$tmp_root/agy-plugin" \
+          BRIGHTSPACE_CLAUDE_PLUGIN_DIR="$tmp_root/claude-plugin" \
+          HOME="$tmp_root/home" \
+          BRIGHTSPACE_SKIP_CLAUDE_CLI=1 \
+          bash install.sh --target both
+          test -f "$tmp_root/agy-plugin/plugin.json"
+          test -f "$tmp_root/claude-plugin/.claude-plugin/plugin.json"
+          rm -rf "$tmp_root"
+
+      - name: Offline installer smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tmpRoot = Join-Path ([IO.Path]::GetTempPath()) ("bss-ci-" + [Guid]::NewGuid().ToString("N"))
+          $env:BRIGHTSPACE_LOCAL_SOURCE_DIR = $PWD.Path
+          $env:BRIGHTSPACE_PLUGIN_DIR = Join-Path $tmpRoot "agy-plugin"
+          $env:BRIGHTSPACE_CLAUDE_PLUGIN_DIR = Join-Path $tmpRoot "claude-plugin"
+          $env:BRIGHTSPACE_SKIP_CLAUDE_CLI = "1"
+          & "$PWD\install.ps1" -Target both
+          if (-not (Test-Path (Join-Path $env:BRIGHTSPACE_PLUGIN_DIR "plugin.json"))) { throw "Missing agy plugin.json" }
+          if (-not (Test-Path (Join-Path $env:BRIGHTSPACE_CLAUDE_PLUGIN_DIR ".claude-plugin\plugin.json"))) { throw "Missing claude plugin.json" }
+          Remove-Item -LiteralPath $tmpRoot -Recurse -Force

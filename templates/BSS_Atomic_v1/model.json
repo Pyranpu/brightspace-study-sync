@@ -1,0 +1,20 @@
+{
+  "name": "BSS_Atomic_v1",
+  "version": "1.0.0",
+  "fields": [
+    "Front",
+    "Back",
+    "Explanation",
+    "Source"
+  ],
+  "templates": [
+    {
+      "name": "BSS Atomic",
+      "front": "front.html",
+      "back": "back.html"
+    }
+  ],
+  "css": "styling.css",
+  "onigiri_addon_id": "1011095603",
+  "ankiconnect_addon_id": "2055492159"
+}

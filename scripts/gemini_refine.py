@@ -679,6 +679,84 @@ def cmd_state(args: argparse.Namespace) -> int:
     return 0
 
 
+def build_gemini_sync_handoff(
+    workspace_dir: Path,
+    *,
+    note: str = "",
+    oversized_files: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Write a timestamped Gemini sync handoff packet and latest_handoff.json."""
+    wdir = Path(workspace_dir).expanduser().resolve()
+    handoff_dir = wdir / ".sync_staging" / "gemini_handoff"
+    handoff_dir.mkdir(parents=True, exist_ok=True)
+
+    oversized = list(oversized_files or [])
+    ws_summary = _describe_workspace(wdir)
+    lines: list[str] = [
+        "# Gemini Sync Handoff",
+        "",
+        f"Context: {ws_summary}",
+        f"Workspace: {wdir}",
+    ]
+    binding = load_pipeline_binding(wdir)
+    cursor = load_pipeline_state(wdir)
+    doc_id = binding.get("dev_pipeline_doc_id") or ""
+    sheet_id = binding.get("build_tracker_sheet_id") or ""
+    spec_rev = cursor.get("spec_rev") or ""
+    if doc_id or sheet_id or spec_rev:
+        lines.append(
+            f"Pipeline: Spec Rev {spec_rev or 'unset'} | "
+            f"Doc {doc_id or 'unset'} | Sheet {sheet_id or 'unset'}"
+        )
+    clean_note = str(note or "").strip()
+    if clean_note:
+        lines.extend(["", "Note:", clean_note])
+    if oversized:
+        lines.extend(["", "Oversized files:"])
+        for item in oversized:
+            rel_path = item.get("rel_path") or item.get("path") or "unknown"
+            size_mb = item.get("size_mb")
+            suffix = f" ({size_mb} MB)" if size_mb is not None else ""
+            lines.append(f"- {rel_path}{suffix}")
+
+    prompt = "\n".join(lines).strip() + "\n"
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    handoff_path = handoff_dir / f"handoff_{ts}.md"
+    latest_json_path = handoff_dir / "latest_handoff.json"
+    handoff_path.write_text(prompt, encoding="utf-8")
+    save_json_atomic(
+        latest_json_path,
+        {
+            "created_at": utc_now_iso(),
+            "workspace_dir": str(wdir),
+            "handoff_path": str(handoff_path),
+            "note": clean_note,
+            "oversized_count": len(oversized),
+            "oversized_files": oversized,
+            "prompt": prompt,
+        },
+    )
+    return {
+        "handoff_path": str(handoff_path),
+        "latest_json_path": str(latest_json_path),
+        "prompt": prompt,
+        "oversized_count": len(oversized),
+    }
+
+
+def cmd_gemini_sync(args: argparse.Namespace) -> int:
+    wdir = Path(args.workspace).expanduser().resolve()
+    result = build_gemini_sync_handoff(
+        wdir,
+        note=str(getattr(args, "note", "") or ""),
+    )
+    copied = try_copy_to_clipboard(result["prompt"]) if getattr(args, "copy", False) else False
+    out = dict(result)
+    out["copied_to_clipboard"] = copied
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Gemini Prompt-Refinement Bridge packager and state helper"
@@ -719,6 +797,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_get.add_argument("--workspace", "--workspace-dir", dest="workspace", default=".", help="Course or project workspace directory")
     p_get.add_argument("--limit", type=int, default=5)
     p_get.set_defaults(func=cmd_state)
+
+    p_gsync = sub.add_parser("gemini-sync", help="Write a Gemini sync handoff packet and latest_handoff.json")
+    p_gsync.add_argument("--workspace", "--workspace-dir", dest="workspace", default=".", help="Course or project workspace directory")
+    p_gsync.add_argument("--note", default="", help="Optional note for the handoff packet")
+    p_gsync.add_argument("--copy", action="store_true", help="Best-effort copy handoff prompt to clipboard")
+    p_gsync.set_defaults(func=cmd_gemini_sync)
 
     return parser
 
