@@ -131,6 +131,8 @@ class TestUiStyle(unittest.TestCase):
         self.assertIn("#### Enabled", after_banner)
         self.assertIn("| Tool | Status | Details |", after_banner)
         self.assertIn("> Next:", after_banner)
+        self.assertIn("Default, Compact, or Plain Mode", after_banner)
+        self.assertNotIn("course_sync.py", after_banner)
         self.assertNotIn("```", after_banner)
         self.assertIn("\U0001f7e2 Ready", after_banner)
 

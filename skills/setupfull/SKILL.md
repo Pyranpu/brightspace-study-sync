@@ -23,7 +23,10 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
 - `/setupfull plugins` -> Run **Flow 1: Plugins & Environment**.
 - `/setupfull course` -> Run **Flow 2: Course Onboarding**.
 - `/setupfull paper` -> Run **Flow 3: Research Paper Onboarding**.
-- If no argument is provided, ask the user one short question to pick `plugins`, `course`, or `paper` before proceeding.
+- If no argument is provided, present a clean 3-item plain-English menu and wait for the user's choice:
+  1. **Plugins & environment:** Install or verify companion plugins and MCP servers.
+  2. **Link a course:** Set up a Brightspace course workspace and storage mode.
+  3. **Research paper:** Scaffold a multi-stage literature review workspace.
 
 ---
 
@@ -70,7 +73,7 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
 
 10. **Final Summary, Display Style Choice & Quota Step-Down Reminder:**
     - Run `python "<plugin>/scripts/course_sync.py" setup-check --workspace-dir "<active_workspace>"` and paste its stdout directly as live Markdown in your chat response (NEVER wrap the entire CLI output in an outer code block; the built-in text mascot is independent of the optional external Atom companion plugin), then add any install-specific `Updated` / `Repaired` / `Skipped` notes.
-    - Offer a quick display style choice saved outside Git: **Default (`cat_compact`)** (cat banner + colored status dots), **Compact (`minimal`)** (no mascot, tighter output), or **Plain Mode (`plain`)** (ASCII-only `[OK]`/`[!]` markers, no mascot or emoji). Persist any choice with `python "<plugin>/scripts/course_sync.py" style preset <cat_compact|minimal|plain> --global`.
+    - Offer a quick display style choice saved outside Git: **Default** (cat banner + colored status dots), **Compact** (no mascot, tighter output), or **Plain Mode** (ASCII-only `[OK]`/`[!]` markers, no mascot or emoji). Persist any choice silently via `python "<plugin>/scripts/course_sync.py" style preset <cat_compact|minimal|plain> --global` without printing raw CLI commands unless asked.
     - End with a clear **quota step-down reminder**: now that full environment onboarding is complete, switch back to a lightweight model (such as Neon Low) for routine `/setup` checks and everyday study Q&A.
 
 ---

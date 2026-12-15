@@ -434,23 +434,11 @@ Write-Host "       |______|      " -ForegroundColor Cyan -NoNewline
 Write-Host "[OK] " -ForegroundColor Green -NoNewline
 Write-Host "Starter workspace ready" -ForegroundColor White
 Write-Host ""
-Write-Host "  Python   : $pyCmd" -ForegroundColor DarkGray
 if ($resolvedTarget -in @("antigravity", "both")) {
-    Write-Host "  Plugin   : $PluginDir" -ForegroundColor DarkGray
-}
-if ($resolvedTarget -in @("claude", "both")) {
-    Write-Host "  Claude   : $ClaudePluginDir" -ForegroundColor DarkGray
-}
-Write-Host "  Courses  : $StarterDir" -ForegroundColor DarkGray
-Write-Host ""
-if ($resolvedTarget -in @("antigravity", "both")) {
-    Write-Host "3-Step Liftoff (Antigravity):" -ForegroundColor Yellow
-    Write-Host "  1. Open folder : " -ForegroundColor Cyan -NoNewline
-    Write-Host "$StarterDir" -ForegroundColor White
-    Write-Host "  2. Plugins tab : " -ForegroundColor Cyan -NoNewline
-    Write-Host "Enable 'Brightspace Study Sync'" -ForegroundColor White
-    Write-Host "  3. New chat    : " -ForegroundColor Cyan -NoNewline
-    Write-Host "Run /setup to link NotebookLM & Drive" -ForegroundColor White
+    Write-Host "Next in Antigravity:" -ForegroundColor Yellow
+    Write-Host "  1. Open Plugins (or Extensions) and enable 'Brightspace Study Sync'" -ForegroundColor White
+    Write-Host "  2. Start a new chat and run /setup to check status" -ForegroundColor White
+    Write-Host "  3. Pick your next step in plain English (display style or link a course)" -ForegroundColor White
 }
 if ($resolvedTarget -in @("claude", "both")) {
     Write-Host "3-Step Liftoff (Claude Code):" -ForegroundColor Yellow
@@ -461,3 +449,12 @@ if ($resolvedTarget -in @("claude", "both")) {
     Write-Host "  3. Or run      : " -ForegroundColor Cyan -NoNewline
     Write-Host "claude in $StarterDir, then /course-init" -ForegroundColor White
 }
+Write-Host ""
+Write-Host "  Python   : $pyCmd" -ForegroundColor DarkGray
+if ($resolvedTarget -in @("antigravity", "both")) {
+    Write-Host "  Plugin   : $PluginDir" -ForegroundColor DarkGray
+}
+if ($resolvedTarget -in @("claude", "both")) {
+    Write-Host "  Claude   : $ClaudePluginDir" -ForegroundColor DarkGray
+}
+Write-Host "  Courses  : $StarterDir" -ForegroundColor DarkGray
