@@ -94,10 +94,45 @@ class TestUiStyle(unittest.TestCase):
     def test_gate5_banner_width_and_no_em_en_dashes(self) -> None:
         st = ui_style.load_style(cli_flags={"style": "cat_compact"})
         banner = ui_style.render_banner("A" * 100, "B" * 100, st)
-        for line in banner.splitlines():
+        lines = banner.splitlines()
+        self.assertEqual(lines[0], "```text")
+        self.assertEqual(lines[-1], "```")
+        inner = lines[1:-1]
+        self.assertEqual(len(inner), 3)
+        self.assertIn("/\\_/\\", inner[0])
+        self.assertIn("( o.o )", inner[1])
+        self.assertIn("> ^ <", inner[2])
+        for line in inner:
             self.assertLessEqual(ui_style.display_width(line), 78)
         self.assertNotIn("\u2014", banner)
         self.assertNotIn("\u2013", banner)
+
+    def test_gate8_auto_unicode_and_setup_check_markdown_structure(self) -> None:
+        import contextlib
+        import io
+        from unittest import mock
+        import course_sync
+
+        st_auto = ui_style.load_style(env={})
+        self.assertEqual(st_auto["resolved_glyph_mode"], "unicode")
+        self.assertEqual(ui_style.format_status("ready", st_auto), "\U0001f7e2 Ready")
+        self.assertEqual(ui_style.format_status("warn", st_auto), "\U0001f7e1 Warn")
+
+        buf = io.StringIO()
+        clean_env = {k: v for k, v in os.environ.items() if k not in ("NO_COLOR", "BSS_GLYPH_MODE", "BSS_STYLE_PRESET")}
+        clean_env["TERM"] = "xterm-256color"
+        with mock.patch.dict(os.environ, clean_env, clear=True), contextlib.redirect_stdout(buf):
+            rc = course_sync.main(["setup-check"])
+        self.assertEqual(rc, 0)
+        out = buf.getvalue()
+        self.assertTrue(out.startswith("```text\n"))
+        fence_end = out.index("\n```\n") + len("\n```\n")
+        after_banner = out[fence_end:]
+        self.assertIn("#### Enabled", after_banner)
+        self.assertIn("| Tool | Status | Details |", after_banner)
+        self.assertIn("> Next:", after_banner)
+        self.assertNotIn("```", after_banner)
+        self.assertIn("\U0001f7e2 Ready", after_banner)
 
     def test_gate6_stdlib_only_imports(self) -> None:
         source = (SCRIPTS_DIR / "ui_style.py").read_text(encoding="utf-8")

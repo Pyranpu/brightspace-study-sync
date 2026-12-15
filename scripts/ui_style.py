@@ -159,16 +159,11 @@ def sanitize_output(text: str, strip_ansi: bool = False) -> str:
 
 def _resolve_glyph_mode(style: dict[str, Any], env: dict[str, str] | None = None) -> str:
     env_map = env if env is not None else os.environ
+    if style.get("no_color") or env_map.get("NO_COLOR") or str(env_map.get("TERM") or "").strip().lower() == "dumb":
+        return "ascii"
     mode = str(style.get("glyph_mode") or "auto").strip().lower()
     if mode in ("ascii", "unicode"):
         return mode
-    if env_map.get("NO_COLOR") or str(env_map.get("TERM") or "").strip().lower() == "dumb":
-        return "ascii"
-    enc = str(getattr(sys.stdout, "encoding", "") or "").lower()
-    if "utf" in enc:
-        return "unicode"
-    if sys.platform == "win32":
-        return "ascii"
     return "unicode"
 
 
@@ -340,35 +335,57 @@ def sort_plugins(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], lis
 
 
 def render_banner(title: str, subtitle: str = "", style: dict[str, Any] | None = None) -> str:
-    """Render a width-capped banner with optional built-in mascot."""
+    """Render a compact side-by-side cat banner inside its own fenced text block."""
     st = style or load_style()
     if not st.get("show_banner", True):
         return ""
     max_w = max(60, min(78, int(st.get("max_width") or 78)))
     strip_ansi = bool(st.get("no_color", False))
-    lines: list[str] = []
-    rule = "-" * min(max_w, max(60, max(display_width(title), display_width(subtitle)) + 4))
-    lines.append(truncate_display(rule, max_w))
+    mode = st.get("resolved_glyph_mode") or _resolve_glyph_mode(st)
+    sep = "-" if mode == "ascii" else "\u00b7"
+    raw_title = str(title or "").strip()
+    if raw_title.lower().startswith("brightspace study sync"):
+        header_line = raw_title
+    elif raw_title:
+        header_line = f"Brightspace Study Sync {sep} {raw_title}"
+    else:
+        header_line = "Brightspace Study Sync"
+    sub_line = str(subtitle or "").strip() or "Ready"
+    rule_len = min(max(30, max(display_width(header_line), display_width(sub_line))), max_w - 11)
+    rule_line = "-" * rule_len
+
     mascot = st.get("mascot") if isinstance(st.get("mascot"), list) else []
-    if mascot and st.get("density") != "compact":
-        for mline in mascot[:_MAX_MASCOT_LINES]:
-            lines.append(truncate_display(str(mline), max_w))
-    lines.append(truncate_display(str(title or ""), max_w))
-    if subtitle:
-        lines.append(truncate_display(str(subtitle), max_w))
-    lines.append(truncate_display(rule, max_w))
-    return sanitize_output("\n".join(lines), strip_ansi=strip_ansi)
+    use_mascot = bool(mascot) and st.get("density") != "compact"
+
+    inner: list[str] = []
+    if use_mascot:
+        m_lines = [
+            truncate_display(f" {str(mascot[0]).strip()} ", 9).ljust(9),
+            truncate_display(f"{str(mascot[1]).strip() if len(mascot) > 1 else ''}", 9).ljust(9),
+            truncate_display(f" {str(mascot[2]).strip() if len(mascot) > 2 else ''} ", 9).ljust(9),
+        ]
+        right_lines = [header_line, sub_line, rule_line]
+        for left, right in zip(m_lines, right_lines):
+            inner.append(truncate_display(f" {left} {right}", max_w))
+    else:
+        inner.append(truncate_display(header_line, max_w))
+        if subtitle:
+            inner.append(truncate_display(sub_line, max_w))
+        inner.append(truncate_display(rule_line, max_w))
+
+    body = "\n".join(inner)
+    return sanitize_output(f"```text\n{body}\n```", strip_ansi=strip_ansi)
 
 
 def render_table(rows: list[dict[str, Any]], style: dict[str, Any] | None = None) -> str:
-    """Render sorted active and inactive groups as bold headers + 3-column Markdown tables."""
+    """Render sorted active and inactive groups as Markdown headings + 3-column tables."""
     st = style or load_style()
     strip_ansi = bool(st.get("no_color", False))
     active, inactive = sort_plugins(rows)
     sections: list[str] = []
 
     def _build_section(heading: str, group_rows: list[dict[str, Any]]) -> str:
-        out = [f"**{heading}**", "", "| Tool | Status | Details |", "| :--- | :--- | :--- |"]
+        out = [f"#### {heading}", "", "| Tool | Status | Details |", "| :--- | :--- | :--- |"]
         for row in group_rows:
             name = str(row.get("name") or "").replace("|", "/")
             status_cell = format_status(str(row.get("status") or "not_installed"), st)
@@ -377,9 +394,9 @@ def render_table(rows: list[dict[str, Any]], style: dict[str, Any] | None = None
         return "\n".join(out)
 
     if active:
-        sections.append(_build_section("Active", active))
+        sections.append(_build_section("Enabled", active))
     if inactive:
-        sections.append(_build_section("Optional / Inactive", inactive))
+        sections.append(_build_section("Not Installed / Disabled", inactive))
     if not sections:
         sections.append(_build_section("Status", []))
 

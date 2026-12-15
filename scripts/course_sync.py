@@ -2989,7 +2989,7 @@ def cmd_status(args: argparse.Namespace) -> int:
             [{"name": "Courses", "status": "warn", "detail": "Run /brightspace-sync or course_sync.py init"}],
             style,
         )
-        parts = [p for p in (banner, body, "Next: Run `/setup` or `course_sync.py init --course CODE` to initialize a course.") if p]
+        parts = [p for p in (banner, body, "> Next: Run `/setup` or `course_sync.py init --course CODE` to initialize a course.") if p]
         print(ui_style.sanitize_output("\n\n".join(parts), strip_ansi=bool(style.get("no_color"))))
         return 0
 
@@ -3004,7 +3004,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         table_rows.append({"name": str(r["course_code"]), "status": st_key, "detail": detail})
     banner = ui_style.render_banner("Brightspace Study Sync Status", f"{len(rows)} course workspace(s) checked", style)
     table = ui_style.render_table(table_rows, style)
-    footer = "Next: Run `course_sync.py sources --course-dir <path> list` to inspect or toggle primary sources."
+    footer = "> Next: Run `course_sync.py sources --course-dir <path> list` to inspect or toggle primary sources."
     parts = [p for p in (banner, table, footer if style.get("show_footer", True) else "") if p]
     print(ui_style.sanitize_output("\n\n".join(parts), strip_ansi=bool(style.get("no_color"))))
     return 0
@@ -3450,7 +3450,7 @@ def cmd_style(args: argparse.Namespace) -> int:
             {"name": "Built-in Mascot", "status": "ready" if style.get("mascot") else "disabled", "detail": f"{len(style.get('mascot') or [])} line(s)"},
         ]
         table = ui_style.render_table(rows, style)
-        footer = "Next: Run `course_sync.py style preset <cat_compact|minimal|plain> --global` or `style set panel.accent_hex #1A73E8 --global`."
+        footer = "> Next: Run `course_sync.py style preset <cat_compact|minimal|plain> --global` or `style set panel.accent_hex #1A73E8 --global`."
         parts = [p for p in (banner, table, footer if style.get("show_footer", True) else "") if p]
         print(ui_style.sanitize_output("\n\n".join(parts), strip_ansi=bool(style.get("no_color"))))
         return 0
@@ -3549,7 +3549,7 @@ def cmd_setup_check(args: argparse.Namespace) -> int:
         return 0
     banner = ui_style.render_banner("Brightspace Study Sync Setup", "Environment and companion plugin check", style)
     table = ui_style.render_table(rows, style)
-    footer = "Next: Connect any missing tools above, or run `/brightspace-sync` inside a course folder."
+    footer = "> Next: Connect any missing tools above, or run `/brightspace-sync` inside a course folder."
     parts = [p for p in (banner, table, footer if style.get("show_footer", True) else "") if p]
     print(ui_style.sanitize_output("\n\n".join(parts), strip_ansi=bool(style.get("no_color"))))
     return 0

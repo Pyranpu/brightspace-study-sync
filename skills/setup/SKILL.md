@@ -34,7 +34,7 @@ Run all six checks silently before writing a single word to the user:
 
 ## Step B: Crisp Live Status Snapshot & Clean Commands
 
-Run `python "<plugin>/scripts/course_sync.py" setup-check --workspace-dir "<active_workspace>"` first and echo its formatted 1-banner + 1-sorted-table + 1-action Markdown block verbatim (do not rewrite or reformat the table prose). The built-in text mascot is self-contained inside `ui_style.py` and does not require any external Atom plugin.
+Run `python "<plugin>/scripts/course_sync.py" setup-check --workspace-dir "<active_workspace>"` first and paste its stdout directly as live Markdown in your chat response (NEVER wrap the entire CLI output in an outer code block, and do not rewrite or reformat the table prose). The built-in text mascot is self-contained inside `ui_style.py` and does not require any external Atom plugin.
 
 Present a warm, readable, student-friendly snapshot built from the real Step A findings. Include these parts in order, keeping every line natural and free of developer jargon:
 

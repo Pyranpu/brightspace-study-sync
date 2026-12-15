@@ -69,7 +69,7 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
    - Present the detected Tier 0, Tier 1, and Tier 2 servers clearly.
 
 10. **Final Summary & Quota Step-Down Reminder:**
-    - Run `python "<plugin>/scripts/course_sync.py" setup-check --workspace-dir "<active_workspace>"` and echo its deterministic Markdown table verbatim (built-in text mascot is independent of the optional external Atom companion plugin), then add any install-specific `Updated` / `Repaired` / `Skipped` notes.
+    - Run `python "<plugin>/scripts/course_sync.py" setup-check --workspace-dir "<active_workspace>"` and paste its stdout directly as live Markdown in your chat response (NEVER wrap the entire CLI output in an outer code block; the built-in text mascot is independent of the optional external Atom companion plugin), then add any install-specific `Updated` / `Repaired` / `Skipped` notes.
     - End with a clear **quota step-down reminder**: now that full environment onboarding is complete, switch back to a lightweight model (such as Neon Low) for routine `/setup` checks and everyday study Q&A.
 
 ---
