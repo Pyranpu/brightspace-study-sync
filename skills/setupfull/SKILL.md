@@ -38,7 +38,12 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
 
 1. **Detect OS & Ask What to Toggle On:**
    - Detect OS (Windows PowerShell vs. macOS/Linux) and active runtime (Antigravity Gemini vs. Claude Code).
-   - If `.brightspace-sync/plugins_manifest.json` exists in the workspace, read its opt-in flags (`true`/`false` per tool); if absent, present a simple toggle list of optional tools (`Usage Monitor`, `Ponytail`, `agy-fast`, `Anki + AnkiConnect`, `Zotero + zotero-mcp`, `NotebookLM MCP`, `Notion`, `FxckMcp Local Bridge`) and offer to install any missing ones immediately. Never force-install opted-out tools.
+   - If `.brightspace-sync/plugins_manifest.json` exists in the workspace, read its opt-in flags (`true`/`false` per tool).
+   - If `.brightspace-sync/plugins_manifest.json` is absent, do not dump raw tool names and force an immediate choice. First ask how the user wants to proceed, putting this option first as **(Recommended)**:
+     1. *(Recommended)* `"Give me more details on the plugins, and how I can use them before I choose?"`
+     2. `"I already know which ones I want, let me pick from the list."`
+     3. `"Skip optional plugins for now."`
+   - If the user picks the recommended option, give a concise, plain-English overview of what each optional tool does and how a student uses it (`Usage Monitor` for tracking AI quota and speed, `Ponytail` for keeping code/script fixes minimal, `agy-fast` for faster workspace file search and edits, `Anki + AnkiConnect` for sending flashcards straight to Anki, `Zotero + zotero-mcp` for managing course/research PDFs and citations, `NotebookLM MCP` for syncing course sources into NotebookLM, `Notion` for building a semester/course hub, and `FxckMcp Local Bridge` for remote access to local study files), then present the toggle list and offer to install any selected missing ones immediately. Never force-install opted-out tools.
 
 2. **Core CLI Prerequisites (Python, Node.js, Git, `uv`):**
    - Check `python --version` (or `py -3 --version` / `python3 --version`), `node --version`, `git --version`, and `uv --version` (when Zotero or NotebookLM MCP is toggled on).
