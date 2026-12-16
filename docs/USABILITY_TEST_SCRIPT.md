@@ -30,17 +30,18 @@ Recruit 5 university students across two study profiles so both calculation-heav
 
 ---
 
-### Task 1: 10-Second Install & Course Setup (`8-10 min`)
+### Task 1: 10-Second Install, Menu-First Setup & Workspace Mode Choice (`8-10 min`)
 
-**Goal:** Measure whether a student can choose an install or manual import path and understand the Two-Option Quota Selector without moderator help.
+**Goal:** Measure whether a student can run the 10-second install, navigate the minimal menu-first `/setup` flow, and choose between the 3 workspace modes without moderator help.
 
 **Prompt to participant:**
-> "Imagine you want to set up one of your current courses from Brightspace. Starting from `README.md` or `docs/USER_GUIDE.md`, install the tool (or choose the Brightspace TOC ZIP 4-step manual route if you prefer not to run a terminal command) and walk through the initial course setup options until you see the quota selector."
+> "Imagine you want to set up one of your current courses from Brightspace. Starting from `README.md` or `docs/SETUP_GUIDE.md`, install the tool, run `/setup` to see the menu-first status check, and choose one of the three workspace modes (`Local + Online (Hybrid)`, `Local Only (Private PC)`, or `Online Only (Browser & Drive)`) to set up your course."
 
 **Observe & record:**
-- Does the participant find the PowerShell/bash 10-second install command or the Brightspace TOC ZIP 4-step manual route quickly?
-- If they use the manual route, do all 4 steps read clearly without missing prerequisites?
-- When they reach the **Two-Option Quota Selector**, ask: *"In your own words, what is the difference between those two options, and which one would you pick for this course?"*
+- Does the participant find the PowerShell/bash 10-second install command and the copy-ready `/setup` prompt quickly?
+- Does the minimal menu-first `/setup` output make the next action clear without overwhelming terminal instructions?
+- Ask: *"In your own words, what is the difference between Local + Online (Hybrid), Local Only (Private PC), and Online Only (Browser & Drive), and which one would you pick for this course?"*
+- If they explore `Online Only (Browser & Drive)`, do they notice the 10 MB per-file Drive download limit and the ~200-click (~13 min) trade-off?
 - Note any terminal friction, permission prompts, or unclear terminology.
 
 ---
@@ -125,7 +126,7 @@ Ask these five short questions before ending the call:
 
 Fill one row per participant after each session, then aggregate recurring `P0`/`P1` findings before finalizing `v0.7.0`.
 
-| Participant ID | Study Profile (Eng / Med-Style) | Route Used (CLI / ZIP) | Task 1 (Install & Quota) | Task 2 (Nav & Strictness) | Task 3 (Ask Gemini & Cheat Sheet) | Task 4 (Guide, Anki & Escalation) | Top Friction / Severity (`P0-P3`) | Notes & Quotes |
+| Participant ID | Study Profile (Eng / Med-Style) | Workspace Mode (`Local + Online` / `Local Only` / `Online Only`) | Task 1 (Install, `/setup` & Mode Choice) | Task 2 (Nav & Strictness) | Task 3 (Ask Gemini & Cheat Sheet) | Task 4 (Guide, Anki & Escalation) | Top Friction / Severity (`P0-P3`) | Notes & Quotes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `P1` | Engineering | | | | | | | |
 | `P2` | Engineering | | | | | | | |

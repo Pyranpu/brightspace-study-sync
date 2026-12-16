@@ -4,7 +4,9 @@
 
 # Brightspace Study Sync
 
-**Turn messy Brightspace courses into exam-ready cheat sheets, flashcards, and source-checked NotebookLM study hubs.**
+**Make a student plan actually fit a student's needs.**
+
+Turn messy Brightspace courses into exam-ready cheat sheets, flashcards, and source-checked NotebookLM study hubs.
 
 [![Release v0.7.0](https://img.shields.io/badge/RELEASE-V0.7.0-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
 [![License: MIT](https://img.shields.io/badge/LICENSE-MIT-64748b?style=for-the-badge)](LICENSE)
@@ -44,13 +46,13 @@ flowchart LR
     BSS --> LOG["AI Disclosure Log"]
 ```
 
-### Choose Your Workflow Freedom
+### Choose Your Workspace Mode
 
-| Workflow Option | Best For | Speed & Friction | Quota & Limits |
+| Workspace Mode | Best For | Speed & Friction | Quota & Limits |
 | :--- | :--- | :--- | :--- |
-| **Antigravity 1-Click (Default)** | First-time setup, bulk Brightspace ZIP sorting, Anki/Zotero builds | Automated in seconds, zero manual Drive sorting | Uses Antigravity only for setup and heavy builds |
-| **Dual-Access Gemini Web (Optional FxckMcp)** | Daily studying, editing local files + Drive in one browser chat | Zero confirmation clicks for local reads; 50 MB body limit, ~91% gzip | **Zero Antigravity quota** for daily reading/drafting ([Setup Guide](docs/FXCKMCP_BRIDGE.md)) |
-| **Browser-Only Manual Drive** | Chromebooks or locked-down lab PCs without local scripts | ~200 confirmation clicks (~13 min) on full-course Drive organization | 10 MB per-file Drive download limit (unzip locally first) |
+| **Local + Online (Hybrid)** *(Recommended)* | First-time setup, bulk Brightspace ZIP sorting, Drive/NotebookLM sync, and optional 24/7 FxckMcp Dual-Access Gemini Web | Automated in seconds; zero confirmation clicks for local reads with optional FxckMcp (50 MB body limit, ~91% gzip) | Uses Antigravity for setup/heavy builds; **zero Antigravity quota** for daily reading/drafting via optional [FxckMcp Bridge](docs/FXCKMCP_BRIDGE.md) |
+| **Local Only (Private PC)** | Offline study, local course folders (`sources/`, `pages/`), Anki decks, Zotero citations, and local slide figure extraction | Automated in seconds; everything stays strictly on your PC | Zero cloud uploads; no Google Drive or NotebookLM required |
+| **Online Only (Browser & Drive)** | Chromebooks or locked-down lab PCs without local scripts | ~200 confirmation clicks (~13 min) on full-course Drive organization | 10 MB per-file Drive download limit (unzip locally first) |
 
 ---
 
@@ -134,8 +136,8 @@ python scripts/course_sync.py style set panel.accent_hex "#1A73E8" --global
 
 ## Guides & Links
 
-- **[Setup Guide](docs/SETUP_GUIDE.md):** 10-second install, 3-way course import comparison, 3-tool workflow, and Cheat-Learn practice loop.
-- **[User Guide](docs/USER_GUIDE.md):** Full reference for 3-gate screening, source locking, exam cheat sheet modes, and optional Two-Way Drive Sync.
+- **[Setup Guide](docs/SETUP_GUIDE.md):** First-15-minute tutorial: 10-second install, menu-first `/setup`, 3-mode workspace choice, and your first NotebookLM + Study Panel launch.
+- **[User Guide](docs/USER_GUIDE.md):** Complete 9-module reference, Ask Gemini Cheat-Learn playbook, daily Send-to-Antigravity workflow, Quota & Privacy Survival Box, and optional Two-Way Drive Sync.
 - **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md):** Connect Gemini Web directly to a jailed local PC course folder alongside Google Drive.
 - **[Claude Code Guide](extensions/claude-code/CLAUDE.md):** Using Brightspace Study Sync inside Claude Code.
 - **[Release Notes](CHANGELOG.md):** Full version history and v0.7.0 highlights.
