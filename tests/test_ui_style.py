@@ -190,6 +190,33 @@ class TestUiStyle(unittest.TestCase):
         self.assertEqual([x["name"] for x in active], ["Alpha", "Beta", "Zed"])
         self.assertEqual([x["name"] for x in inactive], ["AnotherOff", "DisabledTool"])
 
+    def test_setup_check_local_bridge_probe_neutral_when_absent_and_ready_when_live(self) -> None:
+        import contextlib
+        import io
+        import json
+        from unittest import mock
+        import course_sync
+
+        buf_off = io.StringIO()
+        with mock.patch("course_sync.probe_local_bridge", return_value={"available": False, "port": 9494, "token_present": False}):
+            with contextlib.redirect_stdout(buf_off):
+                rc = course_sync.main(["--json", "setup-check"])
+        self.assertEqual(rc, 0)
+        items_off = json.loads(buf_off.getvalue())["items"]
+        row_off = next(item for item in items_off if item["name"] == "Local Bridge (FxckMcp)")
+        self.assertEqual(row_off["status"], "not_installed")
+        self.assertIn("FXCKMCP_BRIDGE.md", row_off["detail"])
+
+        buf_on = io.StringIO()
+        with mock.patch("course_sync.probe_local_bridge", return_value={"available": True, "port": 9494, "token_present": True}):
+            with contextlib.redirect_stdout(buf_on):
+                rc = course_sync.main(["--json", "setup-check"])
+        self.assertEqual(rc, 0)
+        items_on = json.loads(buf_on.getvalue())["items"]
+        row_on = next(item for item in items_on if item["name"] == "Local Bridge (FxckMcp)")
+        self.assertEqual(row_on["status"], "ready")
+        self.assertIn("127.0.0.1:9494", row_on["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

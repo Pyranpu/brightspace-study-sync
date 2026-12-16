@@ -129,6 +129,7 @@ const els = {
   launcherCourseCode: $("launcher-course-code"),
   launcherCourseTitle: $("launcher-course-title"),
   launcherSemesterBadge: $("launcher-semester-badge"),
+  localBridgeBadge: $("local-bridge-badge"),
   copySummaryBtn: $("copy-summary-btn"),
   copyNeonPacketBtn: $("copy-neon-packet-btn"),
   cheatSheetModeSelect: $("cheat-sheet-mode-select"),
@@ -766,7 +767,7 @@ function renderCourseLibrary(state) {
   const semesters = [];
   for (const c of courses) {
     const label = getCourseSemesterLabel(c);
-    if (label && !semesters.includes(label)) semesters.push(label);
+    if (label && label !== "All" && !semesters.includes(label)) semesters.push(label);
   }
   if (selectedSemester !== "All" && !semesters.includes(selectedSemester)) {
     selectedSemester = "All";
@@ -868,6 +869,9 @@ function renderCourseLauncher(state) {
     els.launcherSemesterBadge.textContent = getCourseSemesterLabel(
       activeCourse || { course_dir: state?.course_dir, course_code: cfg.course_code, semester: cfg.semester },
     );
+  }
+  if (els.localBridgeBadge) {
+    els.localBridgeBadge.classList.toggle("hidden", !state?.local_bridge?.available);
   }
   renderSourcesSubView();
 }

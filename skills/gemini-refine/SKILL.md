@@ -20,6 +20,7 @@ Use this skill when the user invokes `/gemini-refine` or clicks **Send to Gemini
 - **Handoff Header & Skill Ping:** `gemini_refine.py package` starts every handoff packet with a short instruction asking Gemini to apply the `agy-prompt-refiner` skill and keep all returned triggers bare.
 - **Quick Refine (No Folder Context):** When opened outside a course folder under `Brightspace-Courses` or the main `Brightspace Link to Antigravity` plugin repo, let the user run **Quick Refine (No Folder Context)** with optional pasted snippets instead of blocking them.
 - **Strict Approval Gate (Never Auto-Run):** Always show the returned prompt to the user first and wait for their explicit approval (**Run refined prompt**, **Send another comment to Gemini**, or **Edit or cancel**). Never execute the returned prompt automatically.
+- **Optional FxckMcp Direct Handoff:** If the optional FxckMcp local bridge is running on the active project or course folder (`127.0.0.1:9494`), Gemini Web can read and write staging handoff files directly (for example under `.sync_staging/`) without manual snippet pasting.
 
 ## Step 1: Package Context Locally
 

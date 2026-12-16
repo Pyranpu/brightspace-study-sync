@@ -18,6 +18,7 @@ Use this skill as an on-demand handoff packet builder to bridge Antigravity and 
 - **Honest Model-Escalation Rule:** Launch the `browser` subagent with `Model: "flash"` by default. If it fails due to quota exhaustion, model unavailability, or an error, report the exact error to the user and ask what to do before switching or escalating models; never change models silently.
 - **Bare Triggers Only:** Keep slash commands (`/plan`, `/ponytail-review`, `/grill-me`) and `@` mentions (`@match-my-writing-style`) completely bare (never wrapped in backticks or quotes) in handoff packets and returned prompts so Antigravity links them immediately. Omit `/ponytail-review` if the optional Ponytail companion plugin is not installed.
 - **Strict Approval Gate (Never Auto-Run):** Always show the returned prompt to the user first and wait for explicit approval (**Run refined prompt**, **Send another comment to Gemini**, or **Edit or cancel**). Never execute a returned prompt automatically.
+- **Optional FxckMcp Direct Handoff:** If the optional FxckMcp local bridge is running on the active project or course folder (`127.0.0.1:9494`), Gemini Web can read and write staging handoff files directly (for example under `.sync_staging/`) without manual snippet pasting.
 - **Line-1-Only Trigger & Canonical Naming:** When authoring or updating workspace rule files, keep `trigger:` on Line 1 of the YAML frontmatter. Always use the canonical term "Cheat Sheet" for condensed study guides.
 
 ## Step 1: Inspect State & Build Handoff Packet

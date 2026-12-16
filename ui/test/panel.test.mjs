@@ -243,3 +243,23 @@ test("panel style helper validates 6-digit hex, ignores injection strings, and d
   assert.equal(/<script[^>]+src\s*=/i.test(raw), false, "External script src tag found in dist/panel.html");
   assert.equal(/<link[^>]+href\s*=\s*["']https?:/i.test(raw), false, "External stylesheet link found in dist/panel.html");
 });
+
+test("course without numeric semester code deduplicates All pill and includes local-bridge-badge hook", () => {
+  const itCourse = { course_code: "ITD7100", course_title: "Special Topics", course_dir: "D:/Courses/ITD7100" };
+  const label = extractCourseSemester(itCourse);
+  assert.equal(label, "All");
+
+  const semesters = [];
+  for (const c of [itCourse]) {
+    const l = extractCourseSemester(c);
+    if (l && l !== "All" && !semesters.includes(l)) semesters.push(l);
+  }
+  const renderedTabs = ["All", ...semesters];
+  assert.deepEqual(renderedTabs, ["All"]);
+
+  const panelJs = fs.readFileSync(path.resolve(__dirname, "../src/panel.js"), "utf8");
+  assert.ok(panelJs.includes('label !== "All"'), "panel.js must exclude 'All' from semesters list");
+
+  const raw = fs.readFileSync(distHtmlPath, "utf8");
+  assert.ok(raw.includes("local-bridge-badge"), "dist/panel.html must include local-bridge-badge");
+});

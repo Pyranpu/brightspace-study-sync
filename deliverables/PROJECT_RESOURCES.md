@@ -18,3 +18,4 @@
 | RES-014 | scripts/course_sync.py | Python Module | Active | 2026-12-15 | Course workspace CLI including setup-check, style presets, and sync planning. | 10NkLwT7Gihf0gaRAFH-bsGbhOcB2-nOA | Menu-first setup-check footer |
 | RES-015 | skills/setup/SKILL.md | Skill Definition | Active | 2026-12-15 | Lightweight /setup skill with silent pre-checks and minimal menu-first onboarding. | 1AzHrB-GPQQ-ve_DSrfj00TCR4uau-f1F | Minimal menu-first onboarding |
 | RES-016 | skills/setupfull/SKILL.md | Skill Definition | Active | 2026-12-15 | Full /setupfull onboarding wizard for plugins, courses, and research papers. | 1rMGsSyp-yL4YyoXOZAh1ZWpGpbxNjxtQ | Minimal menu-first onboarding |
+| RES-017 | docs/FXCKMCP_BRIDGE.md | Markdown | Active | 2026-12-15 | Optional 24/7 headless FxckMcp Dual-Access Gemini Web bridge guide | 1E5Hhx8vUiAOwT5HiyfNclgA5OekL_mVa |  |

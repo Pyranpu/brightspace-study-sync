@@ -738,6 +738,11 @@ class StudyPanelMcpTests(unittest.TestCase):
                 self.assertIn("drive_fid_99", final_state["manifest"]["items"])
                 self.assertTrue(final_state["manifest"]["items"]["t2"]["active_for_query"])
 
+                with mock.patch("study_panel_mcp.probe_local_bridge", return_value={"available": True, "port": 9494, "token_present": True}):
+                    bridge_state = spm.build_state(course_dir=str(cdir), courses_root=str(root))
+                self.assertEqual(bridge_state["local_bridge"], {"available": True, "port": 9494})
+                self.assertEqual(spm.CSP_META, {"connectDomains": [], "resourceDomains": []})
+
 
 if __name__ == "__main__":
     unittest.main()

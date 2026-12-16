@@ -32,6 +32,7 @@ from course_sync import (  # noqa: E402
     load_user_profile,
     migrate_strictness_config,
     parse_gdrive_ls_output,
+    probe_local_bridge,
     resolve_source_group,
     save_json_atomic,
     save_user_profile,
@@ -440,6 +441,8 @@ def build_state(
     requested = Path(course_dir).expanduser() if course_dir else None
     courses = discover_courses(root, requested)
     companions = detect_companion_plugins(Path(plugins_root) if plugins_root else None)
+    bridge_probe = probe_local_bridge()
+    local_bridge = {"available": bool(bridge_probe.get("available")), "port": int(bridge_probe.get("port", 9494))}
     workspace_scope = detect_workspace_scope(
         Path(workspace_dir).expanduser() if workspace_dir else None
     )
@@ -486,6 +489,7 @@ def build_state(
             "drive_sync": {"status": "idle", "message": "", "updated_at": None},
             "studio_outputs": [],
             "companions": companions,
+            "local_bridge": local_bridge,
             "workspace_scope": workspace_scope,
             "gemini": gemini_state,
             "gemini_history": gemini_history,
@@ -552,6 +556,7 @@ def build_state(
         "drive_sync": _get_drive_sync_status(str(selected)),
         "studio_outputs": list_studio_outputs(selected),
         "companions": companions,
+        "local_bridge": local_bridge,
         "workspace_scope": workspace_scope,
         "gemini": gemini_state,
         "gemini_history": gemini_history,

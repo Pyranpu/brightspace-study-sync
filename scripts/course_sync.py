@@ -19,7 +19,9 @@ import time
 from typing import Any
 from urllib.parse import unquote, urlparse
 import xml.etree.ElementTree as ET
+import urllib.error
 import urllib.parse
+import urllib.request
 import zipfile
 from datetime import datetime, timezone
 
@@ -3529,6 +3531,23 @@ def cmd_style(args: argparse.Namespace) -> int:
     return 1
 
 
+def probe_local_bridge(port: int = 9494, timeout: float = 0.3) -> dict[str, Any]:
+    """Non-blocking loopback health probe for the optional FxckMcp local bridge."""
+    token_present = (Path.home() / ".fxckmcp" / "token").is_file()
+    available = False
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=timeout) as resp:
+            status_code = getattr(resp, "status", 200)
+            available = 200 <= int(status_code) < 400
+    except Exception:
+        available = False
+    return {
+        "available": available,
+        "port": port,
+        "token_present": token_present,
+    }
+
+
 def cmd_setup_check(args: argparse.Namespace) -> int:
     """Emit deterministic setup status table for /setup."""
     style = _resolve_style_from_args(args, getattr(args, "workspace_dir", None))
@@ -3544,6 +3563,18 @@ def cmd_setup_check(args: argparse.Namespace) -> int:
         {"name": "Notion Plugin", "status": "ready" if (plugins_dir / "notion").is_dir() else "not_installed", "detail": "Optional Master Semester Hub"},
         {"name": "Ponytail", "status": "ready" if (plugins_dir / "ponytail").is_dir() else "not_installed", "detail": "Optional /ponytail and /ponytail-review"},
     ]
+    bridge = probe_local_bridge()
+    rows.append(
+        {
+            "name": "Local Bridge (FxckMcp)",
+            "status": "ready" if bridge["available"] else "not_installed",
+            "detail": (
+                "127.0.0.1:9494 live for Gemini Web"
+                if bridge["available"]
+                else "Optional 24/7 local PC bridge for Gemini Web (see docs/FXCKMCP_BRIDGE.md)"
+            ),
+        }
+    )
     if getattr(args, "json", False):
         print(json.dumps({"style": style["preset"], "items": rows}, indent=2, ensure_ascii=False))
         return 0

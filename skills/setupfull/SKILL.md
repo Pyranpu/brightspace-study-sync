@@ -71,7 +71,11 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
      `python "<plugin>/scripts/mcp_detect.py"`
    - Present the detected Tier 0, Tier 1, and Tier 2 servers clearly.
 
-10. **Final Summary, Display Style Choice & Quota Step-Down Reminder:**
+10. **Optional FxckMcp Local Bridge Check (Opt-In Only):**
+    - Only if the user explicitly opts in to `fxckmcp` (never force-installed), verify Node.js 18+, Tailscale Funnel (`tailscale funnel status`), and the local loopback health endpoint on port `9494` (`127.0.0.1:9494`).
+    - Point them to `docs/FXCKMCP_BRIDGE.md` for the 24/7 headless setup (always omitting `--rotate-token` and jailing strictly to their study/project folder).
+
+11. **Final Summary, Display Style Choice & Quota Step-Down Reminder:**
     - Run `python "<plugin>/scripts/course_sync.py" setup-check --workspace-dir "<active_workspace>"` and paste its stdout directly as live Markdown in your chat response (NEVER wrap the entire CLI output in an outer code block; the built-in text mascot is independent of the optional external Atom companion plugin), then add any install-specific `Updated` / `Repaired` / `Skipped` notes.
     - Offer a quick display style choice saved outside Git: **Default** (cat banner + colored status dots), **Compact** (no mascot, tighter output), or **Plain Mode** (ASCII-only `[OK]`/`[!]` markers, no mascot or emoji). Persist any choice silently via `python "<plugin>/scripts/course_sync.py" style preset <cat_compact|minimal|plain> --global` without printing raw CLI commands unless asked.
     - End with a clear **quota step-down reminder**: now that full environment onboarding is complete, switch back to a lightweight model (such as Neon Low) for routine `/setup` checks and everyday study Q&A.
