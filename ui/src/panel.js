@@ -22,6 +22,7 @@ import {
   humanizeSourceTitle,
   isEligiblePrimary,
   itemCategory,
+  matchesLocationMode,
   needsProvenanceConfirmation,
   parseSemesterCode,
   syncStatusTag,
@@ -148,6 +149,8 @@ const els = {
   af3ThresholdValue: $("af3-threshold-value"),
   af3TrustReadout: $("af3-trust-readout"),
   driveSourcesPanel: $("drive-sources-panel"),
+  sourceModeLocal: $("source-mode-local"),
+  sourceModeDrive: $("source-mode-drive"),
   sourceFilter: $("source-filter"),
   sourcesContainer: $("sources-container"),
   emptyState: $("empty-state"),
@@ -179,6 +182,7 @@ let activeView = "sources";
 let selectedSemester = "All";
 let sourcesSubView = "library";
 let driveLibraryOpen = true;
+let sourceViewMode = "local";
 let tutorialIndex = -1;
 
 function setActiveView(view) {
@@ -380,12 +384,24 @@ function renderSources(state) {
   }
 
   const filterQ = els.sourceFilter.value.trim().toLowerCase();
-  const items = Object.entries(state.manifest.items || {});
-  if (items.length === 0) {
+  const allItems = Object.entries(state.manifest.items || {});
+  if (allItems.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
     empty.innerHTML =
       '<p class="empty-title">No sources indexed yet</p><p class="empty-sub">Connect a Google Drive folder or sync Brightspace files to populate this hub.</p>';
+    els.sourcesContainer.appendChild(empty);
+    return;
+  }
+
+  const items = allItems.filter(([, item]) => matchesLocationMode(item, sourceViewMode));
+  if (items.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.innerHTML =
+      sourceViewMode === "drive"
+        ? '<p class="empty-title">No Google Drive files indexed yet</p><p class="empty-sub">Sync a Google Drive folder or switch to Local to view workspace files.</p>'
+        : '<p class="empty-title">No local files in this workspace</p><p class="empty-sub">Sync course files locally or switch to Drive to view Google Drive files.</p>';
     els.sourcesContainer.appendChild(empty);
     return;
   }
@@ -472,13 +488,21 @@ function renderSources(state) {
       badge.textContent = fileTypeBadge(item);
       info.appendChild(badge);
 
-      if (item.local_path && item.status !== "excluded_assessment") {
+      const canRevealLocal = sourceViewMode === "local" && Boolean(item.local_path);
+      const canRevealDrive = sourceViewMode === "drive" && Boolean(item.drive_file_id);
+      if ((canRevealLocal || canRevealDrive) && item.status !== "excluded_assessment") {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "source-title-btn";
         btn.textContent = cleanTitle;
-        btn.title = cleanTitle;
-        btn.addEventListener("click", () => openCourseFile(state.course_dir, item.local_path));
+        btn.title = canRevealDrive
+          ? `Open in Google Drive: ${cleanTitle}`
+          : `Locate in File Explorer: ${item.local_path}`;
+        btn.addEventListener("click", () =>
+          canRevealDrive
+            ? revealSourceFile(state.course_dir, "drive", { drive_file_id: item.drive_file_id })
+            : revealSourceFile(state.course_dir, "local", { local_path: item.local_path }),
+        );
         info.appendChild(btn);
       } else {
         const span = document.createElement("span");
@@ -1175,6 +1199,24 @@ async function openStudioViewer(out) {
   setActiveView("viewer");
 }
 
+async function revealSourceFile(courseDir, mode, payload) {
+  if (!courseDir) return;
+  try {
+    await callAppTool("app_reveal_source", { course_dir: courseDir, mode, ...payload });
+  } catch (err) {
+    showNotice(err?.message || "Unable to open source location.");
+  }
+}
+
+function setSourceViewMode(mode) {
+  sourceViewMode = mode === "drive" ? "drive" : "local";
+  els.sourceModeLocal?.classList.toggle("is-active", sourceViewMode === "local");
+  els.sourceModeDrive?.classList.toggle("is-active", sourceViewMode === "drive");
+  els.sourceModeLocal?.setAttribute("aria-selected", String(sourceViewMode === "local"));
+  els.sourceModeDrive?.setAttribute("aria-selected", String(sourceViewMode === "drive"));
+  renderSources(currentState);
+}
+
 async function openCourseFile(courseDir, localPath) {
   const uri = toFileUri(courseDir, localPath);
   try {
@@ -1725,6 +1767,8 @@ els.viewerOpenPaneBtn.addEventListener("click", () => {
     openCourseFile(currentState.course_dir, activeViewer.relPath);
   }
 });
+els.sourceModeLocal?.addEventListener("click", () => setSourceViewMode("local"));
+els.sourceModeDrive?.addEventListener("click", () => setSourceViewMode("drive"));
 els.sourceFilter.addEventListener("input", () => renderSources(currentState));
 els.sendChatBtn.addEventListener("click", sendCustomNotebookPrompt);
 els.customChatInput.addEventListener("keydown", (e) => {

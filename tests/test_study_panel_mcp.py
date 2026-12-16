@@ -743,6 +743,70 @@ class StudyPanelMcpTests(unittest.TestCase):
                 self.assertEqual(bridge_state["local_bridge"], {"available": True, "port": 9494})
                 self.assertEqual(spm.CSP_META, {"connectDomains": [], "resourceDomains": []})
 
+    def test_app_reveal_source_local_and_drive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cdir = Path(tmp) / "COURSE101"
+            (cdir / "sources" / "01-Lectures").mkdir(parents=True)
+            target_file = cdir / "sources" / "01-Lectures" / "Week1.pdf"
+            target_file.write_bytes(b"%PDF-1.4\n")
+
+            with mock.patch("subprocess.Popen") as mpopen:
+                res_local = spm.handle_request({
+                    "jsonrpc": "2.0",
+                    "id": 501,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "app_reveal_source",
+                        "arguments": {
+                            "course_dir": str(cdir),
+                            "mode": "local",
+                            "local_path": "sources/01-Lectures/Week1.pdf",
+                        },
+                    },
+                })["result"]
+                self.assertFalse(res_local.get("isError", False))
+                self.assertEqual(res_local["structuredContent"]["mode"], "local")
+                self.assertEqual(Path(res_local["structuredContent"]["path"]), target_file.resolve())
+                mpopen.assert_called_once()
+
+            with mock.patch("webbrowser.open") as mweb:
+                res_drive = spm.handle_request({
+                    "jsonrpc": "2.0",
+                    "id": 502,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "app_reveal_source",
+                        "arguments": {
+                            "course_dir": str(cdir),
+                            "mode": "drive",
+                            "drive_file_id": "1AbCdEfGhIjKlMnOpQrSt",
+                        },
+                    },
+                })["result"]
+                self.assertFalse(res_drive.get("isError", False))
+                self.assertEqual(
+                    res_drive["structuredContent"]["url"],
+                    "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrSt/view",
+                )
+                mweb.assert_called_once_with(
+                    "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrSt/view",
+                    new=2,
+                )
+
+            # Reject path traversal, missing local file, and invalid drive_file_id
+            for bad_args in (
+                {"course_dir": str(cdir), "mode": "local", "local_path": "../../etc/passwd"},
+                {"course_dir": str(cdir), "mode": "local", "local_path": "sources/missing.pdf"},
+                {"course_dir": str(cdir), "mode": "drive", "drive_file_id": "bad/id!"},
+            ):
+                bad_res = spm.handle_request({
+                    "jsonrpc": "2.0",
+                    "id": 503,
+                    "method": "tools/call",
+                    "params": {"name": "app_reveal_source", "arguments": bad_args},
+                })["result"]
+                self.assertTrue(bad_res.get("isError"), f"Expected error for {bad_args}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -495,3 +495,12 @@ export function applyPanelStyle(root, panelStyle) {
   }
   return Boolean(validHex);
 }
+
+export function matchesLocationMode(item, mode) {
+  if (mode === "drive") return Boolean(item?.drive_file_id);
+  return Boolean(item?.local_path);
+}
+
+export function driveFileUrl(driveFileId) {
+  return `https://drive.google.com/file/d/${encodeURIComponent(String(driveFileId || "").trim())}/view`;
+}

@@ -457,6 +457,46 @@ textarea:focus {
   padding: 2px 2px 0;
 }
 
+.directory-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.source-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-hairline);
+  gap: 2px;
+}
+
+.source-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  line-height: 1.4;
+  transition: background 120ms var(--ease-fast), color 120ms var(--ease-fast);
+}
+
+.source-mode-btn:hover {
+  color: var(--text-primary);
+}
+
+.source-mode-btn.is-active {
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
 .section-eyebrow {
   font-size: 10.5px;
   font-weight: 700;

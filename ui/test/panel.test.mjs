@@ -13,11 +13,13 @@ import {
   applyPanelStyle,
   buildStudioPresetPrompt,
   describeDrivePill,
+  driveFileUrl,
   evaluateAf3TrustBar,
   extractCourseSemester,
   formatPinContext,
   isEligiblePrimary,
   itemCategory,
+  matchesLocationMode,
   needsProvenanceConfirmation,
   parseSemesterCode,
   sanitizeContextText,
@@ -271,4 +273,27 @@ test("panel.js wires studioType, options-object preset prompt, AF-3 status, and 
   assert.ok(panelJs.includes("evaluateAf3TrustBar(score, threshold)"), "renderAf3TrustBar must pass (score, threshold)");
   assert.ok(panelJs.includes("res?.status"), "renderAf3TrustBar must read res.status");
   assert.ok(panelJs.includes("step.anchor || step.target"), "renderTutorialStep must read step.anchor");
+});
+
+test("matchesLocationMode and driveFileUrl support Local/Drive directory toggle", () => {
+  const localOnly = { local_path: "sources/01-Base-Papers/paper.pdf" };
+  const driveOnly = { drive_file_id: "1AbCdEfGhIjKlMnOpQrStUvWxYz" };
+  const syncedBoth = { local_path: "sources/01-Base-Papers/paper.pdf", drive_file_id: "1AbCdEfGhIjKlMnOpQrStUvWxYz" };
+
+  assert.equal(matchesLocationMode(localOnly, "local"), true);
+  assert.equal(matchesLocationMode(localOnly, "drive"), false);
+  assert.equal(matchesLocationMode(driveOnly, "local"), false);
+  assert.equal(matchesLocationMode(driveOnly, "drive"), true);
+  assert.equal(matchesLocationMode(syncedBoth, "local"), true);
+  assert.equal(matchesLocationMode(syncedBoth, "drive"), true);
+
+  assert.equal(
+    driveFileUrl("1AbCdEfGhIjKlMnOpQrStUvWxYz"),
+    "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view",
+  );
+
+  const raw = fs.readFileSync(distHtmlPath, "utf8");
+  assert.ok(raw.includes("source-mode-toggle"), "dist/panel.html must include source-mode-toggle");
+  assert.ok(raw.includes("source-mode-local"), "dist/panel.html must include source-mode-local");
+  assert.ok(raw.includes("source-mode-drive"), "dist/panel.html must include source-mode-drive");
 });

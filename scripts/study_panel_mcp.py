@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import threading
+import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -271,6 +272,21 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         },
         "_meta": {"ui": {"visibility": ["app"]}},
     },
+    {
+        "name": "app_reveal_source",
+        "description": "Reveal a local source file in the OS file explorer or open a Google Drive file in the browser.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["course_dir", "mode"],
+            "properties": {
+                "course_dir": {"type": "string"},
+                "mode": {"type": "string", "enum": ["local", "drive"]},
+                "local_path": {"type": "string"},
+                "drive_file_id": {"type": "string"},
+            },
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
 ]
 
 RESOURCE_DEFINITION: dict[str, Any] = {
@@ -469,7 +485,7 @@ def build_state(
         panel_cfg = resolved_style.get("panel") or {}
         if use_repo_gemini:
             repo_dir = Path(workspace_scope["root_dir"])
-            gemini_state = load_gemini_state(repo_dir)
+            gemini_state = load_gemini_state(repo_dir, ponytail_installed=companions["ponytail"])
             if not companions["ponytail"]:
                 gemini_state["default_triggers"] = [
                     tok for tok in gemini_state.get("default_triggers", []) if tok != "/ponytail-review"
@@ -516,7 +532,7 @@ def build_state(
         gemini_state = default_gemini_state(ponytail_installed=companions["ponytail"])
         gemini_history = []
     else:
-        gemini_state = load_gemini_state(gemini_dir)
+        gemini_state = load_gemini_state(gemini_dir, ponytail_installed=companions["ponytail"])
         if not companions["ponytail"]:
             gemini_state["default_triggers"] = [
                 tok for tok in gemini_state.get("default_triggers", []) if tok != "/ponytail-review"
@@ -1021,6 +1037,44 @@ def _tool_app_set_gemini_prefs(args: dict[str, Any]) -> dict[str, Any]:
     return _ok_result(build_state(str(save_dir)))
 
 
+_DRIVE_FILE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
+
+
+def _tool_app_reveal_source(args: dict[str, Any]) -> dict[str, Any]:
+    course_dir = args.get("course_dir")
+    mode = str(args.get("mode") or "").strip().lower()
+    if not course_dir:
+        raise ValueError("course_dir is required.")
+    if mode not in ("local", "drive"):
+        raise ValueError(f"Invalid mode: {mode!r}")
+
+    if mode == "local":
+        local_path = str(args.get("local_path") or "").strip()
+        if not local_path:
+            raise ValueError("local_path is required for local mode.")
+        cdir = Path(course_dir).expanduser().resolve()
+        target = (cdir / local_path).resolve()
+        if not target.is_relative_to(cdir):
+            raise ValueError("Path escapes course directory.")
+        if not target.exists():
+            raise FileNotFoundError(f"Local file not found: {local_path}")
+        if sys.platform == "win32":
+            cmd = ["explorer.exe", f"/select,{target}"]
+        elif sys.platform == "darwin":
+            cmd = ["open", "-R", str(target)]
+        else:
+            cmd = ["xdg-open", str(target.parent)]
+        subprocess.Popen(cmd)
+        return _ok_result({"ok": True, "mode": "local", "path": str(target)})
+
+    drive_file_id = str(args.get("drive_file_id") or "").strip()
+    if not _DRIVE_FILE_ID_RE.match(drive_file_id):
+        raise ValueError("Invalid drive_file_id.")
+    url = f"https://drive.google.com/file/d/{drive_file_id}/view"
+    webbrowser.open(url, new=2)
+    return _ok_result({"ok": True, "mode": "drive", "url": url})
+
+
 TOOL_HANDLERS = {
     "open_study_sources": _tool_open_study_sources,
     "app_get_state": _tool_app_get_state,
@@ -1032,6 +1086,7 @@ TOOL_HANDLERS = {
     "app_list_studio_outputs": _tool_app_list_studio_outputs,
     "app_read_studio_output": _tool_app_read_studio_output,
     "app_set_gemini_prefs": _tool_app_set_gemini_prefs,
+    "app_reveal_source": _tool_app_reveal_source,
 }
 
 

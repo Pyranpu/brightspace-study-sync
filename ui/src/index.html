@@ -365,7 +365,13 @@
 
       <div id="drive-sources-panel" class="drive-sources-panel">
         <div id="directory-toolbar" class="directory-toolbar">
-          <span class="section-eyebrow">SOURCE DIRECTORY</span>
+          <div class="directory-toolbar-left">
+            <span class="section-eyebrow">SOURCE DIRECTORY</span>
+            <div id="source-mode-toggle" class="source-mode-toggle" role="tablist" aria-label="Source location view">
+              <button id="source-mode-local" class="source-mode-btn is-active" type="button" data-mode="local" role="tab" aria-selected="true">Local</button>
+              <button id="source-mode-drive" class="source-mode-btn" type="button" data-mode="drive" role="tab" aria-selected="false">Drive</button>
+            </div>
+          </div>
           <input id="source-filter" class="filter-input" type="search" placeholder="Filter sources..." aria-label="Filter sources">
         </div>
 
