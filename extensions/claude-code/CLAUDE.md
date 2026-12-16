@@ -1,6 +1,6 @@
-# Claude Code Adapter for Brightspace Study Sync (`v0.7.0`)
+# Claude Code Adapter for Brightspace Study Sync (`v0.7.1`)
 
-Run **Brightspace Study Sync** directly inside **Claude Code** as a native Claude Code plugin (`.claude-plugin/plugin.json`, `hooks/hooks.json`, unified root `skills/`, plus 4 Claude-native workflow skills in `extensions/claude-code/skills/`) or via the standalone installer (`--target claude` or `--target both`). Both platforms share one Python 3.10+ stdlib core (`course_sync.py`, `strictness.py`, `instructions_builder.py`, `research_pipeline.py`, `claude_hooks.py`, `diff_docx.py`, `gemini_refine.py`, `pipeline_sync.py`) with `v0.7.0` parity across Antigravity and Claude Code: Flagship Cheat Sheet generation (`(FS Pg. X)` + `[MEM]` tags, zero duplicated equations, Print-Ready 2-Page Landscape vs. Standalone vs. Digital-Only Portrait layouts) and Anki + Image Occlusion support (`anki_sync.py`).
+Run **Brightspace Study Sync** directly inside **Claude Code** as a native Claude Code plugin (`.claude-plugin/plugin.json`, `hooks/hooks.json`, unified root `skills/`, plus 4 Claude-native workflow skills in `extensions/claude-code/skills/`) or via the standalone installer (`--target claude` or `--target both`). Both platforms share one Python 3.10+ stdlib core (`course_sync.py`, `strictness.py`, `instructions_builder.py`, `research_pipeline.py`, `claude_hooks.py`, `diff_docx.py`, `gemini_refine.py`, `pipeline_sync.py`) with `v0.7.1` parity across Antigravity and Claude Code: Flagship Cheat Sheet generation (`(FS Pg. X)` + `[MEM]` tags, zero duplicated equations, Print-Ready 2-Page Landscape vs. Standalone vs. Digital-Only Portrait layouts) and Anki + Image Occlusion support (`anki_sync.py`).
 
 If you are new to Claude Code, you can use this guide to try the workflow in Claude Code first before moving over to **Antigravity**, where you get the visual study environment and can leave your PC on at home to prompt it remotely from a phone browser tab. Because both share the same core and workspace layout, switching later keeps your course setup intact.
 
@@ -30,7 +30,7 @@ claude --plugin-dir /path/to/brightspace-study-sync
 
 ### Option B: Standalone Installer (`~/.claude/`)
 
-Installs scripts into `~/.claude/brightspace-study-sync` and copies unified `skills/` and `.claude/agents/` into `~/.claude/` (supports `--ref v0.7.0` tag pinning):
+Installs scripts into `~/.claude/brightspace-study-sync` and copies unified `skills/` and `.claude/agents/` into `~/.claude/` (supports `--ref v0.7.1` tag pinning):
 
 **Windows (PowerShell):**
 
@@ -72,7 +72,7 @@ Choose either the automated CLI route or the 4-step manual Drive route for each 
 
 Use fast, lightweight models for routine file indexing, metadata formatting, and template scaffolding. When a task requires multi-step derivations, formal proofs, subtle edge-case analysis, or ambiguous source reconciliation, escalate to a stronger reasoning model or flag the uncertainty explicitly instead of guessing.
 
-## 5. Terminal CLI Parity & Environment Support (`v0.7.0`)
+## 5. Terminal CLI Parity & Environment Support (`v0.7.1`)
 
 | Workflow | Command / Tool | Notes |
 | :--- | :--- | :--- |

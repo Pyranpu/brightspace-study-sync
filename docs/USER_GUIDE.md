@@ -40,14 +40,14 @@ This guide explains all 9 shipped modules in Brightspace Study Sync, how to pick
 ### 1. Course Import and Screening
 - **When to use:** At the start of a semester, after a professor posts new modules, or right after downloading a Brightspace Table of Contents (TOC) ZIP.
 - **Why it exists:** Raw Brightspace downloads arrive with nested folders, duplicate filenames, and assessment links mixed into lecture slides. The sync pipeline screens every item, skips graded assessments and LTI links (`excluded_assessment`), and organizes primary files into a predictable course directory.
-- **How it works:** Point Brightspace Study Sync at your downloaded `toc.json` or full-course ZIP to screen out graded assessments before downloading, then sort downloaded files and HTML pages into `sources/` and `pages/`. Staging artifacts, pending sync plans, and handoff payloads live in `.sync_staging/`.
+- **How it works:** Point Brightspace Study Sync (`/brightspace-sync`) at your downloaded Brightspace Table of Contents `.zip` files (`--from-dir` fallback works without `toc.json` for bulk term setup) or `toc.json` to screen out graded assessments and sort files into `sources/` and `pages/`. On first setup, `/brightspace-sync` offers a 3-way choice: bulk term setup in Antigravity (followed by an opt-in Brightspace link auto-sync prompt), FxckMcp + Gemini Web quota handoff, or direct browser sync. Staging artifacts, pending sync plans, and handoff payloads live in `.sync_staging/`.
 
 <details>
 <summary>Under the hood (optional CLI commands)</summary>
 
 ```bash
 python scripts/course_sync.py screen-toc --course-dir "<COURSE_DIR>" --toc "<TOC_JSON>"
-python scripts/course_sync.py ingest --course-dir "<COURSE_DIR>" --toc "<TOC_JSON>"
+python scripts/course_sync.py ingest --course-dir "<COURSE_DIR>" --from-dir "<UNZIPPED_TOC_DIR>"
 ```
 
 </details>
@@ -79,7 +79,7 @@ python scripts/course_sync.py strictness --course-dir "<COURSE_DIR>" --set level
 - **How it works:**
   - Generate and copy your course instructions block directly from the Study Panel or Antigravity.
   - Paste the output into NotebookLM **Configure Chat > Custom** and clear stale chat history whenever source checkboxes change.
-  - Use **Studio Presets** inside NotebookLM for passive or visual review: **Audio Overview** for commute listening, **Mind Map** for module connections, and **Flashcards** for quick term checks.
+  - Use **Queue Studio** in the Study Panel to check your active source mix bar, toggle between **NotebookLM Studio** and **Gemini Web / FxckMcp**, preview the exact prompt before queuing, and resize or collapse workspace sections using the **Workspace Layout Bar** (`Compact` / `Cozy` / `Grid`).
 
 <details>
 <summary>Under the hood (optional CLI commands)</summary>

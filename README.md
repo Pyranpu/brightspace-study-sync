@@ -8,12 +8,12 @@
 
 Turn messy Brightspace courses into exam-ready cheat sheets, flashcards, and source-checked NotebookLM study hubs.
 
-[![Release v0.7.0](https://img.shields.io/badge/RELEASE-V0.7.0-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
+[![Release v0.7.1](https://img.shields.io/badge/RELEASE-V0.7.1-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
 [![License: MIT](https://img.shields.io/badge/LICENSE-MIT-64748b?style=for-the-badge)](LICENSE)
 [![Platform: Windows | macOS | Linux](https://img.shields.io/badge/PLATFORM-WINDOWS%20%7C%20MACOS%20%7C%20LINUX-2563eb?style=for-the-badge)](docs/SETUP_GUIDE.md)
 [![Cost: Free & Open Source](https://img.shields.io/badge/COST-FREE%20%26%20OPEN%20SOURCE-0f172a?style=for-the-badge)](LICENSE)
 
-**[Setup Guide](docs/SETUP_GUIDE.md)** | **[Try the Live Demo](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[User Guide](docs/USER_GUIDE.md)** | **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md)** | **[Download Latest (v0.7.0)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Claude Code Guide](extensions/claude-code/CLAUDE.md)**
+**[Setup Guide](docs/SETUP_GUIDE.md)** | **[Try the Live Demo](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[User Guide](docs/USER_GUIDE.md)** | **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md)** | **[Download Latest (v0.7.1)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Claude Code Guide](extensions/claude-code/CLAUDE.md)**
 
 </div>
 
@@ -117,4 +117,4 @@ Compare all three workspace modes (**Local + Online Hybrid**, **Local Only**, an
 - **[User Guide](docs/USER_GUIDE.md):** Complete 9-module reference, Ask Gemini Cheat-Learn playbook, daily Send-to-Antigravity workflow, Quota & Privacy Survival Box, and optional Two-Way Drive Sync.
 - **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md):** Connect Gemini Web directly to a jailed local PC course folder alongside Google Drive.
 - **[Claude Code Guide](extensions/claude-code/CLAUDE.md):** Using Brightspace Study Sync inside Claude Code.
-- **[Release Notes](CHANGELOG.md):** Full version history and v0.7.0 highlights.
+- **[Release Notes](CHANGELOG.md):** Full version history and v0.7.1 highlights (bulk Table of Contents `.zip` term setup, Queue Studio QOL + Gemini Web target, and customizable Study Panel workspace layout).

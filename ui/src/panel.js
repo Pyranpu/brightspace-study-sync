@@ -12,6 +12,7 @@ import {
   STUDIO_PROMPT_MAX_CHARS,
   TUTORIAL_STEPS,
   applyPanelStyle,
+  buildStudioCommandPreview,
   buildStudioPresetPrompt,
   categoryDisplayName,
   describeDrivePill,
@@ -85,6 +86,12 @@ const els = {
   closeInstructionsBtn: $("close-instructions-btn"),
   studioDrawer: $("studio-drawer"),
   closeStudioBtn: $("close-studio-btn"),
+  studioContextStatus: $("studio-context-status"),
+  studioCapacityLabel: $("studio-capacity-label"),
+  studioCapacityCount: $("studio-capacity-count"),
+  studioCapacityFill: $("studio-capacity-fill"),
+  studioTargetNlm: $("studio-target-nlm"),
+  studioTargetGemini: $("studio-target-gemini"),
   studioDrawerPresets: $("studio-drawer-presets"),
   studioType: $("studio-type"),
   studioCheatSheetMode: $("studio-cheat-sheet-mode"),
@@ -93,6 +100,7 @@ const els = {
   studioVideoStyle: $("studio-video-style"),
   studioFocus: $("studio-focus"),
   studioFocusCount: $("studio-focus-count"),
+  studioCommandPreview: $("studio-command-preview"),
   studioGenerateBtn: $("studio-generate-btn"),
   geminiDrawer: $("gemini-drawer"),
   closeGeminiBtn: $("close-gemini-btn"),
@@ -133,6 +141,7 @@ const els = {
   localBridgeBadge: $("local-bridge-badge"),
   copySummaryBtn: $("copy-summary-btn"),
   copyNeonPacketBtn: $("copy-neon-packet-btn"),
+  openStudioShortcutBtn: $("open-studio-shortcut-btn"),
   cheatSheetModeSelect: $("cheat-sheet-mode-select"),
   launcherStudioPresets: $("launcher-studio-presets"),
   appSyncHandoffBtn: $("app-sync-handoff-btn"),
@@ -140,6 +149,15 @@ const els = {
   appAnkiBtn: $("app-anki-btn"),
   appScopusZoteroBtn: $("app-scopus-zotero-btn"),
   appAiDisclosureBtn: $("app-ai-disclosure-btn"),
+  launcherActionPreview: $("launcher-action-preview"),
+  launcherPreviewTitle: $("launcher-preview-title"),
+  launcherPreviewText: $("launcher-preview-text"),
+  launcherPreviewRunBtn: $("launcher-preview-run-btn"),
+  launcherPreviewCancelBtn: $("launcher-preview-cancel-btn"),
+  workspaceLayoutBar: $("workspace-layout-bar"),
+  sourcesMixBar: $("sources-mix-bar"),
+  sourcesMixCount: $("sources-mix-count"),
+  sourcesMixFill: $("sources-mix-fill"),
   compileDropZone: $("compile-drop-zone"),
   compileFileInput: $("compile-file-input"),
   compileDropStatus: $("compile-drop-status"),
@@ -184,6 +202,8 @@ let sourcesSubView = "library";
 let driveLibraryOpen = true;
 let sourceViewMode = "local";
 let tutorialIndex = -1;
+let studioTarget = "notebooklm";
+let pendingLauncherAction = null;
 
 function setActiveView(view) {
   const target = view || "sources";
@@ -781,7 +801,7 @@ function renderSourcesSubView() {
     els.driveSourcesPanel.classList.toggle("hidden", !showLauncher || !driveLibraryOpen);
   }
   if (els.appDriveLibraryBtn) {
-    els.appDriveLibraryBtn.classList.toggle("is-active", showLauncher && driveLibraryOpen);
+    els.appDriveLibraryBtn.setAttribute("aria-expanded", String(showLauncher && driveLibraryOpen));
   }
 }
 
@@ -932,6 +952,87 @@ function updateStudioCharCount() {
   const len = els.studioFocus.value.length;
   els.studioFocusCount.textContent = `${len} / ${maxChars}`;
   els.studioFocusCount.classList.toggle("is-warn", len >= Math.floor(maxChars * 0.9));
+  updateStudioPreview();
+}
+
+function getSourceMixCounts(state) {
+  const items = Object.values(state?.manifest?.items || {});
+  const primary = items.filter((item) => isEligiblePrimary(item));
+  const active = primary.filter((item) => Boolean(item.active_for_query));
+  return { activeCount: active.length, totalCount: primary.length };
+}
+
+function updateStudioStatusAndCapacity(state) {
+  const { activeCount, totalCount } = getSourceMixCounts(state);
+  const pct = totalCount > 0 ? Math.min(100, Math.round((activeCount / totalCount) * 100)) : 0;
+  if (els.studioCapacityCount) {
+    els.studioCapacityCount.textContent = `${activeCount} / ${totalCount} active`;
+  }
+  if (els.studioCapacityFill) {
+    els.studioCapacityFill.style.width = `${pct}%`;
+  }
+  if (els.sourcesMixBar && els.sourcesMixCount && els.sourcesMixFill) {
+    els.sourcesMixBar.classList.toggle("hidden", totalCount === 0);
+    els.sourcesMixCount.textContent = `${activeCount} / ${totalCount} active`;
+    els.sourcesMixFill.style.width = `${pct}%`;
+  }
+  if (els.studioContextStatus) {
+    const code = state?.config?.course_code || "No course";
+    const nlmUrl = state?.config?.sync?.notebooklm?.notebook_url || "";
+    const bridgeLive = Boolean(state?.local_bridge?.available);
+    const hasReset = Boolean(state?.manifest?.notebooklm_chat_reset_required);
+    els.studioContextStatus.className = `context-status-bar ${hasReset ? "is-warn" : activeCount > 0 ? "is-ok" : ""}`;
+    if (studioTarget === "gemini") {
+      els.studioContextStatus.textContent = bridgeLive
+        ? `${code}: Local FxckMcp bridge live with ${activeCount} active sources.`
+        : `${code}: Gemini Web handoff mode (${activeCount} active local sources).`;
+    } else {
+      els.studioContextStatus.textContent = nlmUrl
+        ? `${code}: NotebookLM linked (${activeCount} active sources${hasReset ? ", refresh recommended" : ""}).`
+        : `${code}: ${activeCount} active sources ready (link a NotebookLM URL in Settings).`;
+    }
+  }
+}
+
+function updateStudioPreview() {
+  if (!els.studioCommandPreview) return;
+  const code = currentState?.config?.course_code || "course";
+  const dir = currentState?.course_dir || "";
+  const nlmUrl = currentState?.config?.sync?.notebooklm?.notebook_url || "";
+  const bridgeLive = Boolean(currentState?.local_bridge?.available);
+  els.studioCommandPreview.textContent = buildStudioCommandPreview({
+    target: studioTarget,
+    courseCode: code,
+    courseDir: dir,
+    notebookUrl: nlmUrl,
+    contentType: els.studioType?.value || "report",
+    language: els.studioLanguage?.value?.trim() || "English",
+    videoStyle: els.studioVideoStyle?.value || "classroom",
+    focus: els.studioFocus?.value?.trim() || "",
+    bridgeLive,
+  });
+  if (els.studioGenerateBtn) {
+    els.studioGenerateBtn.textContent = studioTarget === "gemini" ? "Copy for Gemini Web" : "Queue in NotebookLM";
+  }
+}
+
+function applyWorkspaceLayout(mode) {
+  const valid = ["compact", "cozy", "grid"].includes(mode) ? mode : "cozy";
+  const shell = document.querySelector(".panel-shell");
+  if (shell) {
+    shell.classList.remove("layout-compact", "layout-cozy", "layout-grid");
+    shell.classList.add(`layout-${valid}`);
+  }
+  if (els.workspaceLayoutBar) {
+    for (const btn of els.workspaceLayoutBar.querySelectorAll(".layout-pill")) {
+      btn.classList.toggle("is-active", btn.dataset.layout === valid);
+    }
+  }
+  try {
+    localStorage.setItem("bss_workspace_layout", valid);
+  } catch {
+    // ignore storage restriction
+  }
 }
 
 function applyStudioPreset(preset) {
@@ -1025,6 +1126,8 @@ function renderState(state) {
   renderCourseLauncher(state);
   renderSources(state);
   renderStudioOutputs(state);
+  updateStudioStatusAndCapacity(state);
+  updateStudioPreview();
   scheduleDrivePollIfSyncing(state);
   scheduleChatResetWatch(state);
 
@@ -1255,15 +1358,26 @@ async function generateStudioArtifact() {
   const lang = els.studioLanguage.value.trim() || "English";
   const style = els.studioVideoStyle.value;
   const focus = els.studioFocus.value.trim();
-  const extras = [
-    `content_type=${kind}`,
-    `language=${lang}`,
-    kind === "video" ? `video_style=${style}` : "",
-    focus ? `focus="${focus}"` : "",
-  ]
-    .filter(Boolean)
-    .join(", ");
-  const prompt = `Run notebook-studio for ${code} at "${currentState.course_dir}" using notebook ${url} with options: ${extras}. Save outputs under notes/study-sets/ and refresh Study Sources so I can view them in the sidebar.`;
+  const prompt = buildStudioCommandPreview({
+    target: studioTarget,
+    courseCode: code,
+    courseDir: currentState.course_dir,
+    notebookUrl: url,
+    contentType: kind,
+    language: lang,
+    videoStyle: style,
+    focus,
+    bridgeLive: Boolean(currentState?.local_bridge?.available),
+  });
+  if (studioTarget === "gemini") {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      showNotice("Copied Studio prompt for Gemini Web.");
+    } catch {
+      showNotice("Select and copy the Live Prompt Preview above.");
+    }
+    return;
+  }
   const res = await app.sendMessage({ role: "user", content: [{ type: "text", text: prompt }] });
   if (res?.isError) {
     showNotice("Host rejected Studio command.");
@@ -1579,14 +1693,71 @@ if (els.studioCheatSheetMode) {
     if (els.cheatSheetModeSelect) els.cheatSheetModeSelect.value = els.studioCheatSheetMode.value;
   });
 }
+function showLauncherActionPreview(title, prompt, okNotice) {
+  pendingLauncherAction = { prompt, okNotice };
+  if (els.launcherPreviewTitle) els.launcherPreviewTitle.textContent = title;
+  if (els.launcherPreviewText) els.launcherPreviewText.textContent = prompt;
+  if (els.launcherActionPreview) els.launcherActionPreview.classList.remove("hidden");
+}
+
+function hideLauncherActionPreview() {
+  pendingLauncherAction = null;
+  if (els.launcherActionPreview) els.launcherActionPreview.classList.add("hidden");
+}
+
 if (els.studioFocus) {
   els.studioFocus.addEventListener("input", updateStudioCharCount);
+}
+if (els.studioLanguage) {
+  els.studioLanguage.addEventListener("input", updateStudioPreview);
+}
+if (els.studioVideoStyle) {
+  els.studioVideoStyle.addEventListener("change", updateStudioPreview);
+}
+if (els.studioCheatSheetMode) {
+  els.studioCheatSheetMode.addEventListener("change", updateStudioPreview);
+}
+for (const btn of [els.studioTargetNlm, els.studioTargetGemini]) {
+  if (!btn) continue;
+  btn.addEventListener("click", () => {
+    studioTarget = btn.dataset.target || "notebooklm";
+    els.studioTargetNlm?.classList.toggle("is-active", studioTarget === "notebooklm");
+    els.studioTargetGemini?.classList.toggle("is-active", studioTarget === "gemini");
+    updateStudioStatusAndCapacity(currentState);
+    updateStudioPreview();
+  });
+}
+if (els.openStudioShortcutBtn) {
+  els.openStudioShortcutBtn.addEventListener("click", () => setActiveView("studio"));
+}
+if (els.workspaceLayoutBar) {
+  try {
+    const savedLayout = localStorage.getItem("bss_workspace_layout");
+    if (savedLayout) applyWorkspaceLayout(savedLayout);
+  } catch {
+    // ignore storage restriction
+  }
+  for (const btn of els.workspaceLayoutBar.querySelectorAll(".layout-pill")) {
+    btn.addEventListener("click", () => applyWorkspaceLayout(btn.dataset.layout || "cozy"));
+  }
+}
+if (els.launcherPreviewCancelBtn) {
+  els.launcherPreviewCancelBtn.addEventListener("click", hideLauncherActionPreview);
+}
+if (els.launcherPreviewRunBtn) {
+  els.launcherPreviewRunBtn.addEventListener("click", async () => {
+    if (!pendingLauncherAction) return;
+    const { prompt, okNotice } = pendingLauncherAction;
+    hideLauncherActionPreview();
+    await sendLauncherPrompt(prompt, okNotice);
+  });
 }
 if (els.appSyncHandoffBtn) {
   els.appSyncHandoffBtn.addEventListener("click", () => {
     const code = currentState?.config?.course_code || "course";
     const dir = currentState?.course_dir || "";
-    sendLauncherPrompt(
+    showLauncherActionPreview(
+      "1-Click Sync & TOC ZIP Handoff",
       `Run Brightspace 1-Click Sync and TOC ZIP Handoff for ${code} at "${dir}".`,
       "Queued 1-Click Sync & TOC ZIP Handoff.",
     );
@@ -1605,7 +1776,8 @@ if (els.appAnkiBtn) {
   els.appAnkiBtn.addEventListener("click", () => {
     const code = currentState?.config?.course_code || "course";
     const dir = currentState?.course_dir || "";
-    sendLauncherPrompt(
+    showLauncherActionPreview(
+      "Anki & Image Occlusion",
       `Generate Anki deck and Image Occlusion cards for ${code} at "${dir}" from active primary sources.`,
       "Queued Anki & Image Occlusion.",
     );
@@ -1615,7 +1787,8 @@ if (els.appScopusZoteroBtn) {
   els.appScopusZoteroBtn.addEventListener("click", () => {
     const code = currentState?.config?.course_code || "course";
     const dir = currentState?.course_dir || "";
-    sendLauncherPrompt(
+    showLauncherActionPreview(
+      "Scopus Paper Finder & Zotero",
       `Run Scopus Paper Finder and Zotero sync for ${code} at "${dir}".`,
       "Launched Scopus Paper Finder & Zotero.",
     );
@@ -1625,7 +1798,8 @@ if (els.appAiDisclosureBtn) {
   els.appAiDisclosureBtn.addEventListener("click", () => {
     const code = currentState?.config?.course_code || "course";
     const dir = currentState?.course_dir || "";
-    sendLauncherPrompt(
+    showLauncherActionPreview(
+      "AI Disclosure Log",
       `Open or update the AI Disclosure Log for ${code} at "${dir}".`,
       "Queued AI Disclosure Log.",
     );
@@ -1734,9 +1908,10 @@ els.geminiRefineAgainBtn.addEventListener("click", async () => {
   await setGeminiMode("continue");
   els.geminiComments.focus();
 });
-els.studioType.addEventListener("change", () =>
-  els.studioStyleRow.classList.toggle("hidden", els.studioType.value !== "video"),
-);
+els.studioType.addEventListener("change", () => {
+  els.studioStyleRow.classList.toggle("hidden", els.studioType.value !== "video");
+  updateStudioPreview();
+});
 els.studioGenerateBtn.addEventListener("click", generateStudioArtifact);
 els.openIndexBtn.addEventListener("click", () => {
   if (currentState?.course_dir) openCourseFile(currentState.course_dir, "COURSE_INDEX.md");

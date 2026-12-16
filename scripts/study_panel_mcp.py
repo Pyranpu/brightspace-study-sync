@@ -56,7 +56,7 @@ import ui_style  # noqa: E402
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
 PANEL_HTML_PATH = SCRIPTS_DIR.parent / "ui" / "dist" / "panel.html"
 VALID_LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
-def _load_plugin_version(default: str = "0.7.0") -> str:
+def _load_plugin_version(default: str = "0.7.1") -> str:
     manifest_path = SCRIPTS_DIR.parent / "plugin.json"
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))

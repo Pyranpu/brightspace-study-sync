@@ -1541,10 +1541,10 @@ sys.exit(2)
         self.assertIn("NO backticks and NO quotation marks", quick_pkg["packet"])
         self.assertIn("Context: Quick Refine (No Folder Context)", quick_pkg["packet"])
 
-        # Manifest versions and zero em dashes across v0.7.0 files
+        # Manifest versions and zero em dashes across v0.7.1 files
         for mf in ("plugin.json", ".claude-plugin/plugin.json"):
             data = json.loads((REPO_ROOT / mf).read_text(encoding="utf-8"))
-            self.assertEqual(data["version"], "0.7.0")
+            self.assertEqual(data["version"], "0.7.1")
         mkt = json.loads((REPO_ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
         self.assertEqual(mkt["name"], "brightspace-study-sync")
         self.assertNotIn("version", mkt["plugins"][0])
@@ -1658,6 +1658,29 @@ sys.exit(2)
         with mock.patch("subprocess.run", side_effect=_sp.TimeoutExpired(cmd="gdrive", timeout=60)):
             rc_to = course_sync.main(["drive-upload", "--course-dir", str(course_dir)])
             self.assertEqual(rc_to, 1)
+
+    def test_ingest_from_dir_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            course_dir = root / "CVG4150"
+            rc_init = course_sync.main([
+                "init", "--course", "CVG4150", "--title", "Highway Eng",
+                "--root", str(root),
+            ])
+            self.assertEqual(rc_init, 0)
+            unzipped = root / "unzipped_toc"
+            (unzipped / "Week 1 Lectures").mkdir(parents=True)
+            (unzipped / "Week 1 Lectures" / "Lecture_01.pdf").write_bytes(b"%PDF-1.4\nhello")
+            (unzipped / "Quizzes").mkdir(parents=True)
+            (unzipped / "Quizzes" / "Quiz_1.pdf").write_bytes(b"%PDF-1.4\nquiz")
+            rc = course_sync.main([
+                "ingest", "--course-dir", str(course_dir), "--from-dir", str(unzipped),
+            ])
+            self.assertEqual(rc, 0)
+            _, man = course_sync.load_course_state(course_dir)
+            statuses = {item["title"]: item["status"] for item in man["items"].values()}
+            self.assertEqual(statuses.get("Lecture 01"), "downloaded")
+            self.assertEqual(statuses.get("Quiz 1"), "downloaded")
 
 
 if __name__ == "__main__":

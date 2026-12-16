@@ -131,53 +131,95 @@
 
     <section id="studio-drawer" class="drawer panel-view hidden">
       <div class="drawer-head">
-        <span class="drawer-title">Queue Studio Output</span>
+        <div class="viewer-title-wrap">
+          <span class="type-badge studio-badge">STUDIO</span>
+          <span class="drawer-title">Queue Studio</span>
+        </div>
         <button id="close-studio-btn" class="btn btn-ghost btn-sm" type="button">Back to Sources</button>
       </div>
-      <div class="studio-presets-wrap">
-        <span class="field-label">Quick Presets</span>
-        <div id="studio-drawer-presets" class="preset-btn-row"></div>
+
+      <div id="studio-context-status" class="context-status-bar">
+        <span>Checking active sources...</span>
       </div>
-      <div class="studio-grid">
-        <label class="field">
-          <span class="field-label">Output Format</span>
-          <select id="studio-type">
-            <option value="report">Briefing Report / Study Guide</option>
-            <option value="flashcards">Flashcards</option>
-            <option value="quiz">Practice Quiz</option>
-            <option value="mind_map">Mind Map</option>
-            <option value="audio_overview">Audio Overview</option>
-            <option value="presentation">Slides / Deck</option>
-            <option value="video">Video Summary</option>
-            <option value="infographic">Infographic</option>
-            <option value="data_table">Data Table</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">Cheat Sheet Mode</span>
-          <select id="studio-cheat-sheet-mode"></select>
-        </label>
-        <label class="field">
-          <span class="field-label">Language</span>
-          <input id="studio-language" type="text" value="English" placeholder="English">
-        </label>
-        <label id="studio-style-row" class="field hidden">
-          <span class="field-label">Video Style</span>
-          <select id="studio-video-style">
-            <option value="classroom">Classroom</option>
-            <option value="documentary">Documentary</option>
-            <option value="animated">Animated</option>
-            <option value="minimalist">Minimalist</option>
-          </select>
-        </label>
+
+      <div id="studio-capacity-bar" class="capacity-bar-wrap">
+        <div class="capacity-bar-meta">
+          <span id="studio-capacity-label" class="field-label">Active Source Mix</span>
+          <span id="studio-capacity-count" class="count-readout">0 / 0 active</span>
+        </div>
+        <div class="capacity-track" aria-hidden="true">
+          <div id="studio-capacity-fill" class="capacity-fill" style="width: 0%"></div>
+        </div>
       </div>
+
+      <div class="studio-target-row" role="group" aria-label="Studio Execution Target">
+        <button id="studio-target-nlm" class="mode-pill is-active" type="button" data-target="notebooklm">NotebookLM Studio</button>
+        <button id="studio-target-gemini" class="mode-pill" type="button" data-target="gemini">Gemini Web / FxckMcp</button>
+      </div>
+
+      <details class="ws-section" open>
+        <summary class="ws-section-head">
+          <span class="field-label">Quick Presets</span>
+          <span class="ws-chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="studio-presets-wrap">
+          <div id="studio-drawer-presets" class="preset-btn-row"></div>
+        </div>
+      </details>
+
+      <details class="ws-section" open>
+        <summary class="ws-section-head">
+          <span class="field-label">Output &amp; Options</span>
+          <span class="ws-chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="studio-grid">
+          <label class="field">
+            <span class="field-label">Output Format</span>
+            <select id="studio-type">
+              <option value="report">Briefing Report / Study Guide</option>
+              <option value="flashcards">Flashcards</option>
+              <option value="quiz">Practice Quiz</option>
+              <option value="mind_map">Mind Map</option>
+              <option value="audio_overview">Audio Overview</option>
+              <option value="presentation">Slides / Deck</option>
+              <option value="video">Video Summary</option>
+              <option value="infographic">Infographic</option>
+              <option value="data_table">Data Table</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Cheat Sheet Mode</span>
+            <select id="studio-cheat-sheet-mode"></select>
+          </label>
+          <label class="field">
+            <span class="field-label">Language</span>
+            <input id="studio-language" type="text" value="English" placeholder="English">
+          </label>
+          <label id="studio-style-row" class="field hidden">
+            <span class="field-label">Video Style</span>
+            <select id="studio-video-style">
+              <option value="classroom">Classroom</option>
+              <option value="documentary">Documentary</option>
+              <option value="animated">Animated</option>
+              <option value="minimalist">Minimalist</option>
+            </select>
+          </label>
+        </div>
+      </details>
+
       <label class="field">
         <div class="field-label-row">
           <span class="field-label">Focus Topic / Prompt (optional)</span>
           <span id="studio-focus-count" class="char-count">0 / 5000</span>
         </div>
-        <textarea id="studio-focus" rows="4" maxlength="5000" placeholder="e.g. Focus on Lectures 2-4 and exam problems"></textarea>
+        <textarea id="studio-focus" rows="3" maxlength="5000" placeholder="e.g. Focus on Lectures 2-4 and exam problems"></textarea>
       </label>
+
+      <div class="studio-preview-box">
+        <span class="field-label">Live Prompt Preview</span>
+        <p id="studio-command-preview" class="mode-summary"></p>
+      </div>
+
       <div class="drawer-actions">
         <button id="studio-generate-btn" class="btn btn-primary btn-sm" type="button">Queue in NotebookLM</button>
       </div>
@@ -266,6 +308,15 @@
     </section>
 
     <div id="sources-view" class="sources-view">
+      <div id="workspace-layout-bar" class="workspace-layout-bar">
+        <span class="section-eyebrow">WORKSPACE</span>
+        <div class="layout-pills" role="group" aria-label="Workspace Grid Size">
+          <button class="layout-pill" type="button" data-layout="compact">Compact</button>
+          <button class="layout-pill is-active" type="button" data-layout="cozy">Cozy</button>
+          <button class="layout-pill" type="button" data-layout="grid">Grid</button>
+        </div>
+      </div>
+
       <div id="course-library-view" class="course-library-view">
         <div class="library-header">
           <span class="section-eyebrow">COURSE LIBRARY</span>
@@ -285,41 +336,37 @@
           <span id="launcher-semester-badge" class="sync-tag">All</span>
         </div>
 
-        <section class="launcher-group">
-          <div class="launcher-group-head">
+        <details class="launcher-group ws-section" open>
+          <summary class="launcher-group-head ws-section-head">
             <span class="section-eyebrow">GEMINI WEB</span>
             <span class="group-hint">NotebookLM &amp; Prompt Handoff</span>
-          </div>
+          </summary>
           <div class="app-card">
             <div class="app-card-head">
-              <span class="app-card-title">NotebookLM Chat &amp; Studio Presets</span>
+              <span class="app-card-title">Context Packet &amp; Studio Shortcut</span>
               <span id="local-bridge-badge" class="sync-tag hidden">Local Bridge Live</span>
               <span class="sync-tag">Web</span>
             </div>
-            <p class="app-card-desc">Copy grounded context packets or prefill Cheat Sheet and Studio prompts.</p>
+            <p class="app-card-desc">Copy grounded context packets for Gemini Web or jump to Queue Studio for presets and Cheat Sheet modes.</p>
             <div class="app-btn-row">
               <button id="copy-summary-btn" class="btn btn-secondary btn-sm" type="button">Copy Summary</button>
               <button id="copy-neon-packet-btn" class="btn btn-secondary btn-sm" type="button">Copy Context Packet</button>
+              <button id="open-studio-shortcut-btn" class="btn btn-primary btn-sm" type="button">Open Queue Studio</button>
             </div>
-            <label class="field">
-              <span class="field-label">Cheat Sheet Mode</span>
-              <select id="cheat-sheet-mode-select" aria-label="Cheat Sheet Mode"></select>
-            </label>
-            <div id="launcher-studio-presets" class="preset-btn-row" data-tutorial-step="studio-presets"></div>
           </div>
-        </section>
+        </details>
 
-        <section class="launcher-group">
-          <div class="launcher-group-head">
+        <details class="launcher-group ws-section" open>
+          <summary class="launcher-group-head ws-section-head">
             <span class="section-eyebrow">ANTIGRAVITY LOCAL</span>
-            <span class="group-hint">Workspace Tools &amp; Verification</span>
-          </div>
+            <span class="group-hint">Workspace Tools (Click to Preview)</span>
+          </summary>
           <div class="app-launcher-grid">
             <button id="app-sync-handoff-btn" class="app-tile-btn" type="button">
               <span class="app-tile-title">1-Click Sync &amp; TOC ZIP Handoff</span>
               <span class="app-tile-sub">Sync Brightspace files and import TOC ZIP exports</span>
             </button>
-            <button id="app-drive-library-btn" class="app-tile-btn is-active" type="button">
+            <button id="app-drive-library-btn" class="app-tile-btn" type="button">
               <span class="app-tile-title">Drive Sources Library</span>
               <span class="app-tile-sub">Toggle, search, and inspect synced course files</span>
             </button>
@@ -335,6 +382,17 @@
               <span class="app-tile-title">AI Disclosure Log</span>
               <span class="app-tile-sub">Record tool usage and citation provenance</span>
             </button>
+          </div>
+
+          <div id="launcher-action-preview" class="launcher-action-preview hidden">
+            <div class="drawer-head">
+              <span id="launcher-preview-title" class="field-label">Action Preview</span>
+              <div class="drawer-actions">
+                <button id="launcher-preview-cancel-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+                <button id="launcher-preview-run-btn" class="btn btn-primary btn-sm" type="button">Run Prompt</button>
+              </div>
+            </div>
+            <p id="launcher-preview-text" class="mode-summary"></p>
           </div>
 
           <div class="app-card">
@@ -360,10 +418,19 @@
               <p id="af3-trust-readout" class="af3-readout"></p>
             </div>
           </div>
-        </section>
+        </details>
       </div>
 
       <div id="drive-sources-panel" class="drive-sources-panel">
+        <div id="sources-mix-bar" class="capacity-bar-wrap hidden">
+          <div class="capacity-bar-meta">
+            <span class="field-label">Course Sources</span>
+            <span id="sources-mix-count" class="count-readout">0 / 0 active</span>
+          </div>
+          <div class="capacity-track" aria-hidden="true">
+            <div id="sources-mix-fill" class="capacity-fill" style="width: 0%"></div>
+          </div>
+        </div>
         <div id="directory-toolbar" class="directory-toolbar">
           <div class="directory-toolbar-left">
             <span class="section-eyebrow">SOURCE DIRECTORY</span>

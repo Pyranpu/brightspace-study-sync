@@ -504,3 +504,39 @@ export function matchesLocationMode(item, mode) {
 export function driveFileUrl(driveFileId) {
   return `https://drive.google.com/file/d/${encodeURIComponent(String(driveFileId || "").trim())}/view`;
 }
+
+export function buildStudioCommandPreview({
+  target = "notebooklm",
+  courseCode = "course",
+  courseDir = "",
+  notebookUrl = "",
+  contentType = "report",
+  language = "English",
+  videoStyle = "classroom",
+  focus = "",
+  bridgeLive = false,
+} = {}) {
+  const code = String(courseCode || "course").trim() || "course";
+  const dir = String(courseDir || "").trim();
+  const kind = String(contentType || "report").trim() || "report";
+  const lang = String(language || "English").trim() || "English";
+  const cleanFocus = String(focus || "").trim();
+  const extras = [
+    `content_type=${kind}`,
+    `language=${lang}`,
+    kind === "video" ? `video_style=${videoStyle || "classroom"}` : "",
+    cleanFocus ? `focus="${cleanFocus}"` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  if (target === "gemini") {
+    const bridgeHint = bridgeLive
+      ? "Use the live FxckMcp local bridge to read active primary sources"
+      : "Read the synced course sources from the local workspace";
+    return `${bridgeHint} for ${code}${dir ? ` (${dir})` : ""} and generate ${kind} (${lang})${cleanFocus ? ` focused on: ${cleanFocus}` : ""}. Save outputs under notes/study-sets/.`;
+  }
+
+  const url = notebookUrl || "(create or configure notebook first)";
+  return `Run notebook-studio for ${code}${dir ? ` at "${dir}"` : ""} using notebook ${url} with options: ${extras}. Save outputs under notes/study-sets/ and refresh Study Sources so I can view them in the sidebar.`;
+}

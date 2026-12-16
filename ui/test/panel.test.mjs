@@ -11,6 +11,7 @@ import {
   STUDIO_PROMPT_MAX_CHARS,
   TUTORIAL_STEPS,
   applyPanelStyle,
+  buildStudioCommandPreview,
   buildStudioPresetPrompt,
   describeDrivePill,
   driveFileUrl,
@@ -296,4 +297,43 @@ test("matchesLocationMode and driveFileUrl support Local/Drive directory toggle"
   assert.ok(raw.includes("source-mode-toggle"), "dist/panel.html must include source-mode-toggle");
   assert.ok(raw.includes("source-mode-local"), "dist/panel.html must include source-mode-local");
   assert.ok(raw.includes("source-mode-drive"), "dist/panel.html must include source-mode-drive");
+});
+
+test("v0.7.1 Queue Studio QOL, Workspace Layout Bar, and Launcher Preview hooks", () => {
+  const nlmPrompt = buildStudioCommandPreview({
+    target: "notebooklm",
+    courseCode: "CVG4150",
+    courseDir: "D:/Courses/CVG4150",
+    notebookUrl: "https://notebooklm.google.com/notebook/abc",
+    contentType: "quiz",
+    language: "English",
+    focus: "Chapter 5",
+  });
+  assert.ok(nlmPrompt.includes("Run notebook-studio for CVG4150"));
+  assert.ok(nlmPrompt.includes('focus="Chapter 5"'));
+
+  const geminiPrompt = buildStudioCommandPreview({
+    target: "gemini",
+    courseCode: "CVG4150",
+    contentType: "flashcards",
+    bridgeLive: true,
+  });
+  assert.ok(geminiPrompt.includes("FxckMcp local bridge"));
+
+  const srcHtml = fs.readFileSync(path.resolve(__dirname, "../src/index.html"), "utf8");
+  assert.equal(srcHtml.includes('id="app-drive-library-btn" class="app-tile-btn is-active"'), false);
+
+  const raw = fs.readFileSync(distHtmlPath, "utf8");
+  for (const id of [
+    "workspace-layout-bar",
+    "launcher-action-preview",
+    "studio-context-status",
+    "studio-capacity-fill",
+    "studio-target-nlm",
+    "studio-target-gemini",
+    "studio-command-preview",
+    "sources-mix-bar",
+  ]) {
+    assert.ok(raw.includes(id), `Missing v0.7.1 UI hook: ${id}`);
+  }
 });

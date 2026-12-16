@@ -19,7 +19,7 @@ while [ "$#" -gt 0 ]; do
       ;;
     --ref)
       if [ "$#" -lt 2 ]; then
-        echo "Error: --ref requires a branch or tag name (e.g. v0.7.0)." >&2
+        echo "Error: --ref requires a branch or tag name (e.g. v0.7.1)." >&2
         exit 1
       fi
       REF="$2"
@@ -30,7 +30,7 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: install.sh [--target antigravity|claude|both] [--ref main|v0.7.0]"
+      echo "Usage: install.sh [--target antigravity|claude|both] [--ref main|v0.7.1]"
       exit 0
       ;;
     *)

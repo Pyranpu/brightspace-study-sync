@@ -1075,16 +1075,59 @@ def _ingest_html_item(
     return record, changed, rel_path
 
 
+def _synthesize_toc_from_dir(from_dir: Path) -> dict[str, Any]:
+    """Build a synthetic D2L-style TOC structure from an unzipped TOC directory."""
+    modules_map: dict[str, list[dict[str, Any]]] = {}
+    for p in sorted(from_dir.rglob("*"), key=lambda item: item.relative_to(from_dir).as_posix().lower()):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(from_dir)
+        if any(part.startswith(".") for part in rel.parts):
+            continue
+        mod_path = " / ".join(rel.parent.parts) if rel.parent.parts else "Course Content"
+        rel_posix = rel.as_posix()
+        tid = f"zip-{hashlib.sha256(rel_posix.encode('utf-8')).hexdigest()[:12]}"
+        last_mod = datetime.fromtimestamp(p.stat().st_mtime, tz=timezone.utc).isoformat()
+        modules_map.setdefault(mod_path, []).append(
+            {
+                "TopicId": tid,
+                "Title": p.stem.replace("_", " ").strip() or p.name,
+                "TypeIdentifier": "File",
+                "filename": p.name,
+                "Url": "",
+                "LastModifiedDate": last_mod,
+            }
+        )
+    modules = [
+        {"ModuleId": f"zipmod-{idx}", "Title": mod_title, "Topics": topics}
+        for idx, (mod_title, topics) in enumerate(modules_map.items(), start=1)
+    ]
+    return {"Modules": modules}
+
+
 def cmd_ingest(args: argparse.Namespace) -> int:
-    """Ingest Brightspace TOC JSON plus downloaded/HTML files into the workspace."""
+    """Ingest Brightspace TOC JSON (or unzipped TOC directory) plus downloaded/HTML files into the workspace."""
     course_dir = Path(args.course_dir)
     config, manifest = load_course_state(course_dir)
-    toc_path = Path(args.toc)
-    with toc_path.open("r", encoding="utf-8") as fh:
-        toc_data = json.load(fh)
+    toc_arg = str(getattr(args, "toc", "") or "").strip()
+    from_dir_arg = str(getattr(args, "from_dir", "") or "").strip()
+    if not toc_arg and not from_dir_arg:
+        print("Either --toc or --from-dir must be provided.", file=sys.stderr)
+        return 1
+
+    if toc_arg:
+        with Path(toc_arg).open("r", encoding="utf-8") as fh:
+            toc_data = json.load(fh)
+    else:
+        from_dir = Path(from_dir_arg).expanduser().resolve()
+        if not from_dir.is_dir():
+            print(f"Directory not found: {from_dir}", file=sys.stderr)
+            return 1
+        toc_data = _synthesize_toc_from_dir(from_dir)
 
     include_videos = bool(getattr(args, "include_videos", False) or config.get("include_videos", False))
-    downloads_dir = Path(args.downloads_dir) if args.downloads_dir else None
+    downloads_arg = str(getattr(args, "downloads_dir", "") or "").strip()
+    downloads_dir = Path(downloads_arg) if downloads_arg else (Path(from_dir_arg).expanduser().resolve() if from_dir_arg else None)
     html_dir = Path(args.html_dir) if args.html_dir else None
     download_candidates = _index_dir_files(downloads_dir)
     html_candidates = _index_dir_files(html_dir)
@@ -3613,9 +3656,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--workflow-mode", default="", choices=VALID_WORKFLOW_MODES, help="Workflow mode.")
     p_init.add_argument("--storage-mode", default="", choices=VALID_STORAGE_MODES, help="Storage mode.")
 
-    p_ingest = sub.add_parser("ingest", help="Ingest TOC JSON and downloaded/HTML files.")
+    p_ingest = sub.add_parser("ingest", help="Ingest TOC JSON or unzipped TOC directory and downloaded/HTML files.")
     p_ingest.add_argument("--course-dir", required=True, help="Path to course workspace.")
-    p_ingest.add_argument("--toc", required=True, help="Path to TOC JSON file.")
+    p_ingest.add_argument("--toc", default="", help="Path to TOC JSON file.")
+    p_ingest.add_argument("--from-dir", default="", help="Unzipped Brightspace TOC folder (fallback when toc.json is absent).")
     p_ingest.add_argument("--downloads-dir", default="", help="Directory of downloaded files.")
     p_ingest.add_argument("--html-dir", default="", help="Directory of saved HTML pages.")
     p_ingest.add_argument("--include-videos", action="store_true", help="Archive raw video files instead of bookmarking.")

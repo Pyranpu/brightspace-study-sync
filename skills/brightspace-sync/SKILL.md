@@ -25,6 +25,11 @@ Use this skill whenever a student pastes a Brightspace course URL to build a cle
 
 Extract `orgUnitId` from the pasted Brightspace URL (`/home/<id>`, `/content/<id>/`, or `/lessons/<id>/`). Confirm the **Course Code** (e.g., `CVG5314`) and optional **Course Title** if not obvious from the URL or course banner.
 
+- **First-Sync Processing Choice:** If `<course_dir>/manifest.json` does not exist yet (or the user launches `/brightspace-sync` without a URL on first setup), run `python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py setup-check --json` to check `Local Bridge (FxckMcp)` and offer three clear paths:
+  1. **Option 1 (Recommended: Bulk Term Setup in Antigravity):** Ask the user to click **Table of Contents -> Download** on each Brightspace course page they want for the term, then confirm once the `.zip` files are in their `Downloads/` folder. Scan `Downloads/` for `.zip` archives, confirm the course code for each, extract each archive to `<course_dir>/.sync_staging/toc_unzipped/`, and run `course_sync.py init` + `course_sync.py ingest --course-dir "<course_dir>" --from-dir "<course_dir>/.sync_staging/toc_unzipped"` to arrange their full `Brightspace-Courses/` library for the term. Afterward, ask if they want to enable **Brightspace link auto-sync** (only asking for Brightspace course URLs if they opt in).
+  2. **Option 2 (FxckMcp + Gemini Web Quota):** Report whether `127.0.0.1:9494` is live (or point to `docs/FXCKMCP_BRIDGE.md` if not). For each `.zip` in `Downloads/`, run `course_sync.py sync --course-dir "<course_dir>" --toc-zip-handoff "<zip_path>" --copy` to extract it safely into the jailed study folder and hand the user the copy-ready prompt to pass to Gemini Web on Gemini Web's quota.
+  3. **Option 3 (Direct Browser Sync):** Continue to Steps 2 to 5 with the `browser` subagent when the user pastes a single Brightspace course URL or runs weekly delta syncs.
+
 ## Step 2: Initialize Course Workspace
 
 ```bash
