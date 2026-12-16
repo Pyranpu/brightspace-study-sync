@@ -19,7 +19,7 @@ while [ "$#" -gt 0 ]; do
       ;;
     --ref)
       if [ "$#" -lt 2 ]; then
-        echo "Error: --ref requires a branch or tag name (e.g. v0.6.0)." >&2
+        echo "Error: --ref requires a branch or tag name (e.g. v0.7.0)." >&2
         exit 1
       fi
       REF="$2"
@@ -30,7 +30,7 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: install.sh [--target antigravity|claude|both] [--ref main|v0.6.0]"
+      echo "Usage: install.sh [--target antigravity|claude|both] [--ref main|v0.7.0]"
       exit 0
       ;;
     *)
@@ -314,7 +314,11 @@ printf "${C_CYAN}      .--------.     ${C_YELLOW}BRIGHTSPACE STUDY SYNC ${C_MAGE
 printf "${C_CYAN}     / .------. \\    ${C_WHITE}Books synced. Deadlines tamed.${C_RESET}\n"
 printf "${C_CYAN}    / /  (oo)  \\ \\   ${C_GRAY}------------------------------------${C_RESET}\n"
 printf "${C_CYAN}    | |  (__)  | |   ${C_GREEN}[OK] ${C_WHITE}Python %s verified${C_RESET}\n" "${PY_VERSION}"
-printf "${C_CYAN}    | | /====\\ | |   ${C_GREEN}[OK] ${C_WHITE}Study Panel MCP ready${C_RESET}\n"
+if [ "${TARGET}" = "antigravity" ] || [ "${TARGET}" = "both" ]; then
+  printf "${C_CYAN}    | | /====\\ | |   ${C_GREEN}[OK] ${C_WHITE}Study Panel MCP ready${C_RESET}\n"
+else
+  printf "${C_CYAN}    | | /====\\ | |   ${C_GREEN}[OK] ${C_WHITE}Claude Code skills ready${C_RESET}\n"
+fi
 printf "${C_CYAN}    \\_\\/______\\/_/   ${C_GREEN}[OK] ${C_WHITE}%s skills installed${C_RESET}\n" "${SKILL_COUNT}"
 printf "${C_CYAN}       |______|      ${C_GREEN}[OK] ${C_WHITE}Starter workspace ready${C_RESET}\n"
 echo ""
@@ -325,10 +329,10 @@ if [ "${TARGET}" = "antigravity" ] || [ "${TARGET}" = "both" ]; then
   printf "${C_WHITE}  3. Pick your next step in plain English (display style or link a course)${C_RESET}\n"
 fi
 if [ "${TARGET}" = "claude" ] || [ "${TARGET}" = "both" ]; then
-  printf "${C_YELLOW}3-Step Liftoff (Claude Code):${C_RESET}\n"
-  printf "${C_CYAN}  1. Marketplace : ${C_WHITE}/plugin marketplace add Pyranpu/brightspace-study-sync${C_RESET}\n"
-  printf "${C_CYAN}  2. Install     : ${C_WHITE}/plugin install brightspace-study-sync@brightspace-study-sync${C_RESET}\n"
-  printf "${C_CYAN}  3. Or run      : ${C_WHITE}claude in %s, then /course-init${C_RESET}\n" "${STARTER_DIR}"
+  printf "${C_YELLOW}Next in Claude Code:${C_RESET}\n"
+  printf "${C_CYAN}  1. Installed   : ${C_WHITE}Skills already synced to ~/.claude/skills/${C_RESET}\n"
+  printf "${C_CYAN}  2. Start       : ${C_WHITE}cd %s && claude, then run /course-init${C_RESET}\n" "${STARTER_DIR}"
+  printf "${C_CYAN}  3. Marketplace : ${C_WHITE}(Alternative) /plugin marketplace add Pyranpu/brightspace-study-sync${C_RESET}\n"
 fi
 echo ""
 printf "${C_GRAY}  Python   : %s${C_RESET}\n" "${PY_CMD}"

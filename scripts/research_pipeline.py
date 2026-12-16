@@ -474,7 +474,8 @@ def run_deep_research(
             "is_discovery_quarantined": True,
             "notes": "Quarantined AI discovery report; retrieve full-text PDFs before citing.",
         }
-        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
+        from course_sync import save_json_atomic
+        save_json_atomic(manifest_path, manifest)
 
     return {
         "tier": tier,

@@ -272,13 +272,10 @@ def reconstruct_rgba_bytes(
         raise ValueError(f"Expected {pixel_count} smask bytes, got {len(smask_bytes)}")
 
     out = bytearray(pixel_count * 4)
-    for i in range(pixel_count):
-        r_idx = i * 3
-        o_idx = i * 4
-        out[o_idx] = rgb_bytes[r_idx]
-        out[o_idx + 1] = rgb_bytes[r_idx + 1]
-        out[o_idx + 2] = rgb_bytes[r_idx + 2]
-        out[o_idx + 3] = smask_bytes[i]
+    out[0::4] = rgb_bytes[0::3]
+    out[1::4] = rgb_bytes[1::3]
+    out[2::4] = rgb_bytes[2::3]
+    out[3::4] = smask_bytes
     return bytes(out)
 
 

@@ -21,6 +21,6 @@ Run screening, ingestion, deadlines export, and instruction sync inside the curr
    python "${CLAUDE_PLUGIN_ROOT}/scripts/course_sync.py" ingest --course-dir . --toc .sync_staging/toc.json --downloads-dir .sync_staging/downloads --html-dir .sync_staging/html
    python "${CLAUDE_PLUGIN_ROOT}/scripts/course_sync.py" export-deadlines --course-dir . --toc .sync_staging/toc.json
    python "${CLAUDE_PLUGIN_ROOT}/scripts/course_sync.py" report --course-dir .
-   python "${CLAUDE_PLUGIN_ROOT}/scripts/course_sync.py" instructions build --course-dir .
+   python "${CLAUDE_PLUGIN_ROOT}/scripts/course_sync.py" instructions --course-dir . build
    ```
    Optional Claude in Chrome mode: when GA Claude in Chrome is connected in an interactive session, download non-assessment files into `.sync_staging/downloads/` while honoring disabled inline PDF download buttons.

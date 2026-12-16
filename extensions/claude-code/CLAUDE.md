@@ -48,7 +48,7 @@ curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main
 
 Choose either the automated CLI route or the 4-step manual Drive route for each Brightspace course:
 
-- **1-Click / CLI TOC ZIP Route:** Run `/course-ingest` or `course_sync.py ingest` to download and organize the Brightspace Table of Contents ZIP locally while filtering out graded portals.
+- **1-Click / CLI TOC ZIP Route:** Run `course_sync.py sync --course-dir . --toc-zip-handoff <path-to-zip>` (or `/course-ingest` when `.sync_staging/toc.json` is ready) to unpack and organize the Brightspace Table of Contents ZIP locally while filtering out graded portals.
 - **4-Step Manual Route (Brightspace -> Local PC -> Drive -> Gemini Web):**
   1. Open your Brightspace **Table of Contents** and click **Download** once to grab the full-course ZIP.
   2. **Unzip locally on your PC** first so you avoid Gemini Web's 10 MB per-file Drive download limit.
@@ -80,9 +80,9 @@ Use fast, lightweight models for routine file indexing, metadata formatting, and
 | Screen & Ingest | `/course-ingest` or `.sync_staging/` | Honors disabled inline PDFs; excludes graded LTI tools; keeps Kaltura media |
 | Strictness & Quotas | `course_sync.py strictness --course-dir .` | Manages `level_1_open`, `level_2_research`, `level_3_locked`, and `--confirm-provenance-loss` |
 | Source & Group Toggles | `/course-sources` or `course_sync.py sources` | Manages `01-Base-Papers`, `02-Secondary-Sources`, and quarantined `03-Discovery-Reports` |
-| Configure Chat Refresh | `instructions_builder.py --summary --copy` or `course_sync.py instructions build --copy` | Builds NotebookLM custom summary + `<= 9,500` char clipboard copy with SHA-256 hash drift tracking |
+| Configure Chat Refresh | `course_sync.py instructions --course-dir . build --summary --copy` | Builds NotebookLM custom summary + `<= 9,500` char clipboard copy with SHA-256 hash drift tracking |
 | Deep Research & Full Text | `course_sync.py deep-research` / `retrieve-plan` | Quarantines discovery; verifies DOIs via CrossRef/OpenAlex + OA/Omni/Scopus/ILL steps |
-| Paper Finder & Extensions | `paper_fetch.py --check-extensions` | Checks Scopus / OpenAlex / OA paper finder availability and browser extension status |
+| Paper Finder & Extensions | `paper_fetch.py --check-extensions` | Checks local `.brightspace-sync/extensions.json` retrieval providers and `.gitignore` readiness |
 | Anki & Image Occlusion | `anki_sync.py` (`export`, `lint`, `push`, `occlude`) | Generates, validates, and pushes flashcards and Image Occlusion cards to Anki |
 | MCP Auto-Detection | `mcp_detect.py` | Auto-detects local MCP server configs (`~/.claude.json`, `./.mcp.json`, Antigravity) |
 | Methodology & AI Log | `methodology_log.py` | Auto-saves AI disclosure and methodology log entries for course deliverables |

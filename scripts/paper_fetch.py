@@ -347,7 +347,7 @@ def validate_downloaded_file(path: Path | str) -> tuple[bool, str]:
     with target.open("rb") as handle:
         header = handle.read(512)
 
-    if header.startswith(b"%PDF-"):
+    if header.lstrip().startswith(b"%PDF-"):
         return True, "valid PDF header"
 
     lowered = header.lstrip().lower()
