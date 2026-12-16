@@ -55,16 +55,18 @@ Check my Git, Node.js (18+), and Tailscale setup, clone FxckMcp into ~/.fxckmcp-
    *(If Tailscale prompts with a one-time tailnet Funnel approval URL in your terminal, open it in your browser and click approve.)*
 
 2. **Install silent background auto-start (explicitly omitting `--rotate-token`):**
-   Jail FxckMcp strictly to your study or project folder (never `C:\` or your entire home directory). **Do not pass `--rotate-token`** so your Gemini Web connector URL stays permanent across reboots:
+   Jail FxckMcp strictly to your study or project folder (never `C:\` or your entire home directory). If you work across both `Brightspace-Courses/` and `Projects/`, jail FxckMcp to their clean shared parent folder (for example, `D:\Documents\Current Documents`) so Gemini Web can reach every active workspace without re-jailing, and keep sensitive files (such as recovery codes or keys) outside that folder. **Do not pass `--rotate-token`** so your Gemini Web connector URL stays permanent across reboots:
    ```powershell
    cd "$env:USERPROFILE\.fxckmcp-app"
    node fxckmcp.js install-autostart "D:\Path\To\Your\StudyFolder" --funnel
    ```
 
-3. **Start the silent startup entry immediately (no reboot needed):**
-   Allow ~5 to 6 seconds for cold-start warm-up before checking status:
+3. **Start the silent startup entry detached (no reboot needed):**
+   Allow ~5 to 6 seconds for cold-start warm-up before checking status. From an interactive desktop PowerShell you can run `Start-Process`, or from an AI agent / non-interactive shell use WMI `Win32_Process.Create` so FxckMcp stays alive after the shell exits:
    ```powershell
-   Start-Process "wscript.exe" -ArgumentList "`"$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\FxckMcp.vbs`""; Start-Sleep -Seconds 6; node fxckmcp.js status --port 9494
+   $vbs = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\FxckMcp.vbs"
+   Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "wscript.exe `"$vbs`"" }
+   Start-Sleep -Seconds 6; node fxckmcp.js status --port 9494
    ```
 
 4. **Copy your public MCP URL into Gemini Web:**
@@ -119,6 +121,7 @@ node fxckmcp.js logs --lines 50
 | :--- | :--- | :--- |
 | **Works once, then breaks on restart** | `--cloudflare` generates random URLs or `--rotate-token` changes the MCP token on reboot. | Use `--funnel` and omit `--rotate-token` when running `install-autostart`. |
 | **Right after launching `FxckMcp.vbs`, `status` shows `ECONNREFUSED` or Gemini returns `MCP session with server terminated`** | Normal ~5 to 6 second cold-start / post-restart session reset. | Wait 5 to 6 seconds and retry the prompt once; Gemini reconnects automatically. |
+| **Public Funnel URL returns `502 Bad Gateway` after restarting from an agent terminal** | Tailscale Funnel is active, but the local FxckMcp process exited when the spawning subshell closed. | Launch `FxckMcp.vbs` detached via WMI `Win32_Process.Create` (without `--rotate-token`), wait 6 seconds, and verify `node fxckmcp.js status --port 9494` stays `ONLINE` in a new shell call. |
 | **`Cannot find module '...fxckmcp.js'`** | Command ran from your home directory instead of the FxckMcp install folder (`~/.fxckmcp-app`). | `cd` into your FxckMcp install folder first, then rerun. |
 | **Gemini rejects URL / `127.0.0.1`** | Local loopback URLs are unreachable from Gemini's cloud servers. | Paste the public `https://<pc>.<tailnet>.ts.net/mcp/<token>` URL from **Copy MCP URL**, never `127.0.0.1`. |
 | **Gemini `write_file` returns `This website is inaccessible` (`PERMISSION_DENIED`)** | Gemini Web's outbound tool filter blocks payloads containing literal loopback HTTP URLs. | Write `127.0.0.1:9494` without the `http://` scheme or split the URL string when writing via Gemini Web. |

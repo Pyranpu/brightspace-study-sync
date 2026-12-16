@@ -351,7 +351,7 @@
             <div class="app-btn-row">
               <button id="copy-summary-btn" class="btn btn-secondary btn-sm" type="button">Copy Summary</button>
               <button id="copy-neon-packet-btn" class="btn btn-secondary btn-sm" type="button">Copy Context Packet</button>
-              <button id="open-studio-shortcut-btn" class="btn btn-primary btn-sm" type="button">Open Queue Studio</button>
+              <button id="open-studio-shortcut-btn" class="btn btn-primary btn-sm" type="button" data-tutorial-step="studio-presets">Open Queue Studio</button>
             </div>
           </div>
         </details>
@@ -464,7 +464,7 @@
       </div>
     </div>
 
-    <div id="tutorial-overlay" class="tutorial-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="tutorial-step-title">
+    <dialog id="tutorial-overlay" class="tutorial-overlay" aria-labelledby="tutorial-step-title">
       <div class="tutorial-card">
         <div class="tutorial-head">
           <span id="tutorial-step-counter" class="section-eyebrow">STEP 1 OF 6</span>
@@ -477,7 +477,7 @@
           <button id="tutorial-next-btn" class="btn btn-primary btn-sm" type="button">Next</button>
         </div>
       </div>
-    </div>
+    </dialog>
   </div>
   <script>/*__INLINE_JS__*/</script>
 </body>

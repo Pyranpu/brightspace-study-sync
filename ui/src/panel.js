@@ -142,8 +142,6 @@ const els = {
   copySummaryBtn: $("copy-summary-btn"),
   copyNeonPacketBtn: $("copy-neon-packet-btn"),
   openStudioShortcutBtn: $("open-studio-shortcut-btn"),
-  cheatSheetModeSelect: $("cheat-sheet-mode-select"),
-  launcherStudioPresets: $("launcher-studio-presets"),
   appSyncHandoffBtn: $("app-sync-handoff-btn"),
   appDriveLibraryBtn: $("app-drive-library-btn"),
   appAnkiBtn: $("app-anki-btn"),
@@ -279,7 +277,7 @@ function setPill(el, cls, text) {
 
 function renderHeader(state) {
   const hasCourse = Boolean(state && state.course_dir && state.config);
-  els.courseSelect.innerHTML = "";
+  els.courseSelect.replaceChildren();
   const courses = state?.courses || [];
 
   if (!courses.length) {
@@ -396,7 +394,7 @@ function renderHeader(state) {
 }
 
 function renderSources(state) {
-  els.sourcesContainer.innerHTML = "";
+  els.sourcesContainer.replaceChildren();
   if (!state || !state.course_dir || !state.manifest) {
     els.sourcesContainer.appendChild(els.emptyState);
     els.emptyState.classList.remove("hidden");
@@ -567,7 +565,7 @@ function renderSources(state) {
 
 function renderStudioOutputs(state) {
   const outputs = state?.studio_outputs || [];
-  els.outputsList.innerHTML = "";
+  els.outputsList.replaceChildren();
   if (!state?.course_dir || outputs.length === 0) {
     els.studioOutputsSection.classList.add("hidden");
     return;
@@ -604,7 +602,7 @@ function renderStudioOutputs(state) {
 }
 
 function renderMarkdownSafe(container, text) {
-  container.innerHTML = "";
+  container.replaceChildren();
   const lines = String(text || "").split(/\r?\n/);
   let ul = null;
   for (const line of lines) {
@@ -817,7 +815,7 @@ function renderCourseLibrary(state) {
     selectedSemester = "All";
   }
 
-  els.semesterTabs.innerHTML = "";
+  els.semesterTabs.replaceChildren();
   for (const sem of ["All", ...semesters]) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -841,7 +839,7 @@ function renderCourseLibrary(state) {
     els.libraryCourseCount.textContent = `${filtered.length} ${filtered.length === 1 ? "course" : "courses"}`;
   }
 
-  els.courseTilesGrid.innerHTML = "";
+  els.courseTilesGrid.replaceChildren();
   if (filtered.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
@@ -1036,8 +1034,7 @@ function applyWorkspaceLayout(mode) {
 }
 
 function applyStudioPreset(preset) {
-  const modeId = els.cheatSheetModeSelect?.value || els.studioCheatSheetMode?.value || "";
-  if (els.studioCheatSheetMode && modeId) els.studioCheatSheetMode.value = modeId;
+  const modeId = els.studioCheatSheetMode?.value || "";
   const courseCode = currentState?.config?.course_code || "";
   let promptText = "";
   if (typeof buildStudioPresetPrompt === "function") {
@@ -1065,31 +1062,26 @@ function applyStudioPreset(preset) {
 
 function initPresetsAndModes() {
   const modes = normalizeCheatSheetModes();
-  for (const sel of [els.cheatSheetModeSelect, els.studioCheatSheetMode]) {
-    if (!sel) continue;
-    sel.innerHTML = "";
+  if (els.studioCheatSheetMode) {
+    els.studioCheatSheetMode.replaceChildren();
     for (const m of modes) {
       const opt = document.createElement("option");
       opt.value = m.id;
       opt.textContent = m.label;
-      sel.appendChild(opt);
+      els.studioCheatSheetMode.appendChild(opt);
     }
   }
 
   const presets = normalizeStudioPresets();
-  for (const [container, limit] of [
-    [els.launcherStudioPresets, 3],
-    [els.studioDrawerPresets, presets.length],
-  ]) {
-    if (!container) continue;
-    container.innerHTML = "";
-    for (const preset of presets.slice(0, limit)) {
+  if (els.studioDrawerPresets) {
+    els.studioDrawerPresets.replaceChildren();
+    for (const preset of presets) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "preset-btn";
       btn.textContent = preset.label;
       btn.addEventListener("click", () => applyStudioPreset(preset));
-      container.appendChild(btn);
+      els.studioDrawerPresets.appendChild(btn);
     }
   }
   updateStudioCharCount();
@@ -1609,16 +1601,23 @@ function openTutorial(startIndex = 0) {
   if (!steps.length || !els.tutorialOverlay) return;
   setActiveView("sources");
   tutorialIndex = startIndex;
-  els.tutorialOverlay.classList.remove("hidden");
+  if (!els.tutorialOverlay.open) els.tutorialOverlay.showModal();
   renderTutorialStep();
 }
 
 function closeTutorial() {
   clearTutorialHighlight();
   tutorialIndex = -1;
-  if (els.tutorialOverlay) {
-    els.tutorialOverlay.classList.add("hidden");
+  if (els.tutorialOverlay?.open) {
+    els.tutorialOverlay.close();
   }
+}
+
+if (els.tutorialOverlay) {
+  els.tutorialOverlay.addEventListener("close", () => {
+    clearTutorialHighlight();
+    tutorialIndex = -1;
+  });
 }
 
 els.courseSelect.addEventListener("change", () => refreshState(els.courseSelect.value));
@@ -1677,20 +1676,10 @@ if (els.copyNeonPacketBtn) {
     if (!currentState?.config) return;
     const packet = [
       formatPinContext(currentState),
-      `Cheat Sheet Mode: ${els.cheatSheetModeSelect?.value || "default"}`,
+      `Cheat Sheet Mode: ${els.studioCheatSheetMode?.value || "default"}`,
       `AF-3 Threshold: ${els.af3ThresholdSlider?.value || DEFAULT_AF3_THRESHOLD || 80}%`,
     ].join("\n");
     copyTextWithNotice(packet, "Copied Neon Context Packet.", "Unable to copy Neon Context Packet.");
-  });
-}
-if (els.cheatSheetModeSelect) {
-  els.cheatSheetModeSelect.addEventListener("change", () => {
-    if (els.studioCheatSheetMode) els.studioCheatSheetMode.value = els.cheatSheetModeSelect.value;
-  });
-}
-if (els.studioCheatSheetMode) {
-  els.studioCheatSheetMode.addEventListener("change", () => {
-    if (els.cheatSheetModeSelect) els.cheatSheetModeSelect.value = els.studioCheatSheetMode.value;
   });
 }
 function showLauncherActionPreview(title, prompt, okNotice) {
@@ -1947,10 +1936,10 @@ els.sourceModeDrive?.addEventListener("click", () => setSourceViewMode("drive"))
 els.sourceFilter.addEventListener("input", () => renderSources(currentState));
 els.sendChatBtn.addEventListener("click", sendCustomNotebookPrompt);
 els.customChatInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") sendCustomNotebookPrompt();
+  if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) sendCustomNotebookPrompt();
 });
 
-const app = new App({ name: "Notebook Hub", version: "0.6.1" }, {});
+const app = new App({ name: "Notebook Hub", version: "0.7.1" }, {});
 
 function refreshIfChatResetPending() {
   if (
