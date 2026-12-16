@@ -49,6 +49,16 @@ curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main
 ```
 *(Claude Code users: append `-s -- --target claude` on macOS/Linux, or run `$env:BRIGHTSPACE_INSTALL_TARGET="claude"; irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex` on Windows PowerShell. Use `both` to install for both Antigravity and Claude Code.)*
 
+**Update / Reinstall (`v0.7.1` pinned):**
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.1/install.ps1 | iex
+```
+```bash
+# macOS / Linux (Bash)
+curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.1/install.sh | bash -s -- --ref v0.7.1
+```
+
 **What happens next:**
 1. **Reload Antigravity** and enable **Brightspace Study Sync** under **Plugins / Extensions** (first-time only).
 2. Start a new chat and run `/setup` to see your live status table and guided menu (finish connecting Drive/NotebookLM, switch display style, or link your first course).
