@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Notebook Hub</title>
+  <title>Study Sources</title>
   <style>/*__INLINE_CSS__*/</style>
 </head>
 <body>
@@ -90,7 +90,7 @@
         </label>
       </div>
       <div id="provenance-confirm-box" class="banner banner-warn hidden">
-        <span>Leaving Level 3 allows broader searches and weakens provenance lock. Confirm downgrade?</span>
+        <span>Leaving Level 3 allows broader searches and relaxes strict source checking. Confirm downgrade?</span>
         <div class="drawer-actions">
           <button id="confirm-downgrade-btn" class="btn btn-primary btn-sm" type="button">Confirm Downgrade</button>
           <button id="cancel-downgrade-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
@@ -199,9 +199,9 @@
       <details id="gemini-info-dropdown" class="info-dropdown">
         <summary>How thread reuse &amp; context work</summary>
         <ul>
-          <li><strong>Reuse pinned thread</strong> returns to this workspace's saved <code>thread_url</code> (<code>course_config.json</code> or <code>.brightspace-sync/gemini_state.json</code>), not whichever chat is newest in Gemini's sidebar.</li>
-          <li>When <code>thread_url</code> is empty, the first run opens a new Gemini chat and pins its URL for future runs in this workspace.</li>
-          <li>If Chrome remote debugging is off, the run saves a <code>fallback_local</code> handoff file for manual paste into Gemini web.</li>
+          <li><strong>Reuse pinned thread</strong> returns to your saved workspace thread rather than whichever chat happens to be newest in Gemini's sidebar.</li>
+          <li>When no thread is pinned yet, the first run opens a new Gemini chat and saves its link for future runs in this workspace.</li>
+          <li>If Chrome remote debugging is off, the run saves a local handoff file so you can paste it into Gemini Web manually.</li>
         </ul>
       </details>
 
@@ -210,11 +210,11 @@
         <button id="gemini-mode-new" class="mode-pill" type="button" data-mode="new">Start new chat</button>
       </div>
 
-      <div class="gemini-triggers" aria-label="Bare AGY triggers">
+      <div class="gemini-triggers" aria-label="Quick Prompt Triggers">
         <button class="trigger-pill is-active" type="button" data-trigger="/plan">/plan</button>
-        <button class="trigger-pill is-active" type="button" data-trigger="/ponytail-review">/ponytail-review</button>
-        <button class="trigger-pill is-active" type="button" data-trigger="/grill-me">/grill-me</button>
-        <button class="trigger-pill is-active" type="button" data-trigger="@match-my-writing-style">@match-my-writing-style</button>
+        <button class="trigger-pill" type="button" data-trigger="/ponytail-review">/ponytail-review</button>
+        <button class="trigger-pill" type="button" data-trigger="/grill-me">/grill-me</button>
+        <button class="trigger-pill" type="button" data-trigger="@match-my-writing-style">@match-my-writing-style</button>
       </div>
       <p id="ponytail-install-hint" class="pill-hint hidden">Optional Ponytail plugin not found. Install Ponytail to enable /ponytail-review.</p>
 
@@ -299,7 +299,7 @@
             <p class="app-card-desc">Copy grounded context packets or prefill Cheat Sheet and Studio prompts.</p>
             <div class="app-btn-row">
               <button id="copy-summary-btn" class="btn btn-secondary btn-sm" type="button">Copy Summary</button>
-              <button id="copy-neon-packet-btn" class="btn btn-secondary btn-sm" type="button">Copy Neon Context Packet</button>
+              <button id="copy-neon-packet-btn" class="btn btn-secondary btn-sm" type="button">Copy Context Packet</button>
             </div>
             <label class="field">
               <span class="field-label">Cheat Sheet Mode</span>
@@ -340,7 +340,7 @@
           <div class="app-card">
             <div class="app-card-head">
               <span class="app-card-title">Cheat Sheets &amp; Excel Walkthroughs</span>
-              <span class="sync-tag ok">AF-3</span>
+              <span class="sync-tag ok">Grounding</span>
             </div>
             <div id="compile-drop-zone" class="drop-zone" data-tutorial-step="drop-zone" tabindex="0" role="button" aria-label="Drop .md, .tex, or .xlsx file to compile and verify">
               <input id="compile-file-input" type="file" accept=".md,.tex,.xlsx" class="hidden">
@@ -353,10 +353,10 @@
             </label>
             <div id="af3-trust-bar" class="af3-trust-bar" data-tutorial-step="af3-trust-bar">
               <div class="af3-head">
-                <span class="field-label">AF-3 Grounding Threshold</span>
+                <span class="field-label">Source Grounding Threshold</span>
                 <span id="af3-threshold-value" class="sync-tag ok">80%</span>
               </div>
-              <input id="af3-threshold-slider" type="range" min="0" max="100" step="5" value="80" aria-label="AF-3 Grounding Threshold">
+              <input id="af3-threshold-slider" type="range" min="0" max="100" step="5" value="80" aria-label="Source Grounding Threshold">
               <p id="af3-trust-readout" class="af3-readout"></p>
             </div>
           </div>

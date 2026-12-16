@@ -10,8 +10,6 @@ from __future__ import annotations
 import argparse
 import base64
 import ctypes
-if sys.platform == "win32":
-    import ctypes.wintypes
 import hashlib
 import importlib.util
 import json
@@ -23,6 +21,9 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+if sys.platform == "win32":
+    import ctypes.wintypes
 
 SCOPES = [
     "https://www.googleapis.com/auth/drive.file",

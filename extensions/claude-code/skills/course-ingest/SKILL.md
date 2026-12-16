@@ -10,6 +10,10 @@ allowed-tools: Bash, Read
 
 Run screening, ingestion, deadlines export, and instruction sync inside the current `<COURSE_CODE>/` workspace:
 
+0. **If starting from a Brightspace 1-Click TOC ZIP (and `.sync_staging/toc.json` does not exist yet):**
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/course_sync.py" sync --course-dir . --toc-zip-handoff "<PATH_TO_ZIP>"
+   ```
 1. Check `.sync_staging/toc.json` and preview Gate 1:
    ```bash
    python "${CLAUDE_PLUGIN_ROOT}/scripts/course_sync.py" screen-toc --course-dir . --toc .sync_staging/toc.json --table $ARGUMENTS

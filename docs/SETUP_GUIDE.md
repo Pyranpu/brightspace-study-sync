@@ -28,7 +28,7 @@ powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.c
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash
 ```
-*(Claude Code users: append `-s -- --target claude` on macOS/Linux or `-Target claude` on Windows. Use `--target both` / `-Target both` for both.)*
+*(Claude Code users: append `-s -- --target claude` on macOS/Linux, or run `$env:BRIGHTSPACE_INSTALL_TARGET="claude"; irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex` on Windows PowerShell. Use `both` for both.)*
 
 **After installing:** Reload Antigravity and enable **Brightspace Study Sync** under **Plugins / Extensions** before starting your first chat.
 

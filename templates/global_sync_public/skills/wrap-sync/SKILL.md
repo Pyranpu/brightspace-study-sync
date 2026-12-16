@@ -9,7 +9,7 @@ Run this workflow at the end of a session (or after completing a deliverable) wh
 
 ## Prerequisites
 1. An isolated Python virtual environment at `<YOUR_SYNC_VENV>` with `google-auth`, `google-auth-oauthlib`, `requests`, `truststore`, and `certifi` installed.
-2. OAuth client credentials configured at `<YOUR_CONFIG_DIR>/client_secret.json` (never committed to git).
+2. OAuth client credentials configured at `<YOUR_CONFIG_DIR>/auth/client_secret.json` (never committed to git).
 3. Workspace binding file at `.sync_staging/pipeline_binding.json`:
    ```json
    {

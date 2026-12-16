@@ -15,7 +15,7 @@ Use this skill when the user invokes `/setup` or asks to verify, fix, or configu
 
 **Strict Agent-Only Guardrail:** Everything inside Step A, Step C branching logic, and tool call notes is strictly internal to the agent. NEVER print internal instructions, tool names, conditional hints, or parenthetical branching notes (such as `(If no, launch...)`, `(Start syncing...)`, or `(Only suggest Anki if...)`) in your reply to the user. Run all checks silently first, then write a warm, clear, student-friendly response.
 
-**Line-1-Only & Honest Model-Escalation Guardrails:** Keep `/setup` lightweight (designed to run on Neon Low / fast models). Detect Gemini vs. Claude statefully without asking survey questions, run Drive and NotebookLM pre-checks silently, and propose the default Drive study root cleanly. Keep any prompt/trigger handoff bare on Line 1 only. When a task needs heavy environment installation, full course bulk onboarding, or multi-stage research-paper setup, honestly recommend `/setupfull` or a higher-tier model rather than straining a lightweight session.
+**Line-1-Only & Honest Model-Escalation Guardrails:** Keep `/setup` lightweight (designed to run on lightweight/fast models). Detect Gemini vs. Claude statefully without asking survey questions, run Drive and NotebookLM pre-checks silently, and propose the default Drive study root cleanly. Keep any prompt/trigger handoff bare on Line 1 only. When a task needs heavy environment installation, full course bulk onboarding, or multi-stage research-paper setup, honestly recommend `/setupfull` or a higher-tier model rather than straining a lightweight session.
 
 ## Step A: Mandatory Silent Checks (Before Printing Anything)
 
@@ -86,7 +86,7 @@ Only guide the user through what still needs attention from Step A. Handle **one
 Whenever the user asks to save or update defaults (`drive_folder_id`, `drive_folder_name`, `courses_root`, `study_style`, Drive or NotebookLM flags), run `course_sync.py profile-init` using only supported flags:
 
 ```bash
-python ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py profile-init \
+python "<plugin>/scripts/course_sync.py" profile-init \
   --name "<OPTIONAL_NAME>" \
   --root "<COURSES_ROOT>" \
   --study-style "<balanced|exam_cram|deep_conceptual|flashcards>" \

@@ -14,7 +14,7 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
 
 **Toggle-On Immediate Install Policy:** Never dump manual install docs on a user when a tool is missing. Instead, group missing items into:
 - **Zero-Input Auto-Install:** Tools you can install and configure completely once toggled on (Git, Node.js, `agy-fast`, `Ponytail`, `notebooklm-mcp-cli`, `zotero-mcp`, `FxckMcp` clone, desktop Anki/Zotero binaries via `winget`/`brew`). Offer a simple yes/toggle prompt and run the install immediately.
-- **Sign-In / UI Click Required:** Items that need one browser sign-in or app UI click (`NotebookLM` `auth_setup`, `Google Drive` OAuth in Plugins Manager, `Tailscale` login + MagicDNS/HTTPS, `Anki` add-on codes in Anki UI). Auto-install every local prerequisite first, then guide only that single user action.
+- **Sign-In / UI Click Required:** Items that need one browser sign-in or app UI click (`Usage Monitor` in Plugins Manager, `NotebookLM` `auth_setup`, `Google Drive` OAuth in Plugins Manager, `Tailscale` login + MagicDNS/HTTPS, `Anki` add-on codes in Anki UI). Auto-install every local prerequisite first, then guide only that single user action.
 
 **Strict Agent-Only Guardrail:** Run pre-checks silently before replying. Never print internal branching notes, raw tool names, or parenthetical agent instructions in user-facing output.
 
@@ -40,23 +40,36 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
    - Detect OS (Windows PowerShell vs. macOS/Linux) and active runtime (Antigravity Gemini vs. Claude Code).
    - If `.brightspace-sync/plugins_manifest.json` exists in the workspace, read its opt-in flags (`true`/`false` per tool); if absent, present a simple toggle list of optional tools (`Usage Monitor`, `Ponytail`, `agy-fast`, `Anki + AnkiConnect`, `Zotero + zotero-mcp`, `NotebookLM MCP`, `Notion`, `FxckMcp Local Bridge`) and offer to install any missing ones immediately. Never force-install opted-out tools.
 
-2. **Core CLI Prerequisites (Python, Node.js, Git):**
-   - Check `python --version` (or `py -3 --version` / `python3 --version`), `node --version`, and `git --version`.
-   - If `git` or `node` is missing and needed by a toggled-on tool, offer to install immediately (`winget install --id Git.Git -e --source winget`, `winget install OpenJS.NodeJS.LTS` on Windows; `brew install git node` on macOS; `sudo apt install git nodejs` on Ubuntu/Debian).
+2. **Core CLI Prerequisites (Python, Node.js, Git, `uv`):**
+   - Check `python --version` (or `py -3 --version` / `python3 --version`), `node --version`, `git --version`, and `uv --version` (when Zotero or NotebookLM MCP is toggled on).
+   - If `git`, `node`, or `uv` is missing and needed by a toggled-on tool, offer to install immediately (`winget install --id Git.Git -e --source winget`, `winget install OpenJS.NodeJS.LTS`, `winget install --id=astral-sh.uv -e` on Windows; `brew install git node uv` on macOS; `sudo apt install git nodejs` and `curl -LsSf https://astral.sh/uv/install.sh | sh` on Ubuntu/Debian).
 
 3. **Companion Plugins & MCP Install Reference (Self-Contained):**
    - Check `~/.gemini/config/plugins/{agy-fast,usage-monitor,ponytail}` (or Claude equivalents) and offer to install/repair any missing opted-in item immediately:
 
 | Tool | Detection / Check | Immediate Install / Repair Command |
 | :--- | :--- | :--- |
-| **`agy-fast`** | `~/.gemini/config/plugins/agy-fast` | `git clone https://github.com/INK-Q/agy-fast.git "$HOME/.gemini/config/plugins/agy-fast"`; if `hooks/hooks.json` conflicts with local policy, back up `hooks.json -> hooks.json.bak` and configure `--auto-update notify`. |
+| **`agy-fast`** | `~/.gemini/config/plugins/agy-fast` | `git clone https://github.com/INK-Q/agy-fast.git "$HOME/.gemini/config/plugins/agy-fast"`; if `hooks/hooks.json` conflicts with local policy, back up `hooks.json -> hooks.json.bak`, then reload Antigravity and enable `agy-fast` in Plugins Manager. |
 | **`Ponytail`** | `~/.gemini/config/plugins/ponytail` | `git clone https://github.com/DietrichGebert/ponytail.git "$HOME/.gemini/config/plugins/ponytail"` |
 | **`Usage Monitor`** | `~/.gemini/config/plugins/usage-monitor` | Install/enable **Usage & Speed Monitor** in Antigravity Plugins Manager. |
 | **`Anki` + Add-ons** | `%APPDATA%\Anki2\addons21\` (Win) / `~/Library/Application Support/Anki2/addons21/` (macOS) or `127.0.0.1:8765` | Auto-install desktop (`winget install Anki.Anki` / `brew install --cask anki`), then guide one UI step: `Tools -> Add-ons -> Get Add-ons...` with codes `1011095603` (Onigiri) and `2055492159` (AnkiConnect). |
 | **`Zotero` + MCP** | Desktop app + `127.0.0.1:23119` + `zotero-mcp` in MCP config | Auto-install desktop (`winget install DigitalScholar.Zotero` / `brew install --cask zotero`) and `uv tool install git+https://github.com/54yyyu/zotero-mcp.git` (plus Better BibTeX / Linter `.xpi` if opted in), then wire `zotero-mcp` into `mcp_config.json`. |
 | **`NotebookLM MCP`** | `notebooklm` MCP `server_health` | Auto-install `uv tool install notebooklm-mcp-cli` (or `pip install notebooklm-mcp-cli`), register in `mcp_config.json` (or `~/.claude.json`), then run `auth_setup(show_browser=true)` for one-click browser sign-in. |
 | **`Notion`** | `notion` partner plugin or `notion-search` tool | Enable `antigravity-plugins-partners/plugin/notion` in Plugins Manager (or add remote MCP `https://mcp.notion.com/mcp` to `mcp_config.json`). |
-| **`FxckMcp` Bridge** | `~/.fxckmcp-app` + `tailscale status` | Offer immediate zero-dep clone (`git clone https://github.com/zackruce/fxckmcp.git ~/.fxckmcp-app`) + `tailscale funnel --bg 9494` + `install-autostart --funnel` (omitting `--rotate-token`), then verify with `node fxckmcp.js status --port 9494` (see `docs/FXCKMCP_BRIDGE.md`). |
+| **`FxckMcp` Bridge** | `~/.fxckmcp-app` + `tailscale status` | Offer immediate zero-dep clone (`git clone https://github.com/zackruce/fxckmcp.git "$env:USERPROFILE\.fxckmcp-app"` on PowerShell or `~/.fxckmcp-app` on macOS/Linux) + `tailscale funnel --bg 9494` + `node fxckmcp.js install-autostart "<STUDY_FOLDER>" --funnel` (omitting `--rotate-token`), then verify with `node fxckmcp.js status --port 9494` (see `<plugin>/docs/FXCKMCP_BRIDGE.md`). |
+
+   Copy-ready `mcpServers` entries for `zotero-mcp` and `notebooklm-mcp-cli` (merge into `~/.gemini/antigravity/mcp_config.json` or `~/.claude.json`):
+   ```json
+   {
+     "zotero": {
+       "command": "zotero-mcp",
+       "env": { "ZOTERO_LOCAL": "true" }
+     },
+     "notebooklm": {
+       "command": "notebooklm-mcp"
+     }
+   }
+   ```
 
 4. **Local Paper-Retrieval Extensions (`.brightspace-sync/extensions.json`) & `.gitignore` Check:**
    - Validate local paper-retrieval providers (`open_access`, `unpaywall`, `institutional_library`) and `.gitignore` hygiene by running:
@@ -65,7 +78,7 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
 5. **5-Server Workspace MCP Tier 0/1/2 Selector:**
    - Run the 5-server Workspace MCP Tier 0/1/2 detector with the active workspace:
      `python "<plugin>/scripts/mcp_detect.py" --workspace "<active_workspace>"`
-   - Present the detected Tier 0, Tier 1, and Tier 2 servers clearly. If Tier 2 (`manual_handoff`) is reported and the user wants automated Drive/Docs/Sheets sync, offer to walk through `docs/USER_GUIDE.md` Section 6 (Upgrade B).
+   - Present the detected Tier 0, Tier 1, and Tier 2 servers clearly. If Tier 2 (`manual_handoff`) is reported and the user wants automated Drive/Docs/Sheets sync, offer to walk through `<plugin>/docs/USER_GUIDE.md` Section 6 (Upgrade B).
 
 6. **Final Summary, Display Style Choice & Quota Step-Down Reminder:**
    - Run `python "<plugin>/scripts/course_sync.py" setup-check --workspace-dir "<active_workspace>"` and paste its stdout directly as live Markdown in your chat response (NEVER wrap the entire CLI output in an outer code block), then add any `Installed` / `Updated` / `Repaired` / `Skipped` notes.
@@ -78,11 +91,11 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
 
 1. **Present the 3 Workspace Modes Upfront:**
    Before downloading or organizing any files, present all three modes clearly and wait for the user's choice:
-   - **Local + Online (Hybrid)** *(Recommended, `--workflow-mode antigravity_default --storage-mode drive_plus_local`)*:
+   - **Local + Online (Hybrid)** *(Recommended, `--workflow-mode antigravity_default --storage-mode google_drive`)*:
      - Uses **Google Drive** as your synced cloud library plus a lightweight local `<COURSE_CODE>/` folder, runs bulk ZIP organization in one pass, and is always interruptible with 1-click `.md` handoff prompts.
    - **Local Only (Private PC)** (`--workflow-mode antigravity_default --storage-mode local`):
      - Keeps all course files (`sources/`, `pages/`), Anki decks, Zotero citations, and slide figure extractions strictly offline on your PC with zero cloud uploads.
-   - **Online Only (Browser & Drive)** (`--workflow-mode gemini_offload --storage-mode drive_only`):
+   - **Online Only (Browser & Drive)** (`--workflow-mode gemini_offload --storage-mode google_drive`):
      - Gated on copying/pasting the organizing prompts from `<plugin>/templates/gemini_skills/` into Gemini Web.
      - **Upfront Warning:** Gemini Web requires a separate confirmation click for every file move, rename, or edit (~200 clicks / ~13 min for a full course), whereas Hybrid/Local Only runs bulk organization in one pass.
 

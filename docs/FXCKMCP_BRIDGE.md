@@ -17,7 +17,7 @@ Connect **Gemini Web** (`gemini.google.com`) directly to a jailed local PC cours
 Paste this prompt into Antigravity to have it check prerequisites and configure the optional FxckMcp bridge for you:
 
 ```text
-Check my Git, Node.js (18+), and Tailscale setup, clone FxckMcp into ~/.fxckmcp-app, enable Tailscale Funnel on port 9494, and configure silent 24/7 auto-start jailed strictly to my chosen study folder without --rotate-token. Follow docs/FXCKMCP_BRIDGE.md and verify with node fxckmcp.js status --port 9494.
+Check my Git, Node.js (18+), and Tailscale setup, clone FxckMcp into ~/.fxckmcp-app, enable Tailscale Funnel on port 9494, and configure silent 24/7 auto-start jailed strictly to my chosen study folder without --rotate-token. Follow ~/.gemini/config/plugins/brightspace-study-sync/docs/FXCKMCP_BRIDGE.md and verify with node fxckmcp.js status --port 9494.
 ```
 
 ---
@@ -78,6 +78,7 @@ macOS (`launchd` LaunchAgent) and Linux (`systemd --user`) use the exact same in
 tailscale funnel --bg 9494
 cd ~/.fxckmcp-app
 node fxckmcp.js install-autostart "/path/to/your/StudyFolder" --funnel
+sleep 6
 node fxckmcp.js status --port 9494
 ```
 

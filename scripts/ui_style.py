@@ -359,14 +359,16 @@ def render_banner(title: str, subtitle: str = "", style: dict[str, Any] | None =
 
     inner: list[str] = []
     if use_mascot:
-        m_lines = [
-            truncate_display(f" {str(mascot[0]).strip()} ", 9).ljust(9),
-            truncate_display(f"{str(mascot[1]).strip() if len(mascot) > 1 else ''}", 9).ljust(9),
-            truncate_display(f" {str(mascot[2]).strip() if len(mascot) > 2 else ''} ", 9).ljust(9),
-        ]
         right_lines = [header_line, sub_line, rule_line]
-        for left, right in zip(m_lines, right_lines):
-            inner.append(truncate_display(f" {left} {right}", max_w))
+        row_count = max(len(mascot), len(right_lines))
+        for idx in range(row_count):
+            raw_left = str(mascot[idx]).strip() if idx < len(mascot) else ""
+            if idx == 1:
+                left = truncate_display(raw_left, 9).ljust(9)
+            else:
+                left = truncate_display(f" {raw_left} " if raw_left else "", 9).ljust(9)
+            right = right_lines[idx] if idx < len(right_lines) else ""
+            inner.append(truncate_display(f" {left} {right}".rstrip(), max_w))
     else:
         inner.append(truncate_display(header_line, max_w))
         if subtitle:

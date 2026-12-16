@@ -25,9 +25,10 @@ Create `<PIPELINE_BINDING_PATH>` in `<WORKSPACE_ROOT>` (and add `.sync_staging/`
 ```json
 {
   "sync_mode": "standard",
-  "spec_doc_id": "<SPEC_DOC_ID>",
-  "tracker_sheet_id": "<TRACKER_SHEET_ID>",
-  "resources_ledger": "<RESOURCES_LEDGER_PATH>"
+  "cursor_path": ".sync_staging/pipeline_state.json",
+  "drive_deliverables_folder_id": "<DRIVE_FOLDER_ID>",
+  "dev_pipeline_doc_id": "<SPEC_DOC_ID>",
+  "build_tracker_sheet_id": "<TRACKER_SHEET_ID>"
 }
 ```
 
@@ -39,7 +40,7 @@ Create `<PIPELINE_BINDING_PATH>` in `<WORKSPACE_ROOT>` (and add `.sync_staging/`
    - If the revision changed, read the updated sections, apply any new requirements, and update `<PIPELINE_STATE_PATH>`.
 2. **Deliverable registration:**
    - Immediately after creating or modifying a script, document, figure, dataset, or report, record it in `<RESOURCES_LEDGER_PATH>` using an 8-column table:
-     `Resource ID | Relative Path | Type | Status | Last Updated | Purpose & Summary | Drive Link / File ID | Notes`
+     `Resource ID | Relative Path | Type | Status | Last Updated | Purpose & Callable Summary | Drive Link / File ID | Notes`
 3. **Closeout sync:**
    - Mirror new or updated rows from `<RESOURCES_LEDGER_PATH>` to `<TRACKER_SHEET_ID>` when remote sync is enabled.
    - Keep all synced notes and summaries free of em-dashes, en-dashes, and personal credentials.

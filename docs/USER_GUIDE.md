@@ -219,7 +219,10 @@ Choose one of the three canonical workspace modes when adding or working with a 
 1. **Download once:** Open Brightspace **Table of Contents** and click **Download** once to grab the full-course ZIP file.
 2. **Unzip locally on your PC:** Always extract the ZIP on your computer before uploading. Uploading the raw ZIP directly to Drive hits Gemini Web's **10 MB per-file Drive download limit** when Gemini tries to inspect it.
 3. **Drag and drop:** Drag the unzipped course folder into your Brightspace Google Drive folder.
-4. **Organize:** Open Gemini Web, paste the organizing instructions from `templates/gemini_skills/` (or your course schema rules) into the chat so Gemini knows the `sources/`, `pages/`, and `excluded_assessment` layout, point it to the uploaded Drive folder, and prompt: `"I am done, organize it"`.
+4. **Organize:** Open Gemini Web, paste the organizing prompt below into the chat, point it to the uploaded Drive folder, and send `"I am done, organize it"`:
+   ```text
+   Organize this Brightspace folder into sources/ (lectures, labs, readings) and pages/ (HTML content). Exclude graded quizzes, exams, Crowdmark, Mobius, WeBWorK, and /lti/ links, and keep sources/03-Discovery-Reports/ separate from primary files.
+   ```
    *(Trade-off: Running multi-step file organization solely in Gemini Web + Drive requires roughly **200 confirmation clicks** and takes about **13 minutes** of active clicking for a full-semester course.)*
 
 ---
@@ -290,7 +293,7 @@ Most students only need the local Brightspace Study Sync tools above. If you wan
 - **What it gives you:** Lets Gemini Web (`gemini.google.com`) read and edit a jailed local PC course or project folder alongside Google Drive in the same browser chat, spending zero Antigravity quota and avoiding Drive's 10 MB download limit.
 - **Copy-ready Antigravity setup prompt:**
   ```text
-  Check my Git, Node.js (18+), and Tailscale setup, clone FxckMcp into ~/.fxckmcp-app, enable Tailscale Funnel on port 9494, and configure silent 24/7 auto-start jailed strictly to my chosen study folder without --rotate-token. Follow docs/FXCKMCP_BRIDGE.md and verify with node fxckmcp.js status --port 9494.
+  Check my Git, Node.js (18+), and Tailscale setup, clone FxckMcp into ~/.fxckmcp-app, enable Tailscale Funnel on port 9494, and configure silent 24/7 auto-start jailed strictly to my chosen study folder without --rotate-token. Follow ~/.gemini/config/plugins/brightspace-study-sync/docs/FXCKMCP_BRIDGE.md and verify with node fxckmcp.js status --port 9494.
   ```
 - **Full guide:** Follow **[docs/FXCKMCP_BRIDGE.md](FXCKMCP_BRIDGE.md)** for Windows, macOS, and Linux setup, Safe Read-Only vs. Jailed Coding habits, and troubleshooting.
 
@@ -387,12 +390,26 @@ Use `"sync_mode": "brightspace_repo"` when working inside the main Brightspace L
 By default, CLI status tables and the Study Sources panel use neutral styling (`cat_compact` preset, `#1A73E8` panel accent, and explicit text labels beside every status marker). During `/setup` (or anytime from the CLI), you can choose Default (`cat_compact`), Compact (`minimal`), or Plain Mode (`plain` for ASCII-only `[OK]`/`[!]` markers with no mascot or emoji).
 
 <details>
-<summary>Under the hood (optional CLI commands)</summary>
+<summary>Optional: Customize CLI theme, accent color, or mascot outside Git</summary>
+
+Personal overrides are saved outside the repository (`~/.config/brightspace-study-sync/style.json` or `PLUGIN_DATA/style.json`) so plugin updates never overwrite them:
+
+```powershell
+# Windows (PowerShell)
+py -3 "$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\course_sync.py" style init --global
+py -3 "$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\course_sync.py" style preset minimal --global
+py -3 "$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\course_sync.py" style set panel.accent_hex "#1A73E8" --global
+```
 
 ```bash
-python scripts/course_sync.py style init --global
-python scripts/course_sync.py style preset minimal --global
-python scripts/course_sync.py style set panel.accent_hex "#RRGGBB" --global
+# macOS / Linux
+python3 ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py style init --global
+python3 ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py style preset minimal --global
+python3 ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py style set panel.accent_hex "#1A73E8" --global
 ```
+
+- **Presets:** `cat_compact` (default: cat banner with colored status dots), `minimal` (no mascot, tighter output), `plain` (Plain Mode: ASCII-only `[OK]`/`[!]` markers with no mascot or emoji, also offered during `/setup`).
+- **Environment flags:** `NO_COLOR=1`, `TERM=dumb`, `BSS_STYLE_PRESET`, `BSS_GLYPH_MODE=ascii|unicode|auto`.
+- **Custom mascot file:** Set `mascot_file` to a relative path inside your personal config directory (capped at 6 lines and 24 display columns; invalid or external paths fall back to the built-in cat).
 
 </details>

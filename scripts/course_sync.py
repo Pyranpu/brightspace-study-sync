@@ -3557,7 +3557,7 @@ def cmd_setup_check(args: argparse.Namespace) -> int:
         {"name": "Python CLI", "status": "ready", "detail": f"Python {sys.version_info.major}.{sys.version_info.minor}"},
         {"name": "Google Drive Profile", "status": "ready" if profile.get("drive_folder_id") else "warn", "detail": str(profile.get("drive_folder_name") or profile.get("drive_folder_id") or "No root folder saved yet")},
         {"name": "NotebookLM Default", "status": "ready" if profile.get("default_notebooklm_enabled", profile.get("notebooklm_enabled")) else "warn", "detail": f"Lock mode: {profile.get('default_lock_mode', profile.get('lock_mode', 'local_only'))}"},
-        {"name": "Style Reference", "status": "ready", "detail": f"Preset {style['preset']} (accent {style['panel']['accent_hex']})"},
+        {"name": "Display Theme", "status": "ready", "detail": f"Preset {style['preset']} (accent {style['panel']['accent_hex']})"},
         {"name": "Usage Monitor", "status": "ready" if (plugins_dir / "usage-monitor").is_dir() else "not_installed", "detail": "Sidebar quota & context monitor"},
         {"name": "agy-fast", "status": "ready" if (plugins_dir / "agy-fast").is_dir() else "not_installed", "detail": "Batched search, read, and edit helper"},
         {"name": "Notion Plugin", "status": "ready" if (plugins_dir / "notion").is_dir() else "not_installed", "detail": "Optional Master Semester Hub"},
@@ -3580,7 +3580,7 @@ def cmd_setup_check(args: argparse.Namespace) -> int:
         return 0
     banner = ui_style.render_banner("Brightspace Study Sync Setup", "Environment and companion plugin check", style)
     table = ui_style.render_table(rows, style)
-    footer = "> Next: Ask to check status, switch display style (Default, Compact, or Plain Mode), or link a course when ready."
+    footer = "> Next: Switch display style (Default, Compact, or Plain Mode), or link a course when ready."
     parts = [p for p in (banner, table, footer if style.get("show_footer", True) else "") if p]
     print(ui_style.sanitize_output("\n\n".join(parts), strip_ansi=bool(style.get("no_color"))))
     return 0
