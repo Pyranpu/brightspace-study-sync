@@ -228,7 +228,8 @@ class PipelineSyncTests(unittest.TestCase):
 
     def test_default_gdrive_export_temp_file_and_stdout_fallback(self) -> None:
         def _fake_file_run(cmd: list[str], **_kwargs: object) -> mock.Mock:
-            self.assertEqual(cmd[:4], ["gdrive", "readonly", "export", "doc-live-1"])
+            self.assertEqual(Path(cmd[0]).stem.lower(), "gdrive")
+            self.assertEqual(cmd[1:4], ["readonly", "export", "doc-live-1"])
             self.assertEqual(cmd[5:], ["--format", "txt"])
             Path(cmd[4]).write_text("Spec Rev: 2026-12-14.01\nPart A\n", encoding="utf-8")
             return mock.Mock(returncode=0, stdout="", stderr="")

@@ -8,6 +8,7 @@ from collections.abc import Callable
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -314,10 +315,11 @@ def parse_pipeline_doc_delta(
 
 
 def _default_gdrive_export(doc_id: str) -> str:
+    gdrive_bin = shutil.which("gdrive") or "gdrive"
     with tempfile.TemporaryDirectory() as tmpdir:
         out_file = Path(tmpdir) / "pipeline_export.txt"
         proc = subprocess.run(
-            ["gdrive", "readonly", "export", doc_id, str(out_file), "--format", "txt"],
+            [gdrive_bin, "readonly", "export", doc_id, str(out_file), "--format", "txt"],
             capture_output=True,
             text=True,
             encoding="utf-8",
