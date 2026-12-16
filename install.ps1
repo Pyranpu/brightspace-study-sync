@@ -343,6 +343,7 @@ if ($resolvedTarget -in @("claude", "both")) {
     $claudeRootPosix = ($ClaudePluginDir -replace '\\', '/').TrimEnd('/')
     $claudeUserDir = Join-Path $HOME ".claude"
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $quotedPy = if ($pyCmd -match '\s') { "`"$pyCmd`"" } else { $pyCmd }
 
     # Copy unified root skills + Claude-native skills + agents
     $skillsDst = Join-Path $claudeUserDir "skills"
@@ -361,7 +362,7 @@ if ($resolvedTarget -in @("claude", "both")) {
                     $txt = [IO.File]::ReadAllText($skillMd, [System.Text.Encoding]::UTF8)
                     $txt = $txt.Replace('${CLAUDE_PLUGIN_ROOT}', $claudeRootPosix)
                     if ($pyCmd -ne "python") {
-                        $txt = $txt.Replace('python "', "$pyCmd `"")
+                        $txt = $txt.Replace('python "', "$quotedPy `"")
                     }
                     [IO.File]::WriteAllText($skillMd, $txt, $utf8NoBom)
                 }
@@ -377,7 +378,7 @@ if ($resolvedTarget -in @("claude", "both")) {
             $content = [IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8)
             $content = $content.Replace('${CLAUDE_PLUGIN_ROOT}', $claudeRootPosix)
             if ($pyCmd -ne "python") {
-                $content = $content.Replace('python "', "$pyCmd `"")
+                $content = $content.Replace('python "', "$quotedPy `"")
             }
             [IO.File]::WriteAllText((Join-Path $agentsDst $_.Name), $content, $utf8NoBom)
         }

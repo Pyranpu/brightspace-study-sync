@@ -483,11 +483,14 @@ def resolve_pdf_candidates(
             continue
         if "{doi}" in tmpl and not doi:
             continue
-        formatted = tmpl.format(
-            doi=urllib.parse.quote(doi),
-            title=urllib.parse.quote(title),
-            email=urllib.parse.quote((email or "").strip()),
-        )
+        try:
+            formatted = tmpl.format(
+                doi=urllib.parse.quote(doi),
+                title=urllib.parse.quote(title),
+                email=urllib.parse.quote((email or "").strip()),
+            )
+        except (KeyError, ValueError, IndexError):
+            continue
         _add(str(ext.get("name") or "extension"), formatted)
 
     if offline:

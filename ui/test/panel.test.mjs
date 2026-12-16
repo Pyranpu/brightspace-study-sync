@@ -263,3 +263,12 @@ test("course without numeric semester code deduplicates All pill and includes lo
   const raw = fs.readFileSync(distHtmlPath, "utf8");
   assert.ok(raw.includes("local-bridge-badge"), "dist/panel.html must include local-bridge-badge");
 });
+
+test("panel.js wires studioType, options-object preset prompt, AF-3 status, and tutorial anchor", () => {
+  const panelJs = fs.readFileSync(path.resolve(__dirname, "../src/panel.js"), "utf8");
+  assert.ok(panelJs.includes("p.studioType ?? p.contentType"), "normalizeStudioPresets must read studioType");
+  assert.ok(panelJs.includes("cheatSheetMode: modeId"), "applyStudioPreset must pass options object");
+  assert.ok(panelJs.includes("evaluateAf3TrustBar(score, threshold)"), "renderAf3TrustBar must pass (score, threshold)");
+  assert.ok(panelJs.includes("res?.status"), "renderAf3TrustBar must read res.status");
+  assert.ok(panelJs.includes("step.anchor || step.target"), "renderTutorialStep must read step.anchor");
+});

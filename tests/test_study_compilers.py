@@ -244,6 +244,13 @@ class RepoInvariantsTests(unittest.TestCase):
 
         self.assertTrue(hasattr(pdf_slide_indexer, "__file__"))
 
+    def test_normalize_slide_manifest_reads_figures_and_figure_id(self) -> None:
+        manifest = {"figures": [{"figure_id": "fig_0001", "path": "fig1.png"}]}
+        normalized = csg._normalize_slide_manifest(manifest)
+        self.assertIn("fig_0001", normalized)
+        self.assertIn("SOURCE_IMAGE_1", normalized)
+        self.assertEqual(normalized["SOURCE_IMAGE_1"]["path"], "fig1.png")
+
 
 if __name__ == "__main__":
     unittest.main()

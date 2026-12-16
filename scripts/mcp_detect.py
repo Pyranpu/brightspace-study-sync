@@ -35,8 +35,10 @@ def default_config_paths(
     paths: list[Path] = []
     if workspace_dir is not None:
         paths.append(Path(workspace_dir) / ".agents" / "mcp_config.json")
+        paths.append(Path(workspace_dir) / ".mcp.json")
     paths.append(home / ".gemini" / "config" / "mcp_config.json")
     paths.append(home / ".gemini" / "antigravity" / "mcp_config.json")
+    paths.append(home / ".claude.json")
     return paths
 
 

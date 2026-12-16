@@ -3556,7 +3556,7 @@ def cmd_setup_check(args: argparse.Namespace) -> int:
     rows: list[dict[str, str]] = [
         {"name": "Python CLI", "status": "ready", "detail": f"Python {sys.version_info.major}.{sys.version_info.minor}"},
         {"name": "Google Drive Profile", "status": "ready" if profile.get("drive_folder_id") else "warn", "detail": str(profile.get("drive_folder_name") or profile.get("drive_folder_id") or "No root folder saved yet")},
-        {"name": "NotebookLM Default", "status": "ready" if profile.get("notebooklm_enabled") else "warn", "detail": f"Lock mode: {profile.get('lock_mode', 'local_only')}"},
+        {"name": "NotebookLM Default", "status": "ready" if profile.get("default_notebooklm_enabled", profile.get("notebooklm_enabled")) else "warn", "detail": f"Lock mode: {profile.get('default_lock_mode', profile.get('lock_mode', 'local_only'))}"},
         {"name": "Style Reference", "status": "ready", "detail": f"Preset {style['preset']} (accent {style['panel']['accent_hex']})"},
         {"name": "Usage Monitor", "status": "ready" if (plugins_dir / "usage-monitor").is_dir() else "not_installed", "detail": "Sidebar quota & context monitor"},
         {"name": "agy-fast", "status": "ready" if (plugins_dir / "agy-fast").is_dir() else "not_installed", "detail": "Batched search, read, and edit helper"},

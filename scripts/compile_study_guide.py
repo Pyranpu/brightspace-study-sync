@@ -688,6 +688,13 @@ def _normalize_slide_manifest(
                     key = str(entry.get("slot") or entry.get("id") or "")
                     if key:
                         mapping[key] = entry
+        if isinstance(slide_manifest.get("figures"), list):
+            for idx, entry in enumerate(slide_manifest["figures"], start=1):
+                if isinstance(entry, dict):
+                    fig_key = str(entry.get("figure_id") or entry.get("id") or "")
+                    if fig_key:
+                        mapping.setdefault(fig_key, entry)
+                    mapping.setdefault(f"SOURCE_IMAGE_{idx}", entry)
         for k, v in slide_manifest.items():
             if k.startswith("SOURCE_IMAGE_") and isinstance(v, (dict, str)):
                 mapping[k] = v if isinstance(v, dict) else {"path": v}

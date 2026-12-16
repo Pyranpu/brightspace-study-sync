@@ -10,7 +10,8 @@ from __future__ import annotations
 import argparse
 import base64
 import ctypes
-import ctypes.wintypes
+if sys.platform == "win32":
+    import ctypes.wintypes
 import hashlib
 import importlib.util
 import json
@@ -44,17 +45,18 @@ TABLE_COLUMNS = [
     "Notes",
 ]
 
-DEFAULT_TOKEN_PATH = Path.home() / ".config" / "global_sync" / "token.dpapi.json"
-DEFAULT_CLIENT_SECRET_PATH = Path.home() / ".config" / "global_sync" / "client_secret.json"
+DEFAULT_TOKEN_PATH = Path.home() / ".gemini" / "config" / "auth" / "token.dpapi.json"
+DEFAULT_CLIENT_SECRET_PATH = Path.home() / ".gemini" / "config" / "auth" / "client_secret.json"
 
 
-class _DataBlob(ctypes.Structure):
-    """Windows CryptoAPI DATA_BLOB structure."""
+if sys.platform == "win32":
+    class _DataBlob(ctypes.Structure):
+        """Windows CryptoAPI DATA_BLOB structure."""
 
-    _fields_ = [
-        ("cbData", ctypes.wintypes.DWORD),
-        ("pbData", ctypes.POINTER(ctypes.c_byte)),
-    ]
+        _fields_ = [
+            ("cbData", ctypes.wintypes.DWORD),
+            ("pbData", ctypes.POINTER(ctypes.c_byte)),
+        ]
 
 
 def _dpapi_protect(raw_bytes: bytes) -> bytes:

@@ -495,7 +495,7 @@ def try_copy_to_clipboard(text: str) -> bool:
     elif sys.platform == "darwin":
         candidates = [["pbcopy"]]
     else:
-        candidates = [["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]]
+        candidates = [["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]]
 
     for cmd in candidates:
         try:
@@ -503,12 +503,14 @@ def try_copy_to_clipboard(text: str) -> bool:
                 cmd,
                 input=text,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 capture_output=True,
                 timeout=5,
             )
             if proc.returncode == 0:
                 return True
-        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError, UnicodeEncodeError):
             continue
     return False
 

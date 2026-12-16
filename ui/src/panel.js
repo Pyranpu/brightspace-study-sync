@@ -892,13 +892,13 @@ function normalizeStudioPresets() {
     return STUDIO_PRESETS.map((p) => ({
       id: p.id ?? p.key,
       label: p.label ?? p.title ?? p.name ?? p.id,
-      contentType: p.contentType ?? p.content_type ?? p.type ?? "report",
+      contentType: p.studioType ?? p.contentType ?? p.content_type ?? p.type ?? "report",
     }));
   }
   return Object.entries(STUDIO_PRESETS || {}).map(([id, val]) => ({
     id,
     label: val?.label ?? val?.title ?? val?.name ?? id,
-    contentType: val?.contentType ?? val?.content_type ?? val?.type ?? "report",
+    contentType: val?.studioType ?? val?.contentType ?? val?.content_type ?? val?.type ?? "report",
   }));
 }
 
@@ -916,7 +916,11 @@ function applyStudioPreset(preset) {
   const courseCode = currentState?.config?.course_code || "";
   let promptText = "";
   if (typeof buildStudioPresetPrompt === "function") {
-    const built = buildStudioPresetPrompt(preset.id, modeId, courseCode);
+    const built = buildStudioPresetPrompt(preset.id, {
+      cheatSheetMode: modeId,
+      courseCode,
+      courseTitle: currentState?.config?.course_title || "",
+    });
     promptText = typeof built === "string" ? built : built?.prompt || "";
   }
   const maxChars = Number(STUDIO_PROMPT_MAX_CHARS) || 5000;
@@ -973,9 +977,11 @@ function renderAf3TrustBar() {
     els.af3ThresholdValue.textContent = `${threshold}%`;
   }
   if (typeof evaluateAf3TrustBar === "function") {
-    const res = evaluateAf3TrustBar(threshold);
-    if (els.af3ThresholdValue && res?.cls) {
-      els.af3ThresholdValue.className = `sync-tag ${res.cls}`;
+    const rawScore = currentState?.last_af3_score ?? currentState?.config?.af3_score;
+    const score = Number.isFinite(Number(rawScore)) ? Number(rawScore) : threshold;
+    const res = evaluateAf3TrustBar(score, threshold);
+    if (els.af3ThresholdValue && res?.status) {
+      els.af3ThresholdValue.className = `sync-tag ${res.status}`;
     }
     if (els.af3TrustReadout) {
       const label = res?.label || res?.status || res?.text || "";
@@ -1422,7 +1428,7 @@ function renderTutorialStep() {
     els.tutorialNextBtn.textContent = tutorialIndex === steps.length - 1 ? "Done" : "Next";
   }
 
-  const key = step.target || step.step || step.id || "";
+  const key = step.anchor || step.target || step.step || step.id || "";
   let target = key ? document.querySelector(`[data-tutorial-step="${key}"]`) : null;
   if (!target && step.selector) {
     target = document.querySelector(step.selector);
