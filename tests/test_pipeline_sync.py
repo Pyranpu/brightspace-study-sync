@@ -244,6 +244,74 @@ class PipelineSyncTests(unittest.TestCase):
             text_out = pipeline_sync._default_gdrive_export("doc-live-2")
         self.assertEqual(text_out, "Spec Rev: stdout-1\n")
 
+    def test_iterate_handoff_and_boundary_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            active = root / "active"
+            outside = root / "outside"
+            active.mkdir()
+            outside.mkdir()
+
+            rc_blocked = pipeline_sync.main(
+                [
+                    "iterate",
+                    "--workspace",
+                    str(outside),
+                    "--active-workspace",
+                    str(active),
+                    "--comments",
+                    "Should fail",
+                ]
+            )
+            self.assertEqual(rc_blocked, 2)
+            self.assertFalse((outside / ".sync_staging" / "handoff.md").exists())
+
+            pipeline_sync.save_pipeline_binding(active, doc_id="doc-iter", sheet_id="sheet-iter")
+            pipeline_sync.save_pipeline_state(
+                active, {"spec_rev": "v5.0", "modules": {}, "last_synced_utc": None, "last_error": None}
+            )
+            res = pipeline_sync.write_iteration_handoff(
+                active,
+                comments="Refine \u2014 Part A summary",
+                checks_output="10 tests passed",
+                triggers="`/plan`, \"/ponytail-review\"",
+                include_git_diff=False,
+            )
+            self.assertTrue(res["ok"])
+            self.assertFalse(res["git_diff_included"])
+            handoff_txt = Path(res["handoff_path"]).read_text(encoding="utf-8")
+            self.assertIn("Spec Rev: v5.0", handoff_txt)
+            self.assertIn("Requested Bare Triggers: /plan /ponytail-review", handoff_txt)
+            self.assertIn("10 tests passed", handoff_txt)
+            self.assertNotIn("\u2014", handoff_txt)
+            self.assertTrue(Path(res["payload_path"]).is_file())
+            ledger_txt = Path(res["ledger_path"]).read_text(encoding="utf-8")
+            self.assertIn("handoff | rev=v5.0", ledger_txt)
+
+    def test_read_iteration_response_sanitizes_and_handles_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            wdir = Path(tmp)
+            missing = pipeline_sync.read_iteration_response(wdir)
+            self.assertFalse(missing["ok"])
+            self.assertTrue(missing["approval_required"])
+
+            resp_path = wdir / ".sync_staging" / "response.md"
+            resp_path.parent.mkdir(parents=True, exist_ok=True)
+            resp_path.write_text(
+                "```markdown\nUse `/plan` and \"/ponytail-review\" with `@match-my-writing-style` \u2014 cleanly.\n```\n",
+                encoding="utf-8",
+            )
+            res = pipeline_sync.read_iteration_response(wdir)
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["approval_required"])
+            self.assertEqual(
+                res["response_text"],
+                "Use /plan and /ponytail-review with @match-my-writing-style ,  cleanly.",
+            )
+            self.assertNotIn("\u2014", res["response_text"])
+            ledger_txt = (wdir / ".sync_staging" / "session_ledger.md").read_text(encoding="utf-8")
+            self.assertIn("response | rev=untracked | source=response.md", ledger_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -140,8 +140,10 @@ def default_gemini_state(ponytail_installed: bool | None = None) -> dict[str, An
     }
 
 
-def _normalize_state_dict(raw: Any) -> dict[str, Any]:
-    base = default_gemini_state()
+def _normalize_state_dict(
+    raw: Any, ponytail_installed: bool | None = None
+) -> dict[str, Any]:
+    base = default_gemini_state(ponytail_installed=ponytail_installed)
     if not isinstance(raw, dict):
         return base
     mode = str(raw.get("session_mode") or "continue").strip()
@@ -164,14 +166,17 @@ def _course_config_exists(workspace_dir: Path) -> bool:
     return (workspace_dir / "course_config.json").is_file()
 
 
-def load_gemini_state(workspace_dir: Path) -> dict[str, Any]:
+def load_gemini_state(
+    workspace_dir: Path, ponytail_installed: bool | None = None
+) -> dict[str, Any]:
     """Load persisted Gemini web state from course_config.json or .brightspace-sync/."""
     wdir = Path(workspace_dir).expanduser()
     if _course_config_exists(wdir):
         config, _ = load_course_state(wdir)
         sync_cfg = config.get("sync", {}) if isinstance(config, dict) else {}
         return _normalize_state_dict(
-            sync_cfg.get("gemini_web") if isinstance(sync_cfg, dict) else None
+            sync_cfg.get("gemini_web") if isinstance(sync_cfg, dict) else None,
+            ponytail_installed=ponytail_installed,
         )
     fallback_path = wdir / FALLBACK_STATE_REL_PATH
     if fallback_path.is_file():
@@ -179,8 +184,8 @@ def load_gemini_state(workspace_dir: Path) -> dict[str, Any]:
             raw = json.loads(fallback_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             raw = {}
-        return _normalize_state_dict(raw)
-    return default_gemini_state()
+        return _normalize_state_dict(raw, ponytail_installed=ponytail_installed)
+    return default_gemini_state(ponytail_installed=ponytail_installed)
 
 
 def save_gemini_state(workspace_dir: Path, updates: dict[str, Any]) -> dict[str, Any]:

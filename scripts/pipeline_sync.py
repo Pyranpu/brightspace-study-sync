@@ -28,6 +28,9 @@ PIPELINE_STATE_REL_PATH = Path(".sync_staging") / "pipeline_state.json"
 LEGACY_TXT_REL_PATH = Path(".sync_staging") / "last_pipeline_rev.txt"
 LEGACY_JSON_REL_PATH = Path(".sync_staging") / "last_style_pipeline_rev.json"
 PAYLOAD_REL_PATH = Path(".sync_staging") / "drive_sync_payload.md"
+HANDOFF_REL_PATH = Path(".sync_staging") / "handoff.md"
+RESPONSE_REL_PATH = Path(".sync_staging") / "response.md"
+LEDGER_REL_PATH = Path(".sync_staging") / "session_ledger.md"
 
 _SPEC_REV_RE = re.compile(r"(?im)^\s*(?:[-*#>]+\s*)?Spec\s+Rev(?:\s*[:=]\s*|\s+)([A-Za-z0-9._-]+)")
 _MOD_REV_RE = re.compile(r"(?m)\b(MOD-\d{2,3})\s*[:=]\s*([A-Za-z0-9._-]+)")
@@ -35,6 +38,10 @@ _PART_B_HEADER_RE = re.compile(r"(?im)^\s*(?:#{1,6}\s+PART\s+B\b|PART\s+B\s*(?:[
 _PART_B_INVARIANT_RE = re.compile(r"(?i)\bpart\s+b\s+(?:invariant|change|update|modified)\b")
 _RETRYABLE_ERR_RE = re.compile(
     r"(?i)(?:\b403\b|\b429\b|rate\s*limit|quota|SEC_E_UNTRUSTED_ROOT|schannel|SSL|timed?\s*out|temporarily\s+unavailable)"
+)
+_OUTER_FENCE_RE = re.compile(r"^\s*```[A-Za-z0-9_-]*\s*\r?\n([\s\S]*?)\r?\n```\s*$")
+_WRAPPED_TRIGGER_RE = re.compile(
+    r"(?:`|\x22|')([/@][A-Za-z0-9][A-Za-z0-9_:-]*)(?:`|\x22|')"
 )
 
 
@@ -376,6 +383,158 @@ def write_drive_sync_payload(
     return out_path
 
 
+def _capture_git_diff_stat(wdir: Path) -> str:
+    """Return stripped `git diff --stat` output, or empty string on error."""
+    try:
+        proc = subprocess.run(
+            ["git", "diff", "--stat"],
+            cwd=str(wdir),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if proc.returncode != 0:
+        return ""
+    return proc.stdout.strip()
+
+
+def _sanitize_response_text(raw: str) -> str:
+    """Strip outer code fences, unwrap bare triggers, and remove em/en dashes."""
+    text = str(raw or "").strip()
+    fence_match = _OUTER_FENCE_RE.match(text)
+    if fence_match:
+        text = fence_match.group(1).strip()
+    text = _WRAPPED_TRIGGER_RE.sub(r"\1", text)
+    return _sanitize_no_dashes(text)
+
+
+def _append_session_ledger(wdir: Path, entry: str) -> Path:
+    """Append a 1-line timestamped entry to .sync_staging/session_ledger.md."""
+    ledger_path = Path(wdir).expanduser() / LEDGER_REL_PATH
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    clean_entry = " ".join(_sanitize_no_dashes(entry).splitlines()).strip()
+    line = f"- {utc_now_iso()} | {clean_entry}\n"
+    with ledger_path.open("a", encoding="utf-8") as fh:
+        fh.write(line)
+    return ledger_path
+
+
+def write_iteration_handoff(
+    workspace_dir: Path,
+    *,
+    comments: str = "",
+    checks_output: str = "",
+    triggers: str = "",
+    include_git_diff: bool = True,
+    spec_rev: str = "",
+) -> dict[str, Any]:
+    """Bundle handoff context into .sync_staging/handoff.md and drive_sync_payload.md."""
+    wdir = Path(workspace_dir).expanduser()
+    binding = load_pipeline_binding(wdir)
+    cursor = load_pipeline_state(wdir)
+    active_rev = str(spec_rev or cursor.get("spec_rev") or "untracked").strip()
+    diff_stat = _capture_git_diff_stat(wdir) if include_git_diff else ""
+
+    raw_triggers = [t.strip() for t in str(triggers or "").split(",") if t.strip()]
+    bare_triggers = " ".join(_WRAPPED_TRIGGER_RE.sub(r"\1", t) for t in raw_triggers)
+    clean_comments = _sanitize_no_dashes(comments.strip() or "No comments provided.")
+    clean_checks = _sanitize_no_dashes(checks_output.strip())
+
+    lines = [
+        "# Iteration Handoff",
+        "",
+        f"- Workspace: {wdir.name} ({binding['workspace_kind']})",
+        f"- Spec Rev: {active_rev}",
+        f"- Dev Pipeline Doc ID: {binding['dev_pipeline_doc_id'] or 'unset'}",
+    ]
+    if bare_triggers:
+        lines.append(f"- Requested Bare Triggers: {bare_triggers}")
+    lines.extend(["", "## Feedback / Goal", clean_comments])
+    if diff_stat:
+        lines.extend(["", "## Git Diff Stat", "```text", _sanitize_no_dashes(diff_stat), "```"])
+    if clean_checks:
+        lines.extend(["", "## Checks Output", "```text", clean_checks, "```"])
+    lines.extend(
+        [
+            "",
+            "## Next Step",
+            "Update LIVE_INBOX / Spec Rev in the bound Dev Pipeline Doc, or write the refined prompt to .sync_staging/response.md (keep all /commands and @mentions bare).",
+        ]
+    )
+
+    handoff_path = wdir / HANDOFF_REL_PATH
+    handoff_path.parent.mkdir(parents=True, exist_ok=True)
+    handoff_path.write_text("\n".join(lines).strip() + "\n", encoding="utf-8")
+
+    payload_path = write_drive_sync_payload(
+        wdir,
+        summary=clean_comments,
+        status_note="Iteration handoff packaged in .sync_staging/handoff.md",
+        spec_rev=active_rev,
+    )
+    ledger_path = _append_session_ledger(
+        wdir,
+        f"handoff | rev={active_rev} | git_diff={bool(diff_stat)} | {clean_comments[:80]}",
+    )
+    return {
+        "ok": True,
+        "handoff_path": str(handoff_path),
+        "payload_path": str(payload_path),
+        "ledger_path": str(ledger_path),
+        "spec_rev": active_rev,
+        "git_diff_included": bool(diff_stat),
+    }
+
+
+def read_iteration_response(
+    workspace_dir: Path,
+    *,
+    response_file: str | None = None,
+) -> dict[str, Any]:
+    """Read and sanitize .sync_staging/response.md (or custom path) behind an approval gate."""
+    wdir = Path(workspace_dir).expanduser()
+    cursor = load_pipeline_state(wdir)
+    if response_file:
+        candidate = Path(response_file).expanduser()
+        target = candidate if candidate.is_absolute() else wdir / candidate
+    else:
+        target = wdir / RESPONSE_REL_PATH
+
+    if not target.is_file():
+        return {
+            "ok": False,
+            "error": f"No response found at {target}",
+            "response_path": str(target),
+            "approval_required": True,
+        }
+
+    raw = target.read_text(encoding="utf-8", errors="replace")
+    if not raw.strip():
+        return {
+            "ok": False,
+            "error": f"No response found at {target}",
+            "response_path": str(target),
+            "approval_required": True,
+        }
+
+    clean = _sanitize_response_text(raw)
+    _append_session_ledger(
+        wdir,
+        f"response | rev={cursor.get('spec_rev') or 'untracked'} | source={target.name}",
+    )
+    return {
+        "ok": True,
+        "response_path": str(target),
+        "response_text": clean,
+        "spec_rev": cursor.get("spec_rev", ""),
+        "approval_required": True,
+    }
+
+
 def pull_pipeline(
     workspace_dir: Path,
     *,
@@ -541,6 +700,34 @@ def cmd_write_payload(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_iterate(args: argparse.Namespace) -> int:
+    wdir = _guard_or_exit(args)
+    if wdir is None:
+        return 2
+    result = write_iteration_handoff(
+        wdir,
+        comments=args.comments,
+        checks_output=args.checks_output,
+        triggers=args.triggers,
+        include_git_diff=not bool(args.no_git_diff),
+        spec_rev=args.spec_rev,
+    )
+    _emit_json(result)
+    return 0
+
+
+def cmd_read_response(args: argparse.Namespace) -> int:
+    wdir = _guard_or_exit(args)
+    if wdir is None:
+        return 2
+    result = read_iteration_response(
+        wdir,
+        response_file=args.response_file or None,
+    )
+    _emit_json(result)
+    return 0
+
+
 def _add_write_guard_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--workspace", "--workspace-dir", dest="workspace", default=".")
     parser.add_argument("--active-workspace", default="", help="Override active workspace root")
@@ -580,6 +767,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_pay.add_argument("--status-note", default="", help="Technical status note")
     p_pay.add_argument("--spec-rev", default="", help="Explicit Spec Rev override")
     p_pay.set_defaults(func=cmd_write_payload)
+
+    p_iter = sub.add_parser("iterate", help="Bundle handoff context into .sync_staging/handoff.md")
+    _add_write_guard_args(p_iter)
+    p_iter.add_argument("--comments", default="", help="Feedback or iteration goal")
+    p_iter.add_argument("--checks-output", default="", help="Recent test or check output")
+    p_iter.add_argument("--triggers", default="", help="Comma-separated bare triggers")
+    p_iter.add_argument("--no-git-diff", action="store_true", help="Skip git diff --stat")
+    p_iter.add_argument("--spec-rev", default="", help="Explicit Spec Rev override")
+    p_iter.set_defaults(func=cmd_iterate)
+
+    p_resp = sub.add_parser("read-response", help="Read and sanitize .sync_staging/response.md")
+    _add_write_guard_args(p_resp)
+    p_resp.add_argument("--response-file", default="", help="Optional custom response path")
+    p_resp.set_defaults(func=cmd_read_response)
 
     return parser
 
