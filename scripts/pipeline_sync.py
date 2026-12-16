@@ -93,35 +93,48 @@ def _normalize_binding(raw: Any, default_type: str) -> dict[str, str]:
     }
 
 
+def _read_json_dict(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+        return loaded if isinstance(loaded, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
 def load_pipeline_binding(workspace_dir: Path) -> dict[str, Any]:
-    """Load persistent pipeline bindings from course_config.json or gemini_state.json."""
+    """Load persistent pipeline bindings from course_config.json, gemini_state.json, or .sync_staging/pipeline_binding.json."""
     wdir = Path(workspace_dir).expanduser()
     kind = detect_workspace_kind(wdir)
+    staging_binding_path = wdir / ".sync_staging" / "pipeline_binding.json"
     if kind == "course":
         cfg_path = wdir / "course_config.json"
-        config: dict[str, Any] = {}
-        try:
-            loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                config = loaded
-        except (OSError, json.JSONDecodeError):
-            config = {}
+        config = _read_json_dict(cfg_path)
         sync_cfg = config.get("sync", {})
         raw_pipe = sync_cfg.get("pipeline") if isinstance(sync_cfg, dict) else None
         binding = _normalize_binding(raw_pipe, "course")
         source_file = str(cfg_path)
+        if not binding["dev_pipeline_doc_id"] and not binding["build_tracker_sheet_id"]:
+            staging_raw = _read_json_dict(staging_binding_path)
+            if staging_raw:
+                binding = _normalize_binding(staging_raw, "course")
+                source_file = str(staging_binding_path)
+            else:
+                state_raw = _read_json_dict(wdir / GEMINI_STATE_REL_PATH)
+                if isinstance(state_raw.get("pipeline"), dict):
+                    binding = _normalize_binding(state_raw.get("pipeline"), "course")
+                    source_file = str(wdir / GEMINI_STATE_REL_PATH)
     else:
         state_path = wdir / GEMINI_STATE_REL_PATH
-        raw_state: dict[str, Any] = {}
-        if state_path.is_file():
-            try:
-                loaded = json.loads(state_path.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    raw_state = loaded
-            except (OSError, json.JSONDecodeError):
-                raw_state = {}
+        raw_state = _read_json_dict(state_path)
         binding = _normalize_binding(raw_state.get("pipeline"), "project")
         source_file = str(state_path)
+        if not binding["dev_pipeline_doc_id"] and not binding["build_tracker_sheet_id"]:
+            staging_raw = _read_json_dict(staging_binding_path)
+            if staging_raw:
+                binding = _normalize_binding(staging_raw, "project")
+                source_file = str(staging_binding_path)
     return {
         "workspace_kind": kind,
         "binding_file": source_file,

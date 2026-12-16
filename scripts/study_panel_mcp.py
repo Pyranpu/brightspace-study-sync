@@ -454,8 +454,19 @@ def build_state(
 ) -> dict[str, Any]:
     """Load discovered courses, workspace scope, companion status, and course state."""
     root = resolve_courses_root(courses_root)
+    if courses_root is None and root == (Path.home() / "Documents" / "Brightspace-Courses"):
+        profile_root = str(load_user_profile().get("courses_root") or "").strip()
+        if profile_root:
+            cand_root = Path(profile_root).expanduser()
+            if cand_root.is_dir():
+                root = cand_root
     requested = Path(course_dir).expanduser() if course_dir else None
-    courses = discover_courses(root, requested)
+    workspace_course = None
+    if requested is None and workspace_dir:
+        cand_ws = Path(workspace_dir).expanduser()
+        if (cand_ws / "course_config.json").is_file():
+            workspace_course = cand_ws
+    courses = discover_courses(root, requested or workspace_course)
     companions = detect_companion_plugins(Path(plugins_root) if plugins_root else None)
     bridge_probe = probe_local_bridge()
     local_bridge = {"available": bool(bridge_probe.get("available")), "port": int(bridge_probe.get("port", 9494))}
@@ -473,6 +484,8 @@ def build_state(
         if not (requested / "course_config.json").is_file():
             raise FileNotFoundError(f"course_config.json not found in {requested}")
         selected = requested
+    elif workspace_course is not None:
+        selected = workspace_course
     elif courses:
         discovered_by_resolved = {
             str(Path(c["course_dir"]).resolve()): Path(c["course_dir"]) for c in courses

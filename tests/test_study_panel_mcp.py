@@ -807,6 +807,24 @@ class StudyPanelMcpTests(unittest.TestCase):
                 })["result"]
                 self.assertTrue(bad_res.get("isError"), f"Expected error for {bad_args}")
 
+    def test_workspace_dir_course_outside_courses_root_takes_precedence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            courses_dir = root / "courses"
+            courses_dir.mkdir()
+            other_course = _make_course_fixture(courses_dir, "ITD7100")
+            paper_dir = _make_course_fixture(root / "projects", "UNSAT2027")
+            profile_path = root / "profile.json"
+            profile_path.write_text(
+                json.dumps({"courses_root": str(courses_dir), "last_course_dir": str(other_course)}),
+                encoding="utf-8",
+            )
+            with mock.patch.dict(os.environ, {"BRIGHTSPACE_PROFILE_PATH": str(profile_path)}):
+                state = spm.build_state(workspace_dir=str(paper_dir))
+                self.assertEqual(Path(state["course_dir"]).resolve(), paper_dir.resolve())
+                self.assertEqual(state["config"]["course_code"], "UNSAT2027")
+                self.assertEqual(Path(state["courses_root"]).resolve(), courses_dir.resolve())
+
 
 if __name__ == "__main__":
     unittest.main()

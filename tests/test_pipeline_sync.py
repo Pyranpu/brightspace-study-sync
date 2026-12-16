@@ -337,6 +337,31 @@ class PipelineSyncTests(unittest.TestCase):
             )
             self.assertEqual(rc_allowed, 0)
 
+    def test_course_workspace_falls_back_to_sync_staging_pipeline_binding(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            wdir = Path(tmp) / "UNSAT2027"
+            wdir.mkdir()
+            (wdir / "course_config.json").write_text(
+                json.dumps({"course_code": "UNSAT2027", "sync": {"notebooklm": {"enabled": True}}}),
+                encoding="utf-8",
+            )
+            staging = wdir / ".sync_staging"
+            staging.mkdir()
+            (staging / "pipeline_binding.json").write_text(
+                json.dumps(
+                    {
+                        "sync_mode": "standard",
+                        "dev_pipeline_doc_id": "doc-unsat-1",
+                        "build_tracker_sheet_id": "sheet-unsat-1",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            binding = pipeline_sync.load_pipeline_binding(wdir)
+            self.assertEqual(binding["workspace_kind"], "course")
+            self.assertEqual(binding["dev_pipeline_doc_id"], "doc-unsat-1")
+            self.assertEqual(binding["build_tracker_sheet_id"], "sheet-unsat-1")
+
 
 if __name__ == "__main__":
     unittest.main()
