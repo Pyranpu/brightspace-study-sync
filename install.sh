@@ -3,6 +3,7 @@ set -euo pipefail
 
 TARGET="${BRIGHTSPACE_INSTALL_TARGET:-antigravity}"
 REF="${BRIGHTSPACE_INSTALL_REF:-main}"
+COURSES_ROOT="${BRIGHTSPACE_COURSES_ROOT:-}"
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --target)
@@ -29,8 +30,20 @@ while [ "$#" -gt 0 ]; do
       REF="${1#*=}"
       shift
       ;;
+    --courses-root)
+      if [ "$#" -lt 2 ]; then
+        echo "Error: --courses-root requires a directory path." >&2
+        exit 1
+      fi
+      COURSES_ROOT="$2"
+      shift 2
+      ;;
+    --courses-root=*)
+      COURSES_ROOT="${1#*=}"
+      shift
+      ;;
     -h|--help)
-      echo "Usage: install.sh [--target antigravity|claude|both] [--ref main|v0.7.1]"
+      echo "Usage: install.sh [--target antigravity|claude|both] [--ref main|v0.7.1] [--courses-root <path>]"
       exit 0
       ;;
     *)
@@ -279,7 +292,21 @@ EOF
   fi
 fi
 
-STARTER_DIR="${HOME}/Documents/Brightspace-Courses"
+STARTER_DIR="${COURSES_ROOT}"
+if [ -z "${STARTER_DIR}" ] && [ -f "${HOME}/.brightspace-study-sync/profile.json" ]; then
+  STARTER_DIR="$("${PY_CMD}" - "${HOME}/.brightspace-study-sync/profile.json" <<'EOF'
+import json, sys
+from pathlib import Path
+try:
+    print(str(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")).get("courses_root") or "").strip())
+except Exception:
+    print("")
+EOF
+)"
+fi
+if [ -z "${STARTER_DIR}" ]; then
+  STARTER_DIR="${HOME}/Documents/Brightspace-Courses"
+fi
 mkdir -p "${STARTER_DIR}"
 
 SKILL_SEARCH_DIR="${PLUGIN_DIR}/skills"

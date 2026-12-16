@@ -1,6 +1,7 @@
 param(
     [string]$Target = "",
-    [string]$Ref = ""
+    [string]$Ref = "",
+    [string]$CoursesRoot = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -400,7 +401,22 @@ if ($resolvedTarget -in @("claude", "both")) {
     }
 }
 
-$StarterDir = Join-Path $HOME "Documents\Brightspace-Courses"
+$StarterDir = if ($CoursesRoot -and $CoursesRoot.Trim()) {
+    $CoursesRoot.Trim()
+} elseif ($env:BRIGHTSPACE_COURSES_ROOT -and $env:BRIGHTSPACE_COURSES_ROOT.Trim()) {
+    $env:BRIGHTSPACE_COURSES_ROOT.Trim()
+} else {
+    $profileJson = Join-Path $HOME ".brightspace-study-sync\profile.json"
+    $fromProfile = ""
+    if (Test-Path -LiteralPath $profileJson) {
+        try {
+            $fromProfile = [string]((Get-Content -LiteralPath $profileJson -Raw -Encoding UTF8 | ConvertFrom-Json).courses_root)
+        } catch {
+            $fromProfile = ""
+        }
+    }
+    if ($fromProfile -and $fromProfile.Trim()) { $fromProfile.Trim() } else { Join-Path $HOME "Documents\Brightspace-Courses" }
+}
 New-Item -ItemType Directory -Force -Path $StarterDir | Out-Null
 
 $skillSearchDir = if ($resolvedTarget -in @("antigravity", "both")) {

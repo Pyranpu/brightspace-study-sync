@@ -825,6 +825,21 @@ class StudyPanelMcpTests(unittest.TestCase):
                 self.assertEqual(state["config"]["course_code"], "UNSAT2027")
                 self.assertEqual(Path(state["courses_root"]).resolve(), courses_dir.resolve())
 
+    def test_build_state_uses_profile_courses_root_when_env_unset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            custom_courses = root / "D_Courses"
+            cdir = _make_course_fixture(custom_courses, "CVG5314")
+            profile_path = root / "profile.json"
+            profile_path.write_text(
+                json.dumps({"courses_root": str(custom_courses)}),
+                encoding="utf-8",
+            )
+            with mock.patch.dict(os.environ, {"BRIGHTSPACE_PROFILE_PATH": str(profile_path), "BRIGHTSPACE_COURSES_ROOT": ""}):
+                state = spm.build_state()
+                self.assertEqual(Path(state["courses_root"]).resolve(), custom_courses.resolve())
+                self.assertEqual(Path(state["course_dir"]).resolve(), cdir.resolve())
+
 
 if __name__ == "__main__":
     unittest.main()
