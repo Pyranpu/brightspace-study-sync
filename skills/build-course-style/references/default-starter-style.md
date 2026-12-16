@@ -10,7 +10,8 @@ Use this starter guide whenever no custom Style Card (`style-guides/*.md`) or pe
 
 ## 2. Figures / Charts (Lab Plots, Data Visuals, and Diagrams)
 - **Clear Axes and Units:** Label every horizontal and vertical axis with the quantity name and physical unit in brackets or parentheses (for example, `Time (s)` or `Stress [kPa]`).
-- **Colorblind-Safe Palettes:** Use high-contrast, colorblind-safe palettes (such as Okabe-Ito or Viridis) and pair color with distinct line styles or marker shapes so grayscale prints remain readable.
+- **Colorblind-Safe Palettes & High Contrast:** Ban adjacent warm hues (such as orange and amber) in multi-state plots. Default to high-contrast, colorblind-safe progressions (`#005A9C` Cobalt Blue, `#009E73` Teal-Green, `#B2182B` Crimson) with neutral dark gray (`#555555`) open/filled scatter markers and distinct line styles (`solid`, `dashed`, `dash-dot`) so grayscale prints remain readable.
+- **Exact Print-Width Sizing & Font Scaling:** Build paper figures directly to exact single-column (`80-85 mm`) or two-column (`170-180 mm`) widths at `300-600 DPI` with axis, tick, and legend fonts scaled to match body text.
 - **High Data-Ink Ratio:** Keep gridlines light, place legends cleanly outside curves and reference lines, and remove decorative 3D effects, drop shadows, gradient fills, and chartjunk.
 - **Direct Takeaways:** Give each figure a clear caption stating what is plotted and why the pattern matters.
 
@@ -29,6 +30,7 @@ Use this starter guide whenever no custom Style Card (`style-guides/*.md`) or pe
 - **Clear Heading Hierarchy:** Use true document styles (`Heading 1`, `Heading 2`, `Normal`, `Caption`) with consistent sizing, spacing before/after paragraphs, and Title Case headings instead of manual bold-line hacks.
 - **Readable Line Spacing and Length:** Use comfortable line spacing (`1.15` to `1.3` for body text) and readable margins so paragraphs scan cleanly without cramped walls of text.
 - **Proper Typographic Marks:** Use curly quotation marks, proper minus signs (`-` or Unicode minus in equations), and standard hyphens/parentheses; avoid underlining text for emphasis (reserve bold or italics for selective emphasis).
+- **Automated Visual & Whitespace QA:** Run `scripts/check_docx_visual_qa.py` (`--columns 1` for single-column reports, `--columns 2` for two-column papers and cheat sheets) on exported PDFs/DOCXs to catch trailing whitespace gaps and lopsided columns before finalizing.
 
 ## 6. Flashcards (NotebookLM-First + Anki Fallback)
 Route flashcards to **NotebookLM** (`/notebook-studio`) by default so generation runs on NotebookLM's separate compute quota. Only suggest Anki (`/study-sets`) if NotebookLM sync hits trouble and flashcards are still needed, if the active session runs on Claude, or if the student explicitly asks for an Anki deck.

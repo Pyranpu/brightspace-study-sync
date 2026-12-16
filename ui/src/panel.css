@@ -1291,6 +1291,23 @@ textarea:focus {
   color: var(--text-secondary);
 }
 
+.zip-import-zone {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+}
+
+body.standalone-mode .hub-shell {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+body.standalone-mode #gemini-btn,
+body.standalone-mode #gemini-drawer,
+body.standalone-mode #custom-chat-bar,
+body.standalone-mode #pin-context-btn {
+  display: none !important;
+}
+
 .watchdog-row {
   font-size: 11.5px;
   color: var(--text-secondary);

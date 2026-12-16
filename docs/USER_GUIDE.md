@@ -27,6 +27,8 @@ This guide explains all 9 shipped modules in Brightspace Study Sync, how to pick
 
 ## Choose Your Workspace Mode
 
+Start with **Path 1: Browser-First Standalone** (`127.0.0.1:9495` + free Gemini Web + NotebookLM, optional FxckMcp) if you do not use Antigravity or a paid Student Plan, or **Path 2: Extended Free-Tier Setup** if you run Antigravity/Claude Code alongside Gemini Web.
+
 | Workspace Mode | Best For | Speed & Friction | Quota & Limits |
 | :--- | :--- | :--- | :--- |
 | **Local + Online (Hybrid)** *(Recommended)* | First-time setup, bulk Brightspace ZIP sorting, Drive/NotebookLM sync, and optional 24/7 FxckMcp Dual-Access Gemini Web | Automated in seconds; zero confirmation clicks for local reads with optional FxckMcp (50 MB body limit, ~91% gzip) | Uses Antigravity for setup/heavy builds; **zero Antigravity quota** for daily reading/drafting via optional [FxckMcp Bridge](FXCKMCP_BRIDGE.md) |
@@ -266,7 +268,7 @@ python scripts/course_sync.py deep-research --course-dir "<COURSE_DIR>" --topic 
 
 To keep weekly Antigravity quotas healthy while still getting fast local builds, run a 4-step daily loop between Gemini Web and Antigravity:
 
-1. **Plan & Stage in Gemini Web (Cap at 80% Context):** Scope your task, review course files, or write study notes inside Gemini Web (using optional FxckMcp to stage specs into `.sync_staging/` if enabled). Stop adding new tasks to a Gemini planning chat once it reaches roughly **80% of its context window** so handoffs stay crisp.
+1. **Plan & Stage in Gemini Web (Cap at 80% Context):** Scope your task, review course files, or write study notes inside Gemini Web (using FxckMcp across standard Gemini Web chats, or native local folders alongside FxckMcp inside Gemini Task chats, to stage specs into `.sync_staging/`). Stop adding new tasks to a Gemini planning chat once it reaches roughly **80% of its context window** so handoffs stay crisp.
 2. **Copy the Locked Line-1 Handoff Prompt:** Have Gemini Web emit one copy-ready Antigravity prompt with any slash commands (`/plan`, `/setupfull`, etc.) or `@` mentions (`@plugin`, `@file`) placed **strictly on Line 1**, and the task body starting on Line 2.
 3. **Run Deterministic Local Builds in Antigravity:** Paste the prompt into Antigravity to execute file sorting, Anki pushes, `compile_study_guide.py` builds, Zotero XML sync, or unit tests cleanly on your PC.
 4. **Return & Refresh:** Copy Antigravity's completion summary back into Gemini Web so it can log lessons learned and update your pipeline tracker via `learn` and `dev-pipeline-sync`.
@@ -290,7 +292,8 @@ Protect your quotas, your privacy, and your academic standing with these five ru
 Most students only need the local Brightspace Study Sync tools above. If you want extra automation, pick either (or both) of these two independent opt-in tracks:
 
 ### Upgrade A: 24/7 Local PC Bridge for Gemini Web (Optional FxckMcp, ~2 min, Zero Google Cloud Setup)
-- **What it gives you:** Lets Gemini Web (`gemini.google.com`) read and edit a jailed local PC course or project folder alongside Google Drive in the same browser chat, spending zero Antigravity quota and avoiding Drive's 10 MB download limit.
+- **What it gives you:** Lets **standard Gemini Web chats** (`gemini.google.com`) read and edit a jailed local PC course or project folder alongside Google Drive in the same browser chat, spending zero Antigravity quota and avoiding Drive's 10 MB download limit. (Gemini Task chats can also connect local folders natively for ad-hoc reads outside the jail, visual binary QA, and direct Drive transfers, while FxckMcp remains the 24/7 bridge for standard chats, structured Git, and Rust-accelerated search.)
+- **Standalone Study Panel background mode:** Run `python scripts/study_panel_mcp.py --serve --background --port 9495` to keep the local dashboard running silently without an open console window, and `--stop` to shut it down cleanly.
 - **Copy-ready Antigravity setup prompt:**
   ```text
   Check my Git, Node.js (18+), and Tailscale setup, clone FxckMcp into ~/.fxckmcp-app, enable Tailscale Funnel on port 9494, and configure silent 24/7 auto-start jailed strictly to my chosen study folder without --rotate-token. Follow ~/.gemini/config/plugins/brightspace-study-sync/docs/FXCKMCP_BRIDGE.md and verify with node fxckmcp.js status --port 9494.

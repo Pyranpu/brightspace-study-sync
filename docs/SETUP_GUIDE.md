@@ -10,9 +10,25 @@ This linear 15-minute tutorial takes you from zero to your first organized Brigh
 
 ---
 
-## Step 1: 10-Second Install (No `pip` Required)
+## Step 1: Choose Your Free Setup Path (No `pip` Required)
 
 Everything runs on Python 3.10+ (`winget install Python.Python.3.12` on Windows, `brew install python@3.12` on macOS, `sudo apt install python3` on Ubuntu/Debian, or [python.org](https://www.python.org/downloads/)) using the built-in standard library with zero external Python packages.
+
+### Path 1: Browser-First Standalone (Zero Antigravity, Zero Student Plan)
+Best if you want to use free **Gemini Web** and **NotebookLM** with a private local dashboard (`http://127.0.0.1:9495`) where you can drop Brightspace ZIPs, toggle sources, copy Custom Instructions, compile `.md`/`.tex`/`.xlsx` files, and push Anki cards directly:
+
+```powershell
+# Windows (PowerShell)
+$env:BRIGHTSPACE_INSTALL_TARGET="standalone"; irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex
+```
+```bash
+# macOS / Linux (Bash)
+curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash -s -- --target standalone
+```
+Run the printed `start-study-panel` command (or add `-InstallAutostart` / `--install-autostart`) and open `http://127.0.0.1:9495`. Drop your Brightspace Table of Contents `.zip` onto **Import Brightspace ZIP** in Course Library to create your first course immediately.
+
+### Path 2: Extended Free-Tier Setup (Antigravity / Claude Code Full Experience)
+Best if you want automated Drive/NotebookLM sync and in-IDE workflows on Antigravity's free-tier quota:
 
 **Windows (PowerShell):**
 ```powershell
@@ -82,4 +98,4 @@ Ready to go deeper? Everything beyond your first 15 minutes lives in the **[Mast
 - All **9 shipped modules** in plain When/Why/How format (Cheat Sheets, Anki + Image Occlusion, Local Slide Figure Extraction, Word/OMML Compile-and-Verify Drop-Zone, Style Matching, Live Zotero, Notion Hub, and Auto AI Disclosure Logs).
 - The **Google Drive "Ask Gemini" Cheat-Learn Active Practice Loop** (including the 77-exam finding and 7 native Drive controls).
 - The daily **"Send to Antigravity"** workflow and **Student Plan Quota & Privacy Survival Box**.
-- Optional Power-User Upgrades (**FxckMcp Local Bridge** and **Automated Two-Way Drive & Sheets Sync**).
+- Optional Power-User Upgrades (**FxckMcp Local Bridge** for standard Gemini Web chats, alongside native local folders in Gemini Task chats, plus **Automated Two-Way Drive & Sheets Sync**).

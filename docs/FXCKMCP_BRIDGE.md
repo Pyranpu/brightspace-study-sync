@@ -24,6 +24,8 @@ Check my Git, Node.js (18+), and Tailscale setup, clone FxckMcp into ~/.fxckmcp-
 
 ## 1. Why Dual-Access Gemini Web Matters
 
+> **Gemini Task Chats vs. Standard Gemini Web Chats:** Gemini's native local folder access works inside **Gemini Task chats only** and is capped at basic file and shell operations. **FxckMcp** remains the only local PC bridge that works across **standard Gemini Web chats** (and mobile), stays pinned to your study/project jail without reconnecting folders, and provides structured Git tools plus Rust-accelerated search. In standard Gemini Web chats, never base64-stream binaries over FxckMcp Shell (use `global_drive_sync.py`, browser drag-and-drop, or Google Drive for Desktop); in Gemini Task chats, native local folder access can handle ad-hoc folders outside the jail, visual binary inspection, and direct PC-to-Drive transfers alongside FxckMcp.
+
 - **Local PC + Google Drive in one chat:** Gemini Web can read and edit both your jailed local PC course/project folder and your Google Drive files in the same browser session, spending **zero Antigravity quota** for daily reading, organizing, and drafting.
 - **Bypasses Drive-only limits:** Uploading and organizing a full course solely through Gemini Web + Google Drive takes roughly **200 manual confirmation clicks (~13 minutes)** and hits Drive's **10 MB per-file download limit**. The local FxckMcp bridge supports a **50 MB local body limit**, **~91% gzip compression**, and a **55-second shell timeout** tuned safely under Gemini Web's 60-second cutoff.
 - **Clear boundaries:** FxckMcp is strictly opt-in. It does **not** replace Antigravity 1-click Brightspace ingestion, the SEP-1865 Study Panel, or Desktop Anki/Zotero sync when the bridge shell is OFF.
@@ -96,7 +98,7 @@ If you want your home PC bridge to stay reachable from campus or your phone afte
 
 ## 3. Safe Daily Operating Habit
 
-- **Bookmark the local dashboard:** Save `127.0.0.1:9494` (HTTP) in your PC browser. The dashboard rejects tunneled traffic by design.
+- **Bookmark both local dashboards:** Save `127.0.0.1:9495` (Brightspace Study Panel) and `127.0.0.1:9494` (FxckMcp Local Bridge) in your PC browser. Both dashboards are loopback-only and reject tunneled traffic by design.
 - **Default to Safe Read-Only + Shell OFF:** Keep **Safe Read-Only** mode active and **Shell OFF** during normal studying and Q&A.
 - **Toggle Jailed Coding briefly only for edits:** Switch to **Jailed Coding** only when asking Gemini Web to write or edit local files inside your jailed folder, then flip straight back to **Safe Read-Only** afterward.
 - **Keep Auto-Approve Hints ON:** Enable **Auto-Approve Hints** so Gemini Web can chain read-only file lookups cleanly without constant popups.

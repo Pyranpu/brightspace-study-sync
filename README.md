@@ -8,12 +8,12 @@
 
 Turn messy Brightspace courses into exam-ready cheat sheets, flashcards, and source-checked NotebookLM study hubs.
 
-[![Release v0.7.1](https://img.shields.io/badge/RELEASE-V0.7.1-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
+[![Release v0.7.2](https://img.shields.io/badge/RELEASE-V0.7.2-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
 [![License: MIT](https://img.shields.io/badge/LICENSE-MIT-64748b?style=for-the-badge)](LICENSE)
 [![Platform: Windows | macOS | Linux](https://img.shields.io/badge/PLATFORM-WINDOWS%20%7C%20MACOS%20%7C%20LINUX-2563eb?style=for-the-badge)](docs/SETUP_GUIDE.md)
 [![Cost: Free & Open Source](https://img.shields.io/badge/COST-FREE%20%26%20OPEN%20SOURCE-0f172a?style=for-the-badge)](LICENSE)
 
-**[Setup Guide](docs/SETUP_GUIDE.md)** | **[Try the Live Demo](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[User Guide](docs/USER_GUIDE.md)** | **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md)** | **[Download Latest (v0.7.1)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Claude Code Guide](extensions/claude-code/CLAUDE.md)**
+**[Setup Guide](docs/SETUP_GUIDE.md)** | **[Try the Live Demo](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[User Guide](docs/USER_GUIDE.md)** | **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md)** | **[Download Latest (v0.7.2)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Claude Code Guide](extensions/claude-code/CLAUDE.md)**
 
 </div>
 
@@ -29,9 +29,25 @@ Tested across Canadian Brightspace campuses including uOttawa, Carleton, Waterlo
 
 ---
 
-## Get Started (10 Seconds)
+## Get Started (Two Free Paths)
 
 **Single Prerequisite:** Python 3.10+ (`winget install Python.Python.3.12` on Windows, `brew install python@3.12` on macOS, `sudo apt install python3` on Ubuntu/Debian, or [python.org](https://www.python.org/downloads/)). Zero `pip` packages or API keys are required.
+
+### Path 1: Browser-First Standalone (No Antigravity, No Student Plan Needed)
+Run the Study Sources dashboard directly in any local browser tab at `http://127.0.0.1:9495` alongside free **Gemini Web** and **NotebookLM** (with optional 24/7 [FxckMcp Local Bridge](docs/FXCKMCP_BRIDGE.md)):
+
+```powershell
+# Windows (PowerShell)
+$env:BRIGHTSPACE_INSTALL_TARGET="standalone"; irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex
+```
+```bash
+# macOS / Linux (Bash)
+curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash -s -- --target standalone
+```
+*(Add `-InstallAutostart` / `--install-autostart` to start the local dashboard silently on login, `-Open` / `--open` to launch `http://127.0.0.1:9495` right away, or run `python scripts/study_panel_mcp.py --serve --background` / `--stop` to manage it without keeping a console window open.)*
+
+### Path 2: Extended Free-Tier Setup (Antigravity / Claude Code Full Experience)
+Install as a native Antigravity or Claude Code plugin on free-tier quota (daily reading stays in Gemini Web + NotebookLM so weekly Antigravity quota lasts):
 
 **Windows (PowerShell):**
 ```powershell
@@ -49,14 +65,14 @@ curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main
 ```
 *(Claude Code users: append `-s -- --target claude` on macOS/Linux, or run `$env:BRIGHTSPACE_INSTALL_TARGET="claude"; irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex` on Windows PowerShell. Use `both` to install for both Antigravity and Claude Code.)*
 
-**Update / Reinstall (`v0.7.1` pinned):**
+**Update / Reinstall (`v0.7.2` pinned):**
 ```powershell
 # Windows (PowerShell)
-irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.1/install.ps1 | iex
+irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.2/install.ps1 | iex
 ```
 ```bash
 # macOS / Linux (Bash)
-curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.1/install.sh | bash -s -- --ref v0.7.1
+curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.2/install.sh | bash -s -- --ref v0.7.2
 ```
 
 **What happens next:**
@@ -117,7 +133,7 @@ flowchart LR
     BSS --> LOG["AI Disclosure Log"]
 ```
 
-Compare all three workspace modes (**Local + Online Hybrid**, **Local Only**, and **Online Only**) in [Choose Your Workspace Mode](docs/USER_GUIDE.md#choose-your-workspace-mode), or add the [Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md) so Gemini Web can read and edit your local folder with zero Antigravity quota.
+Compare all three workspace modes (**Local + Online Hybrid**, **Local Only**, and **Online Only**) in [Choose Your Workspace Mode](docs/USER_GUIDE.md#choose-your-workspace-mode), or add the [Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md) so standard Gemini Web chats can read and edit your local folder with zero Antigravity quota (complemented by native local folders in Gemini Task chats).
 
 ---
 
@@ -125,6 +141,6 @@ Compare all three workspace modes (**Local + Online Hybrid**, **Local Only**, an
 
 - **[Setup Guide](docs/SETUP_GUIDE.md):** First-15-minute tutorial: 10-second install, menu-first `/setup`, 3-mode workspace choice, and your first NotebookLM + Study Panel launch.
 - **[User Guide](docs/USER_GUIDE.md):** Complete 9-module reference, Ask Gemini Cheat-Learn playbook, daily Send-to-Antigravity workflow, Quota & Privacy Survival Box, and optional Two-Way Drive Sync.
-- **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md):** Connect Gemini Web directly to a jailed local PC course folder alongside Google Drive.
+- **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md):** Connect standard Gemini Web chats directly to a jailed local PC course folder alongside Google Drive.
 - **[Claude Code Guide](extensions/claude-code/CLAUDE.md):** Using Brightspace Study Sync inside Claude Code.
-- **[Release Notes](CHANGELOG.md):** Full version history and v0.7.1 highlights (bulk Table of Contents `.zip` term setup, Queue Studio QOL + Gemini Web target, and customizable Study Panel workspace layout).
+- **[Release Notes](CHANGELOG.md):** Full version history and v0.7.2 highlights (standalone browser mode with `--background` / `--stop`, default starter figure & whitespace QA rules, Task-chat vs. FxckMcp guidance, bulk `.zip` term setup, and customizable Study Panel layout).

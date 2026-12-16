@@ -1,7 +1,10 @@
 param(
     [string]$Target = "",
     [string]$Ref = "",
-    [string]$CoursesRoot = ""
+    [string]$CoursesRoot = "",
+    [string]$InstallDir = "",
+    [switch]$InstallAutostart,
+    [switch]$Open
 )
 
 $ErrorActionPreference = "Stop"
@@ -15,8 +18,8 @@ $resolvedTarget = if ($Target) {
     "antigravity"
 }
 $resolvedTarget = $resolvedTarget.Trim().ToLowerInvariant()
-if ($resolvedTarget -notin @("antigravity", "claude", "both")) {
-    throw "Invalid install target '$resolvedTarget'. Expected 'antigravity', 'claude', or 'both'."
+if ($resolvedTarget -notin @("antigravity", "claude", "both", "standalone")) {
+    throw "Invalid install target '$resolvedTarget'. Expected 'antigravity', 'claude', 'both', or 'standalone'."
 }
 
 $resolvedRef = if ($Ref) {
@@ -44,6 +47,13 @@ $ClaudePluginDir = if ($env:BRIGHTSPACE_CLAUDE_PLUGIN_DIR) {
     $env:BRIGHTSPACE_CLAUDE_PLUGIN_DIR
 } else {
     Join-Path $HOME ".claude\brightspace-study-sync"
+}
+$StandaloneDir = if ($InstallDir -and $InstallDir.Trim()) {
+    $InstallDir.Trim()
+} elseif ($env:BRIGHTSPACE_STANDALONE_DIR) {
+    $env:BRIGHTSPACE_STANDALONE_DIR.Trim()
+} else {
+    Join-Path $HOME ".brightspace-study-sync"
 }
 
 function Resolve-WorkingPython {
@@ -401,6 +411,14 @@ if ($resolvedTarget -in @("claude", "both")) {
     }
 }
 
+if ($resolvedTarget -eq "standalone") {
+    Install-RepoToDir -TargetDir $StandaloneDir
+    $standalonePluginJson = Join-Path $StandaloneDir "plugin.json"
+    if (Test-Path -LiteralPath $standalonePluginJson) {
+        $installedVersion = (Get-Content -LiteralPath $standalonePluginJson -Raw -Encoding UTF8 | ConvertFrom-Json).version
+    }
+}
+
 $StarterDir = if ($CoursesRoot -and $CoursesRoot.Trim()) {
     $CoursesRoot.Trim()
 } elseif ($env:BRIGHTSPACE_COURSES_ROOT -and $env:BRIGHTSPACE_COURSES_ROOT.Trim()) {
@@ -421,6 +439,8 @@ New-Item -ItemType Directory -Force -Path $StarterDir | Out-Null
 
 $skillSearchDir = if ($resolvedTarget -in @("antigravity", "both")) {
     Join-Path $PluginDir "skills"
+} elseif ($resolvedTarget -eq "standalone") {
+    Join-Path $StandaloneDir "skills"
 } else {
     Join-Path $ClaudePluginDir "skills"
 }
@@ -466,6 +486,42 @@ if ($resolvedTarget -in @("claude", "both")) {
     Write-Host "  3. Or run      : " -ForegroundColor Cyan -NoNewline
     Write-Host "claude in $StarterDir, then /course-init" -ForegroundColor White
 }
+if ($resolvedTarget -eq "standalone") {
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $launcherPath = Join-Path $StandaloneDir "start-study-panel.ps1"
+    $serverScript = Join-Path $StandaloneDir "scripts\study_panel_mcp.py"
+    $launcherBody = @(
+        "param([switch]`$Open)"
+        "`$argsList = @(`"$serverScript`", `"--serve`", `"--courses-root`", `"$StarterDir`")"
+        "if (`$Open) { `$argsList += `"--open`" }"
+        "& `"$pyCmd`" @argsList"
+    ) -join "`r`n"
+    [IO.File]::WriteAllText($launcherPath, $launcherBody + "`r`n", $utf8NoBom)
+
+    if ($InstallAutostart) {
+        $startupDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup"
+        New-Item -ItemType Directory -Force -Path $startupDir | Out-Null
+        $vbsPath = Join-Path $startupDir "BrightspaceStudyPanel.vbs"
+        $escapedCmd = "`"$pyCmd`" `"$serverScript`" --serve --courses-root `"$StarterDir`"".Replace('"', '""')
+        $vbsBody = @(
+            'Set wmi = GetObject("winmgmts:root\cimv2:Win32_Process")'
+            "wmi.Create `"$escapedCmd`", `"$StandaloneDir`", Nothing, pid"
+        ) -join "`r`n"
+        [IO.File]::WriteAllText($vbsPath, $vbsBody + "`r`n", $utf8NoBom)
+        Write-Host "  [OK] Autostart installed: $vbsPath" -ForegroundColor Green
+    }
+
+    Write-Host "Next in Standalone Browser Mode:" -ForegroundColor Yellow
+    Write-Host "  1. Start server : " -ForegroundColor Cyan -NoNewline
+    Write-Host "& `"$launcherPath`" -Open" -ForegroundColor White
+    Write-Host "  2. Dashboard URL: " -ForegroundColor Cyan -NoNewline
+    Write-Host "http://127.0.0.1:9495" -ForegroundColor White
+
+    if ($Open) {
+        Start-Process -FilePath $pyCmd -ArgumentList @($serverScript, "--serve", "--courses-root", $StarterDir, "--open") -WindowStyle Hidden
+        Write-Host "  [OK] Started standalone server and opened http://127.0.0.1:9495" -ForegroundColor Green
+    }
+}
 Write-Host ""
 Write-Host "  Python   : $pyCmd" -ForegroundColor DarkGray
 if ($resolvedTarget -in @("antigravity", "both")) {
@@ -473,5 +529,8 @@ if ($resolvedTarget -in @("antigravity", "both")) {
 }
 if ($resolvedTarget -in @("claude", "both")) {
     Write-Host "  Claude   : $ClaudePluginDir" -ForegroundColor DarkGray
+}
+if ($resolvedTarget -eq "standalone") {
+    Write-Host "  Standalone: $StandaloneDir" -ForegroundColor DarkGray
 }
 Write-Host "  Courses  : $StarterDir" -ForegroundColor DarkGray

@@ -14,6 +14,7 @@
           <select id="course-select" class="course-select" aria-label="Active Course"></select>
         </div>
         <div class="header-actions">
+          <button id="theme-toggle-btn" class="icon-btn hidden" type="button" title="Toggle light or dark theme" aria-label="Toggle theme">◐</button>
           <button id="tutorial-launch-btn" class="icon-btn" type="button" title="Interactive Walkthrough Tutorial" aria-label="Tutorial">?</button>
           <button id="refresh-state-btn" class="icon-btn" type="button" title="Reload workspace state" aria-label="Reload state">↻</button>
           <button id="settings-toggle-btn" class="icon-btn" type="button" title="Notebook &amp; Drive Settings" aria-label="Settings">⚙</button>
@@ -25,6 +26,7 @@
         <span id="drive-pill" class="status-pill pill-neutral hidden"><span class="dot"></span><span id="drive-pill-text">Drive</span></span>
         <button id="reconnect-btn" class="pill-action hidden" type="button" title="Reconnect Google Drive link" aria-label="Reconnect Google Drive">Reconnect</button>
         <span id="gemini-pill" class="status-pill pill-neutral hidden"><span class="dot"></span><span id="gemini-pill-text">Gemini</span></span>
+        <span id="standalone-pill" class="status-pill pill-ok hidden"><span class="dot"></span><span>Standalone Dashboard</span></span>
         <span id="quota-pill" class="status-pill pill-neutral hidden"></span>
         <span id="active-count" class="count-readout">0 / 0 active</span>
       </div>
@@ -323,6 +325,11 @@
           <span id="library-course-count" class="count-readout">0 courses</span>
         </div>
         <div id="semester-tabs" class="semester-tabs" data-tutorial-step="semester-tabs" role="tablist" aria-label="Filter courses by semester"></div>
+        <div id="zip-import-zone" class="drop-zone zip-import-zone" tabindex="0" role="button" aria-label="Import Brightspace Table of Contents ZIP">
+          <input id="zip-import-input" type="file" accept=".zip" class="hidden">
+          <span class="drop-zone-title">Import Brightspace ZIP</span>
+          <span id="zip-import-status" class="drop-zone-sub">Drop a Brightspace Table of Contents .zip here or click to choose</span>
+        </div>
         <div id="course-tiles-grid" class="course-tiles-grid" data-tutorial-step="course-tiles"></div>
       </div>
 
@@ -344,6 +351,7 @@
           <div class="app-card">
             <div class="app-card-head">
               <span class="app-card-title">Context Packet &amp; Studio Shortcut</span>
+              <span id="standalone-bridge-pill" class="sync-tag ok hidden">Standalone Dashboard</span>
               <span id="local-bridge-badge" class="sync-tag hidden">Local Bridge Live</span>
               <span class="sync-tag">Web</span>
             </div>

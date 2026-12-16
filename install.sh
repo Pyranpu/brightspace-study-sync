@@ -4,11 +4,14 @@ set -euo pipefail
 TARGET="${BRIGHTSPACE_INSTALL_TARGET:-antigravity}"
 REF="${BRIGHTSPACE_INSTALL_REF:-main}"
 COURSES_ROOT="${BRIGHTSPACE_COURSES_ROOT:-}"
+INSTALL_DIR="${BRIGHTSPACE_STANDALONE_DIR:-}"
+INSTALL_AUTOSTART=0
+OPEN_BROWSER=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --target)
       if [ "$#" -lt 2 ]; then
-        echo "Error: --target requires a value (antigravity, claude, or both)." >&2
+        echo "Error: --target requires a value (antigravity, claude, both, or standalone)." >&2
         exit 1
       fi
       TARGET="$2"
@@ -18,9 +21,29 @@ while [ "$#" -gt 0 ]; do
       TARGET="${1#*=}"
       shift
       ;;
+    --install-dir)
+      if [ "$#" -lt 2 ]; then
+        echo "Error: --install-dir requires a directory path." >&2
+        exit 1
+      fi
+      INSTALL_DIR="$2"
+      shift 2
+      ;;
+    --install-dir=*)
+      INSTALL_DIR="${1#*=}"
+      shift
+      ;;
+    --install-autostart)
+      INSTALL_AUTOSTART=1
+      shift
+      ;;
+    --open)
+      OPEN_BROWSER=1
+      shift
+      ;;
     --ref)
       if [ "$#" -lt 2 ]; then
-        echo "Error: --ref requires a branch or tag name (e.g. v0.7.1)." >&2
+        echo "Error: --ref requires a branch or tag name (e.g. v0.7.2)." >&2
         exit 1
       fi
       REF="$2"
@@ -43,11 +66,11 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: install.sh [--target antigravity|claude|both] [--ref main|v0.7.1] [--courses-root <path>]"
+      echo "Usage: install.sh [--target antigravity|claude|both|standalone] [--ref main|v0.7.2] [--courses-root <path>] [--install-dir <path>] [--install-autostart] [--open]"
       exit 0
       ;;
     *)
-      echo "Error: Unknown argument '$1'. Expected --target antigravity|claude|both [--ref <ref>]." >&2
+      echo "Error: Unknown argument '$1'. Expected --target antigravity|claude|both|standalone [--ref <ref>]." >&2
       exit 1
       ;;
   esac
@@ -55,9 +78,9 @@ done
 
 TARGET="$(printf '%s' "${TARGET}" | tr '[:upper:]' '[:lower:]')"
 case "${TARGET}" in
-  antigravity|claude|both) ;;
+  antigravity|claude|both|standalone) ;;
   *)
-    echo "Error: Invalid target '${TARGET}'. Expected antigravity, claude, or both." >&2
+    echo "Error: Invalid target '${TARGET}'. Expected antigravity, claude, both, or standalone." >&2
     exit 1
     ;;
 esac
@@ -75,6 +98,7 @@ esac
 LOCAL_SOURCE_DIR="${BRIGHTSPACE_LOCAL_SOURCE_DIR:-}"
 PLUGIN_DIR="${BRIGHTSPACE_PLUGIN_DIR:-${HOME}/.gemini/config/plugins/brightspace-study-sync}"
 CLAUDE_PLUGIN_DIR="${BRIGHTSPACE_CLAUDE_PLUGIN_DIR:-${HOME}/.claude/brightspace-study-sync}"
+STANDALONE_DIR="${INSTALL_DIR:-${HOME}/.brightspace-study-sync}"
 
 PY_CMD=""
 PY_VERSION="3.10+"
@@ -292,6 +316,18 @@ EOF
   fi
 fi
 
+if [ "${TARGET}" = "standalone" ]; then
+  install_repo_to_dir "${STANDALONE_DIR}"
+  if [ "${INSTALLED_VERSION}" = "unknown" ] && [ -f "${STANDALONE_DIR}/plugin.json" ]; then
+    INSTALLED_VERSION="$("${PY_CMD}" - "${STANDALONE_DIR}/plugin.json" <<'EOF'
+import json, sys
+from pathlib import Path
+print(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")).get("version", "unknown"))
+EOF
+)"
+  fi
+fi
+
 STARTER_DIR="${COURSES_ROOT}"
 if [ -z "${STARTER_DIR}" ] && [ -f "${HOME}/.brightspace-study-sync/profile.json" ]; then
   STARTER_DIR="$("${PY_CMD}" - "${HOME}/.brightspace-study-sync/profile.json" <<'EOF'
@@ -312,6 +348,8 @@ mkdir -p "${STARTER_DIR}"
 SKILL_SEARCH_DIR="${PLUGIN_DIR}/skills"
 if [ "${TARGET}" = "claude" ]; then
   SKILL_SEARCH_DIR="${CLAUDE_PLUGIN_DIR}/skills"
+elif [ "${TARGET}" = "standalone" ]; then
+  SKILL_SEARCH_DIR="${STANDALONE_DIR}/skills"
 fi
 SKILL_COUNT=0
 if [ -d "${SKILL_SEARCH_DIR}" ]; then
@@ -361,6 +399,69 @@ if [ "${TARGET}" = "claude" ] || [ "${TARGET}" = "both" ]; then
   printf "${C_CYAN}  2. Start       : ${C_WHITE}cd %s && claude, then run /course-init${C_RESET}\n" "${STARTER_DIR}"
   printf "${C_CYAN}  3. Marketplace : ${C_WHITE}(Alternative) /plugin marketplace add Pyranpu/brightspace-study-sync${C_RESET}\n"
 fi
+if [ "${TARGET}" = "standalone" ]; then
+  LAUNCHER_SH="${STANDALONE_DIR}/start-study-panel.sh"
+  SERVER_PY="${STANDALONE_DIR}/scripts/study_panel_mcp.py"
+  cat > "${LAUNCHER_SH}" <<EOF
+#!/usr/bin/env bash
+exec "${PY_CMD}" "${SERVER_PY}" --serve --courses-root "${STARTER_DIR}" "\$@"
+EOF
+  chmod +x "${LAUNCHER_SH}"
+
+  if [ "${INSTALL_AUTOSTART}" -eq 1 ]; then
+    OS_NAME="$(uname -s)"
+    if [ "${OS_NAME}" = "Darwin" ]; then
+      PLIST_DIR="${HOME}/Library/LaunchAgents"
+      mkdir -p "${PLIST_DIR}"
+      PLIST_FILE="${PLIST_DIR}/com.brightspace.studypanel.plist"
+      cat > "${PLIST_FILE}" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.brightspace.studypanel</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${PY_CMD}</string>
+    <string>${SERVER_PY}</string>
+    <string>--serve</string>
+    <string>--courses-root</string>
+    <string>${STARTER_DIR}</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+</dict>
+</plist>
+EOF
+      printf "${C_GREEN}  [OK] launchd agent written: %s${C_RESET}\n" "${PLIST_FILE}"
+    else
+      SYSTEMD_DIR="${HOME}/.config/systemd/user"
+      mkdir -p "${SYSTEMD_DIR}"
+      UNIT_FILE="${SYSTEMD_DIR}/brightspace-study-panel.service"
+      cat > "${UNIT_FILE}" <<EOF
+[Unit]
+Description=Brightspace Study Panel Standalone Server
+After=network.target
+
+[Service]
+ExecStart=${PY_CMD} ${SERVER_PY} --serve --courses-root ${STARTER_DIR}
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+EOF
+      printf "${C_GREEN}  [OK] systemd user unit written: %s${C_RESET}\n" "${UNIT_FILE}"
+    fi
+  fi
+
+  printf "${C_YELLOW}Next in Standalone Browser Mode:${C_RESET}\n"
+  printf "${C_CYAN}  1. Start server : ${C_WHITE}%s --open${C_RESET}\n" "${LAUNCHER_SH}"
+  printf "${C_CYAN}  2. Dashboard URL: ${C_WHITE}http://127.0.0.1:9495${C_RESET}\n"
+  if [ "${OPEN_BROWSER}" -eq 1 ]; then
+    nohup "${PY_CMD}" "${SERVER_PY}" --serve --courses-root "${STARTER_DIR}" --open >/dev/null 2>&1 &
+    printf "${C_GREEN}  [OK] Started standalone server and opened http://127.0.0.1:9495${C_RESET}\n"
+  fi
+fi
 echo ""
 printf "${C_GRAY}  Python   : %s${C_RESET}\n" "${PY_CMD}"
 if [ "${TARGET}" = "antigravity" ] || [ "${TARGET}" = "both" ]; then
@@ -368,5 +469,8 @@ if [ "${TARGET}" = "antigravity" ] || [ "${TARGET}" = "both" ]; then
 fi
 if [ "${TARGET}" = "claude" ] || [ "${TARGET}" = "both" ]; then
   printf "${C_GRAY}  Claude   : %s${C_RESET}\n" "${CLAUDE_PLUGIN_DIR}"
+fi
+if [ "${TARGET}" = "standalone" ]; then
+  printf "${C_GRAY}  Standalone: %s${C_RESET}\n" "${STANDALONE_DIR}"
 fi
 printf "${C_GRAY}  Courses  : %s${C_RESET}\n" "${STARTER_DIR}"

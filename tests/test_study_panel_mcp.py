@@ -884,5 +884,155 @@ class StudyPanelMcpTests(unittest.TestCase):
                 )
 
 
+    def test_v072_loopback_http_server_security_and_zip_import(self):
+        import io
+        import threading
+        import urllib.error
+        import urllib.request
+        import zipfile
+
+        with self.assertRaises(ValueError):
+            spm.serve_http(host="0.0.0.0", port=0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            courses_root = root / "EmptyCoursesRoot"
+            courses_root.mkdir()
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "BRIGHTSPACE_COURSES_ROOT": str(courses_root),
+                    "BRIGHTSPACE_PROFILE_PATH": str(root / "profile.json"),
+                },
+            ):
+                server = spm.serve_http(host="127.0.0.1", port=0, courses_root=str(courses_root))
+                port = server.bound_port
+                t = threading.Thread(target=server.serve_forever, daemon=True)
+                t.start()
+                try:
+                    base = f"http://127.0.0.1:{port}"
+                    disk_html = spm.read_panel_html()
+                    self.assertNotIn('<meta name="bss-session-token"', disk_html)
+
+                    with urllib.request.urlopen(f"{base}/") as resp:
+                        self.assertEqual(resp.status, 200)
+                        served_html = resp.read().decode("utf-8")
+                    self.assertIn(f'<meta name="bss-session-token" content="{server.session_token}">', served_html)
+
+                    with urllib.request.urlopen(f"{base}/api/health") as resp:
+                        health = json.loads(resp.read().decode("utf-8"))
+                    self.assertTrue(health["ok"])
+                    self.assertEqual(health["mode"], "standalone")
+                    self.assertEqual(health["version"], "0.7.2")
+
+                    # Reject missing token
+                    req_no_tok = urllib.request.Request(
+                        f"{base}/api/tool",
+                        data=json.dumps({"name": "app_get_state", "arguments": {}}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(req_no_tok)
+                    self.assertEqual(ctx.exception.code, 403)
+
+                    # Reject X-Forwarded-For proxy header
+                    req_proxy = urllib.request.Request(
+                        f"{base}/api/health",
+                        headers={"X-Forwarded-For": "10.0.0.1"},
+                        method="GET",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx_proxy:
+                        urllib.request.urlopen(req_proxy)
+                    self.assertEqual(ctx_proxy.exception.code, 403)
+
+                    # Valid POST /api/tool
+                    req_ok = urllib.request.Request(
+                        f"{base}/api/tool",
+                        data=json.dumps({"name": "app_get_state", "arguments": {}}).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-BSS-Token": server.session_token},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req_ok) as resp:
+                        tool_res = json.loads(resp.read().decode("utf-8"))
+                    self.assertFalse(tool_res.get("isError", False))
+
+                    # Reject oversized upload (Content-Length > MAX_COMPILE_UPLOAD_BYTES)
+                    req_big = urllib.request.Request(
+                        f"{base}/api/upload",
+                        data=b"x",
+                        headers={
+                            "X-BSS-Token": server.session_token,
+                            "X-BSS-Action": "compile_verify",
+                            "X-BSS-Filename": "notes.md",
+                            "Content-Length": str(spm.MAX_COMPILE_UPLOAD_BYTES + 10),
+                        },
+                        method="POST",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx_big:
+                        urllib.request.urlopen(req_big)
+                    self.assertEqual(ctx_big.exception.code, 413)
+
+                    # Upload Brightspace ZIP into brand-new empty courses_root (0 existing courses)
+                    buf = io.BytesIO()
+                    with zipfile.ZipFile(buf, "w") as zf:
+                        zf.writestr("Lecture1.txt", "Intro to Geotechnical Engineering")
+                    zip_bytes = buf.getvalue()
+
+                    req_zip = urllib.request.Request(
+                        f"{base}/api/upload",
+                        data=zip_bytes,
+                        headers={
+                            "X-BSS-Token": server.session_token,
+                            "X-BSS-Action": "import_zip",
+                            "X-BSS-Filename": "../unsafe/CVG4181_Table_of_Contents.zip",
+                            "Content-Length": str(len(zip_bytes)),
+                        },
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req_zip) as resp:
+                        zip_res = json.loads(resp.read().decode("utf-8"))
+                    sc = zip_res["structuredContent"]
+                    self.assertEqual(sc["import_summary"]["course_code"], "CVG4181")
+                    self.assertEqual(sc["import_summary"]["extracted_count"], 1)
+                    self.assertTrue((courses_root / "CVG4181" / "course_config.json").is_file())
+                finally:
+                    server.shutdown()
+                    server.server_close()
+
+    def test_background_duplicate_guard_and_stop_pid_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pid_file = Path(tmp) / "study_panel_9495.pid"
+            with mock.patch("study_panel_mcp._pid_file_path", return_value=pid_file):
+                # Duplicate-port guard skips Popen when port is already bound
+                with mock.patch("study_panel_mcp._is_port_bound", return_value=True), mock.patch(
+                    "study_panel_mcp.subprocess.Popen"
+                ) as mpopen:
+                    rc = spm.main(["--serve", "--background", "--port", "9495"])
+                    self.assertEqual(rc, 0)
+                    mpopen.assert_not_called()
+
+                # Launch writes PID and redirects stdio to DEVNULL
+                fake_proc = mock.Mock(pid=42424)
+                with mock.patch("study_panel_mcp._is_port_bound", return_value=False), mock.patch(
+                    "study_panel_mcp.subprocess.Popen", return_value=fake_proc
+                ) as mpopen:
+                    rc = spm.main(["--serve", "--background", "--port", "9495"])
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(pid_file.read_text(encoding="utf-8").strip(), "42424")
+                    _, kwargs = mpopen.call_args
+                    self.assertEqual(kwargs["stdin"], spm.subprocess.DEVNULL)
+                    self.assertEqual(kwargs["stdout"], spm.subprocess.DEVNULL)
+                    self.assertEqual(kwargs["stderr"], spm.subprocess.DEVNULL)
+
+                # --stop terminates PID and removes PID file
+                with mock.patch("study_panel_mcp.subprocess.run") as mrun, mock.patch("os.kill", create=True) as mkill:
+                    rc = spm.main(["--stop", "--port", "9495"])
+                    self.assertEqual(rc, 0)
+                    self.assertFalse(pid_file.exists())
+                    self.assertTrue(mrun.called or mkill.called)
+
+
 if __name__ == "__main__":
     unittest.main()

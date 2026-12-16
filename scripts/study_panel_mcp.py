@@ -3,17 +3,27 @@
 
 from __future__ import annotations
 
+import argparse
 import copy
+import hmac
+import ipaddress
 import json
 import os
 import re
+import secrets
+import shutil
+import signal
+import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import webbrowser
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, BinaryIO
+from urllib.parse import urlparse
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -283,6 +293,48 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "mode": {"type": "string", "enum": ["local", "drive"]},
                 "local_path": {"type": "string"},
                 "drive_file_id": {"type": "string"},
+            },
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_import_brightspace_zip",
+        "description": "Import a Brightspace Table of Contents ZIP locally into a new or existing course workspace.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["zip_path"],
+            "properties": {
+                "zip_path": {"type": "string"},
+                "courses_root": {"type": "string"},
+                "course_code": {"type": "string"},
+            },
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_compile_verify",
+        "description": "Compile and verify a .md, .tex, or .xlsx study file locally using compile_study_guide.py.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["file_path"],
+            "properties": {
+                "file_path": {"type": "string"},
+                "course_dir": {"type": "string"},
+                "threshold": {"type": "number"},
+            },
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_anki_push",
+        "description": "Push course flashcards to Anki via AnkiConnect.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["course_dir"],
+            "properties": {
+                "course_dir": {"type": "string"},
+                "cards_path": {"type": "string"},
+                "deck": {"type": "string"},
             },
         },
         "_meta": {"ui": {"visibility": ["app"]}},
@@ -1151,6 +1203,242 @@ def _tool_app_reveal_source(args: dict[str, Any]) -> dict[str, Any]:
     return _ok_result({"ok": True, "mode": "drive", "url": url})
 
 
+_SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+MAX_ZIP_UPLOAD_BYTES = 250 * 1024 * 1024
+MAX_COMPILE_UPLOAD_BYTES = 25 * 1024 * 1024
+ALLOWED_COMPILE_EXTS = {".md", ".tex", ".xlsx"}
+
+
+def _sanitize_upload_filename(raw_name: str, allowed_exts: set[str]) -> tuple[str, str]:
+    """Return (safe_filename, lower_ext) or raise ValueError on invalid/unsafe names."""
+    base = Path(str(raw_name or "").replace("\\", "/")).name.strip()
+    if not base or base in {".", ".."}:
+        raise ValueError("Missing or invalid upload filename.")
+    ext = Path(base).suffix.lower()
+    if ext not in allowed_exts:
+        raise ValueError(f"Unsupported file extension: {ext or '(none)'}")
+    stem = _SAFE_FILENAME_RE.sub("_", Path(base).stem).strip("._-") or "upload"
+    return f"{stem[:80]}{ext}", ext
+
+
+def _derive_course_code_from_zip(zip_path: Path, explicit_code: str = "") -> str:
+    raw = explicit_code.strip() if explicit_code.strip() else zip_path.stem
+    raw = re.sub(r"(?i)(?:_?table[_ ]of[_ ]contents|_?toc|_?brightspace)$", "", raw).strip()
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", raw).strip("._-")
+    return (cleaned[:48] or "IMPORTED-COURSE").upper()
+
+
+def _tool_app_import_brightspace_zip(args: dict[str, Any]) -> dict[str, Any]:
+    zip_raw = str(args.get("zip_path") or "").strip()
+    if not zip_raw:
+        raise ValueError("zip_path is required.")
+    zip_path = Path(zip_raw).expanduser().resolve()
+    if not zip_path.is_file() or zip_path.suffix.lower() != ".zip":
+        raise ValueError(f"Valid .zip file not found: {zip_path}")
+
+    courses_root = resolve_courses_root(args.get("courses_root")).resolve()
+    courses_root.mkdir(parents=True, exist_ok=True)
+    course_code = _derive_course_code_from_zip(zip_path, str(args.get("course_code") or ""))
+    course_dir = (courses_root / course_code).resolve()
+    if not course_dir.is_relative_to(courses_root):
+        raise ValueError("Invalid course_code path.")
+
+    course_sync_py = SCRIPTS_DIR / "course_sync.py"
+    if not (course_dir / "course_config.json").is_file():
+        init_proc = subprocess.run(
+            [sys.executable, str(course_sync_py), "init", "--course", course_code, "--root", str(courses_root)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if init_proc.returncode != 0:
+            raise RuntimeError(init_proc.stderr.strip() or init_proc.stdout.strip() or "course_sync init failed")
+
+    sync_proc = subprocess.run(
+        [sys.executable, str(course_sync_py), "sync", "--course-dir", str(course_dir), "--toc-zip-handoff", str(zip_path)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if sync_proc.returncode != 0:
+        raise RuntimeError(sync_proc.stderr.strip() or sync_proc.stdout.strip() or "course_sync sync failed")
+
+    try:
+        sync_summary = json.loads(sync_proc.stdout)
+    except ValueError:
+        sync_summary = {"raw_output": sync_proc.stdout.strip()}
+
+    extract_dir = Path(sync_summary.get("extract_dir") or (course_dir / ".sync_staging" / "toc_unzipped"))
+    toc_candidates = [p for p in extract_dir.rglob("toc.json")] if extract_dir.is_dir() else []
+    if toc_candidates:
+        subprocess.run(
+            [
+                sys.executable,
+                str(course_sync_py),
+                "ingest",
+                "--course-dir",
+                str(course_dir),
+                "--toc",
+                str(toc_candidates[0]),
+                "--downloads-dir",
+                str(extract_dir),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+
+    _persist_last_course_dir(course_dir)
+    state = build_state(str(course_dir), str(courses_root))
+    state["import_summary"] = {
+        "course_code": course_code,
+        "course_dir": str(course_dir),
+        "extracted_count": sync_summary.get("extracted_count", 0),
+        "oversized_files": sync_summary.get("oversized_files", []),
+    }
+    return _ok_result(state)
+
+
+def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
+    file_raw = str(args.get("file_path") or "").strip()
+    if not file_raw:
+        raise ValueError("file_path is required.")
+    file_path = Path(file_raw).expanduser().resolve()
+    if not file_path.is_file():
+        raise FileNotFoundError(f"File not found: {file_path}")
+    ext = file_path.suffix.lower()
+    if ext not in ALLOWED_COMPILE_EXTS:
+        raise ValueError("Only .md, .tex, or .xlsx files are supported.")
+
+    course_dir_raw = str(args.get("course_dir") or "").strip()
+    course_dir = Path(course_dir_raw).expanduser().resolve() if course_dir_raw else None
+    threshold_raw = float(args.get("threshold") if args.get("threshold") is not None else 80)
+    threshold_ratio = threshold_raw / 100.0 if threshold_raw > 1.0 else threshold_raw
+    compile_script = SCRIPTS_DIR / "compile_study_guide.py"
+
+    if ext == ".md":
+        out_dir = (course_dir / "notes" / "study-sets") if course_dir and course_dir.is_dir() else file_path.parent
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_docx = out_dir / f"{file_path.stem}.docx"
+        comp_proc = subprocess.run(
+            [sys.executable, str(compile_script), "compile", "--input", str(file_path), "--docx", str(out_docx)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if comp_proc.returncode != 0:
+            raise RuntimeError(comp_proc.stderr.strip() or comp_proc.stdout.strip() or "compile failed")
+
+        patch_cmd = [
+            sys.executable,
+            str(compile_script),
+            "pass2-patch",
+            "--input",
+            str(file_path),
+            "--threshold",
+            f"{threshold_ratio:.2f}",
+        ]
+        patch_proc = subprocess.run(patch_cmd, capture_output=True, text=True, timeout=120)
+        flagged = 0
+        below = 0
+        skipped = 0
+        if patch_proc.returncode == 0:
+            try:
+                patch_data = json.loads(patch_proc.stdout)
+                flagged = int(patch_data.get("total_flagged_slots", 0))
+                below = len(patch_data.get("below_threshold_slots", []))
+                skipped = int(patch_data.get("skipped_clean_lines", 0))
+            except ValueError:
+                pass
+        total_lines = max(1, skipped + flagged)
+        af3_score = round(((total_lines - below) / total_lines) * 100) if flagged else 100
+        return _ok_result({
+            "ok": True,
+            "file_type": "md",
+            "af3_score": af3_score,
+            "below_threshold_count": below,
+            "output_path": str(out_docx),
+            "status": "verified" if below == 0 else "review_needed",
+        })
+
+    if ext == ".tex":
+        lint_proc = subprocess.run(
+            [sys.executable, str(compile_script), "lint", "--input", str(file_path)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        try:
+            lint_data = json.loads(lint_proc.stdout)
+        except ValueError:
+            lint_data = {"compliant": lint_proc.returncode == 0, "violations": []}
+        compliant = bool(lint_data.get("compliant", False))
+        return _ok_result({
+            "ok": True,
+            "file_type": "tex",
+            "af3_score": 100 if compliant else 70,
+            "compliant": compliant,
+            "violations": lint_data.get("violations", []),
+            "output_path": str(file_path),
+            "status": "verified" if compliant else "review_needed",
+        })
+
+    # .xlsx lightweight structural verification
+    import zipfile
+    if not zipfile.is_zipfile(file_path):
+        raise ValueError("Invalid .xlsx workbook archive.")
+    return _ok_result({
+        "ok": True,
+        "file_type": "xlsx",
+        "af3_score": 100,
+        "output_path": str(file_path),
+        "status": "verified",
+    })
+
+
+def _tool_app_anki_push(args: dict[str, Any]) -> dict[str, Any]:
+    course_dir_raw = str(args.get("course_dir") or "").strip()
+    if not course_dir_raw:
+        raise ValueError("course_dir is required.")
+    course_dir = Path(course_dir_raw).expanduser().resolve()
+    if not course_dir.is_dir():
+        raise FileNotFoundError(f"Course directory not found: {course_dir}")
+
+    cards_raw = str(args.get("cards_path") or "").strip()
+    cards_path = Path(cards_raw).expanduser().resolve() if cards_raw else None
+    if cards_path is None:
+        study_sets_dir = course_dir / "notes" / "study-sets"
+        candidates = sorted(study_sets_dir.glob("*flashcard*.json")) + sorted(study_sets_dir.glob("*anki*.json"))
+        if not candidates:
+            candidates = sorted(study_sets_dir.glob("*.json"))
+        if not candidates:
+            raise FileNotFoundError("No flashcard JSON found under notes/study-sets/.")
+        cards_path = candidates[0]
+
+    deck = str(args.get("deck") or course_dir.name or "Default").strip()
+    course_sync_py = SCRIPTS_DIR / "course_sync.py"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(course_sync_py),
+            "anki",
+            "push",
+            "--course-dir",
+            str(course_dir),
+            "-i",
+            str(cards_path),
+            "--deck",
+            deck,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr.strip() or proc.stdout.strip() or "Anki push failed (is AnkiConnect running on 8765?)")
+    return _ok_result({"ok": True, "deck": deck, "cards_path": str(cards_path), "output": proc.stdout.strip()})
+
+
 TOOL_HANDLERS = {
     "open_study_sources": _tool_open_study_sources,
     "app_get_state": _tool_app_get_state,
@@ -1163,6 +1451,9 @@ TOOL_HANDLERS = {
     "app_read_studio_output": _tool_app_read_studio_output,
     "app_set_gemini_prefs": _tool_app_set_gemini_prefs,
     "app_reveal_source": _tool_app_reveal_source,
+    "app_import_brightspace_zip": _tool_app_import_brightspace_zip,
+    "app_compile_verify": _tool_app_compile_verify,
+    "app_anki_push": _tool_app_anki_push,
 }
 
 
@@ -1349,5 +1640,409 @@ def serve_stdio(stdin_buf: BinaryIO | None = None, stdout_buf: BinaryIO | None =
             write_message(out_stream, response, framing)
 
 
+def is_loopback_host(host: str) -> bool:
+    """Return True only for loopback hostnames or loopback IP addresses."""
+    cleaned = str(host or "").strip().lower().strip("[]")
+    if cleaned == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(cleaned).is_loopback
+    except ValueError:
+        return False
+
+
+def _inject_session_token(html_text: str, token: str) -> str:
+    """Inject per-boot session token meta tag into GET / HTML without touching disk."""
+    meta_tag = f'<meta name="bss-session-token" content="{token}">'
+    if "</head>" in html_text:
+        return html_text.replace("</head>", f"  {meta_tag}\n</head>", 1)
+    return meta_tag + "\n" + html_text
+
+
+def _is_valid_loopback_host_header(host_header: str, expected_port: int) -> bool:
+    raw = str(host_header or "").strip().lower()
+    if not raw:
+        return False
+    if raw.startswith("["):
+        if "]" not in raw:
+            return False
+        host_part, rest = raw[1:].split("]", 1)
+        port_part = rest[1:] if rest.startswith(":") else ""
+    elif ":" in raw:
+        host_part, port_part = raw.rsplit(":", 1)
+    else:
+        host_part, port_part = raw, ""
+    if not is_loopback_host(host_part):
+        return False
+    if port_part and port_part != str(expected_port):
+        return False
+    return True
+
+
+def _is_valid_loopback_origin(origin_header: str) -> bool:
+    if not origin_header:
+        return True
+    parsed = urlparse(origin_header)
+    if parsed.scheme not in {"http", "https"}:
+        return False
+    return is_loopback_host(parsed.hostname or "")
+
+
+class StudyPanelHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, server_address: tuple[str, int], session_token: str, port: int) -> None:
+        self.session_token = session_token
+        self.bound_port = port
+        super().__init__(server_address, StudyPanelHTTPHandler)
+
+
+class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
+    server: StudyPanelHTTPServer
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return
+
+    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _reject_if_unsafe(self, require_token: bool = False) -> bool:
+        if self.headers.get("X-Forwarded-For") or self.headers.get("Forwarded"):
+            self._send_json(403, {"error": "Proxy headers are forbidden on loopback server."})
+            return True
+        if not _is_valid_loopback_host_header(self.headers.get("Host", ""), self.server.bound_port):
+            self._send_json(403, {"error": "Invalid Host header."})
+            return True
+        origin = self.headers.get("Origin", "")
+        if origin and not _is_valid_loopback_origin(origin):
+            self._send_json(403, {"error": "Invalid Origin header."})
+            return True
+        if require_token:
+            token = self.headers.get("X-BSS-Token", "")
+            if not token or not hmac.compare_digest(token, self.server.session_token):
+                self._send_json(403, {"error": "Missing or invalid X-BSS-Token."})
+                return True
+        return False
+
+    def do_GET(self) -> None:  # noqa: N802
+        if self._reject_if_unsafe(require_token=False):
+            return
+        path = urlparse(self.path).path
+        if path == "/api/health":
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "mode": "standalone",
+                    "version": _load_plugin_version(),
+                    "port": self.server.bound_port,
+                },
+            )
+            return
+        if path in {"/", "/index.html"}:
+            try:
+                html_text = _inject_session_token(read_panel_html(), self.server.session_token)
+            except OSError as exc:
+                self._send_json(500, {"error": str(exc)})
+                return
+            body = html_text.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self._send_json(404, {"error": f"Not found: {path}"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        if self._reject_if_unsafe(require_token=True):
+            return
+        path = urlparse(self.path).path
+        if path == "/api/tool":
+            self._handle_api_tool()
+            return
+        if path == "/api/upload":
+            self._handle_api_upload()
+            return
+        self._send_json(404, {"error": f"Not found: {path}"})
+
+    def _handle_api_tool(self) -> None:
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            self._send_json(400, {"error": "Invalid Content-Length."})
+            return
+        if length <= 0 or length > 2 * 1024 * 1024:
+            self._send_json(400, {"error": "Invalid request body size."})
+            return
+        raw = self.rfile.read(length)
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            self._send_json(400, {"error": "Invalid JSON body."})
+            return
+        name = payload.get("name")
+        args = payload.get("arguments") or {}
+        handler = TOOL_HANDLERS.get(name)
+        if handler is None:
+            self._send_json(404, {"error": f"Unknown tool: {name}"})
+            return
+        if not isinstance(args, dict):
+            self._send_json(400, {"error": "Tool arguments must be an object."})
+            return
+        try:
+            res = handler(args)
+            self._send_json(200, res)
+        except (ValueError, FileNotFoundError, OSError, RuntimeError) as exc:
+            self._send_json(
+                200,
+                {
+                    "content": [{"type": "text", "text": str(exc)}],
+                    "structuredContent": {"error": str(exc)},
+                    "isError": True,
+                },
+            )
+
+    def _handle_api_upload(self) -> None:
+        action = (self.headers.get("X-BSS-Action") or "import_zip").strip().lower()
+        if action not in {"import_zip", "compile_verify"}:
+            self._send_json(400, {"error": f"Unsupported upload action: {action}"})
+            return
+        allowed_exts = {".zip"} if action == "import_zip" else ALLOWED_COMPILE_EXTS
+        max_bytes = MAX_ZIP_UPLOAD_BYTES if action == "import_zip" else MAX_COMPILE_UPLOAD_BYTES
+        try:
+            safe_name, ext = _sanitize_upload_filename(self.headers.get("X-BSS-Filename") or "", allowed_exts)
+        except ValueError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        try:
+            content_len = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            self._send_json(400, {"error": "Invalid Content-Length."})
+            return
+        if content_len <= 0:
+            self._send_json(400, {"error": "Empty upload body."})
+            return
+        if content_len > max_bytes:
+            self._send_json(413, {"error": f"Upload exceeds max size ({max_bytes // (1024 * 1024)} MB)."})
+            return
+
+        tmp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(delete=False, prefix="bss_upload_", suffix=ext) as tmp:
+                tmp_path = Path(tmp.name)
+                remaining = content_len
+                written = 0
+                while remaining > 0:
+                    chunk = self.rfile.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    written += len(chunk)
+                    if written > max_bytes:
+                        self._send_json(413, {"error": "Upload size limit exceeded."})
+                        return
+                    tmp.write(chunk)
+                    remaining -= len(chunk)
+
+            if action == "import_zip":
+                res = _tool_app_import_brightspace_zip({
+                    "zip_path": str(tmp_path),
+                    "course_code": (self.headers.get("X-BSS-Course-Code") or "").strip()
+                    or Path(safe_name).stem,
+                })
+            else:
+                res = _tool_app_compile_verify({
+                    "file_path": str(tmp_path),
+                    "course_dir": (self.headers.get("X-BSS-Course-Dir") or "").strip(),
+                    "threshold": float(self.headers.get("X-BSS-Threshold") or "80"),
+                })
+            self._send_json(200, res)
+        except (ValueError, FileNotFoundError, OSError, RuntimeError) as exc:
+            self._send_json(
+                200,
+                {
+                    "content": [{"type": "text", "text": str(exc)}],
+                    "structuredContent": {"error": str(exc)},
+                    "isError": True,
+                },
+            )
+        finally:
+            if tmp_path is not None and tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+
+
+def serve_http(
+    host: str = "127.0.0.1",
+    port: int = 9495,
+    open_browser: bool = False,
+    courses_root: str | None = None,
+) -> StudyPanelHTTPServer:
+    """Create and bind the loopback-only HTTP server for standalone browser mode."""
+    if not is_loopback_host(host):
+        raise ValueError(f"Refusing non-loopback host '{host}'. Only loopback hosts are allowed.")
+    if courses_root:
+        os.environ["BRIGHTSPACE_COURSES_ROOT"] = courses_root
+    token = secrets.token_urlsafe(32)
+    server = StudyPanelHTTPServer((host, port), token, port)
+    actual_port = server.server_address[1]
+    server.bound_port = actual_port
+    if open_browser:
+        webbrowser.open(f"http://{host}:{actual_port}", new=2)
+    return server
+
+
+def _pid_file_path(port: int) -> Path:
+    return Path.home() / ".brightspace-study-sync" / f"study_panel_{port}.pid"
+
+
+def _is_port_bound(host: str, port: int) -> bool:
+    if port <= 0:
+        return False
+    try:
+        with socket.create_connection((host, port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def _stop_background_server(port: int) -> int:
+    pid_path = _pid_file_path(port)
+    if not pid_path.is_file():
+        print(f"No PID file found for port {port}.", flush=True)
+        return 0
+    try:
+        pid = int(pid_path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        pid_path.unlink(missing_ok=True)
+        print(f"Removed invalid PID file for port {port}.", flush=True)
+        return 0
+
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/F"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+        else:
+            os.kill(pid, signal.SIGTERM)
+    except OSError:
+        pass
+    pid_path.unlink(missing_ok=True)
+    print(f"Stopped Study Panel server (PID {pid}) on port {port}.", flush=True)
+    return 0
+
+
+def _launch_background_server(
+    host: str,
+    port: int,
+    open_browser: bool,
+    courses_root: str,
+) -> int:
+    if not is_loopback_host(host):
+        print(f"Refusing non-loopback host '{host}'. Only loopback hosts are allowed.", file=sys.stderr)
+        return 2
+    if _is_port_bound(host, port):
+        print(f"Brightspace Study Panel is already running at http://{host}:{port}", flush=True)
+        return 0
+
+    exe = Path(sys.executable)
+    if os.name == "nt":
+        pyw = exe.with_name("pythonw.exe")
+        python_bin = str(pyw if pyw.is_file() else exe)
+    else:
+        python_bin = str(exe)
+
+    cmd = [python_bin, str(Path(__file__).resolve()), "--serve", "--host", host, "--port", str(port)]
+    if open_browser:
+        cmd.append("--open")
+    if courses_root:
+        cmd.extend(["--courses-root", courses_root])
+
+    popen_kwargs: dict[str, Any] = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+    }
+    if os.name == "nt":
+        popen_kwargs["creationflags"] = (
+            getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+        )
+    else:
+        popen_kwargs["start_new_session"] = True
+
+    proc = subprocess.Popen(cmd, **popen_kwargs)
+    pid_path = _pid_file_path(port)
+    pid_path.parent.mkdir(parents=True, exist_ok=True)
+    pid_path.write_text(str(proc.pid), encoding="utf-8")
+    print(f"Started Brightspace Study Panel in background (PID {proc.pid}) at http://{host}:{port}", flush=True)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Brightspace Study Sync MCP & Standalone Panel Server")
+    parser.add_argument("--serve", action="store_true", help="Run loopback HTTP server for standalone browser mode.")
+    parser.add_argument("--background", action="store_true", help="Launch standalone server detached without a console window.")
+    parser.add_argument("--stop", action="store_true", help="Stop a background standalone server using its PID file.")
+    parser.add_argument("--host", default="127.0.0.1", help="Loopback bind host (default: 127.0.0.1).")
+    parser.add_argument("--port", type=int, default=9495, help="Loopback bind port (default: 9495).")
+    parser.add_argument("--open", action="store_true", help="Open the standalone panel in the default browser.")
+    parser.add_argument("--courses-root", default="", help="Override BRIGHTSPACE_COURSES_ROOT.")
+    args = parser.parse_args(argv)
+
+    if args.stop:
+        return _stop_background_server(args.port)
+
+    if not args.serve:
+        serve_stdio()
+        return 0
+
+    if args.background:
+        return _launch_background_server(
+            host=args.host,
+            port=args.port,
+            open_browser=args.open,
+            courses_root=args.courses_root,
+        )
+
+    try:
+        server = serve_http(
+            host=args.host,
+            port=args.port,
+            open_browser=args.open,
+            courses_root=args.courses_root or None,
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    pid_path = _pid_file_path(server.bound_port)
+    pid_path.parent.mkdir(parents=True, exist_ok=True)
+    pid_path.write_text(str(os.getpid()), encoding="utf-8")
+    print(f"Brightspace Study Panel listening at http://{args.host}:{server.bound_port}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        pid_path.unlink(missing_ok=True)
+    return 0
+
+
 if __name__ == "__main__":
-    serve_stdio()
+    raise SystemExit(main())

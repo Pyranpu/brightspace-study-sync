@@ -337,3 +337,29 @@ test("v0.7.1 Queue Studio QOL, Workspace Layout Bar, and Launcher Preview hooks"
     assert.ok(raw.includes(id), `Missing v0.7.1 UI hook: ${id}`);
   }
 });
+
+test("v0.7.2 standalone browser mode adapter, ZIP import, theme toggle, and SEP-1865 parity", () => {
+  const panelJs = fs.readFileSync(path.resolve(__dirname, "../src/panel.js"), "utf8");
+  assert.ok(panelJs.includes("bss-session-token"), "panel.js must read bss-session-token meta tag");
+  assert.ok(panelJs.includes("X-BSS-Token"), "panel.js must send X-BSS-Token header");
+  assert.ok(panelJs.includes('fetch("/api/tool"'), "panel.js must call POST /api/tool in standalone mode");
+  assert.ok(panelJs.includes('fetch("/api/upload"'), "panel.js must call POST /api/upload for ZIP/compile");
+  assert.ok(panelJs.includes("app_anki_push"), "panel.js must call app_anki_push in standalone mode");
+  assert.ok(panelJs.includes("app.callServerTool"), "panel.js must preserve SEP-1865 app.callServerTool");
+  assert.ok(panelJs.includes("prefers-color-scheme: light"), "panel.js must auto-detect prefers-color-scheme");
+
+  const panelCss = fs.readFileSync(path.resolve(__dirname, "../src/panel.css"), "utf8");
+  assert.ok(panelCss.includes("body.standalone-mode #gemini-btn"), "panel.css must hide Refine in Gemini in standalone mode");
+  assert.ok(panelCss.includes("body.standalone-mode #custom-chat-bar"), "panel.css must hide custom chat bar in standalone mode");
+
+  const raw = fs.readFileSync(distHtmlPath, "utf8");
+  for (const id of [
+    "standalone-pill",
+    "standalone-bridge-pill",
+    "theme-toggle-btn",
+    "zip-import-zone",
+    "zip-import-input",
+  ]) {
+    assert.ok(raw.includes(id), `Missing v0.7.2 standalone UI hook: ${id}`);
+  }
+});

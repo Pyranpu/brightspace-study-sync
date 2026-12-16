@@ -2,11 +2,16 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
-## [0.7.1] - 2026-12-16
+## [0.7.2] - 2026-12-16
 
 ### Added
+- **Standalone Browser Mode & Silent Background Launcher (`scripts/study_panel_mcp.py`, `ui/src/panel.js`):** Added `--serve`, `--background` (detached `pythonw.exe` / `DEVNULL` stdio with duplicate-port guard), and `--stop` (PID-file shutdown) so the Study Sources dashboard runs at `http://127.0.0.1:9495` without keeping a console window open.
+- **Public Default Starter Style & Automated Whitespace QA (`skills/build-course-style/references/default-starter-style.md`, `skills/study-sets/scripts/check_docx_visual_qa.py`):** Promoted Cool-to-Warm color contrast (`#005A9C`, `#009E73`, `#B2182B` with `#555555` scatter markers), exact single/two-column print sizing (`80-85 mm` / `170-180 mm` at `300-600 DPI`), and automated Word COM + PyMuPDF whitespace/column-fill QA (`--columns 1` / `--columns 2`) to the public starter style.
 - **Bulk Table of Contents `.zip` Term Setup (`/brightspace-sync`, `scripts/course_sync.py`):** Added `--from-dir` fallback (`_synthesize_toc_from_dir`) to `course_sync.py ingest` so students can download Brightspace's native **Table of Contents -> Download** `.zip` archives into `Downloads/`, organize an entire term library in one pass without `toc.json`, and then opt into Brightspace link auto-sync. Added a 3-option first-run choice (Antigravity bulk setup, FxckMcp + Gemini Web quota handoff, or Direct Browser Sync).
 - **Queue Studio QOL Parity & Customizable Study Workspace (`ui/src/index.html`, `ui/src/panel.js`, `ui/src/helpers.js`, `ui/src/panel.css`):** Added an active-sources status bar and segmented capacity fill bar, a **NotebookLM Studio** vs. **Gemini Web / FxckMcp** target toggle, and a live prompt preview (`buildStudioCommandPreview`) inside Queue Studio. Added a **Workspace Layout Bar** (`Compact` / `Cozy` / `Grid` persisted in `localStorage`) and shrinkable `<details class="ws-section">` sections across Sources and Queue Studio.
+
+### Changed
+- **Gemini Task-Chat Native Folders vs. FxckMcp Docs & Rules (`docs/FXCKMCP_BRIDGE.md`, `docs/USER_GUIDE.md`, `docs/SETUP_GUIDE.md`, `docs/DEMO_NOTEBOOK_BLUEPRINT.md`, `README.md`, `.agents/rules/dev-pipeline-sync.md`):** Clarified that Gemini's native local folder access is Task-chat-only while FxckMcp remains the only local PC bridge across standard Gemini Web chats and primary for jailed repo workflows, preserving the `127.0.0.1` loopback guard, detached `FxckMcp.vbs` launch, and ban on base64-streaming binaries over FxckMcp Shell.
 
 ### Fixed
 - **Study Panel Launcher Clarity (`ui/src/index.html`, `ui/src/panel.js`):** Removed the permanent blue `is-active` highlight from `Drive Sources Library`, added an inline `#launcher-action-preview` confirmation bar before `ANTIGRAVITY LOCAL` tiles fire prompts, and removed duplicated Studio presets and Cheat Sheet mode controls from the `GEMINI WEB` card in favor of a single **Open Queue Studio** shortcut.

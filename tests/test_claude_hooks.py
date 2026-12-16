@@ -197,8 +197,8 @@ class ClaudeHooksAndValidatorTests(unittest.TestCase):
         root_pj = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))
         claude_pj = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         mkt = json.loads((REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
-        self.assertEqual(root_pj["version"], "0.7.1")
-        self.assertEqual(claude_pj["version"], "0.7.1")
+        self.assertEqual(root_pj["version"], "0.7.2")
+        self.assertEqual(claude_pj["version"], "0.7.2")
         self.assertEqual(mkt["name"], "brightspace-study-sync")
         self.assertNotIn("version", mkt["plugins"][0])
 

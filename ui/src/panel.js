@@ -38,8 +38,25 @@ const PASSTHROUGH_SCHEMA = {
 
 const $ = (id) => document.getElementById(id);
 
+function readSessionToken() {
+  const meta = document.querySelector('meta[name="bss-session-token"]');
+  return meta ? String(meta.getAttribute("content") || "").trim() : "";
+}
+
+function detectStandaloneMode() {
+  if (readSessionToken()) return true;
+  try {
+    return window.self === window.top;
+  } catch {
+    return false;
+  }
+}
+
+const isStandalone = detectStandaloneMode();
+
 const els = {
   courseSelect: $("course-select"),
+  themeToggleBtn: $("theme-toggle-btn"),
   tutorialLaunchBtn: $("tutorial-launch-btn"),
   refreshStateBtn: $("refresh-state-btn"),
   settingsToggleBtn: $("settings-toggle-btn"),
@@ -49,6 +66,7 @@ const els = {
   reconnectBtn: $("reconnect-btn"),
   geminiPill: $("gemini-pill"),
   geminiPillText: $("gemini-pill-text"),
+  standalonePill: $("standalone-pill"),
   quotaPill: $("quota-pill"),
   activeCount: $("active-count"),
   refreshNotebookBtn: $("refresh-notebook-btn"),
@@ -132,12 +150,16 @@ const els = {
   courseLibraryView: $("course-library-view"),
   libraryCourseCount: $("library-course-count"),
   semesterTabs: $("semester-tabs"),
+  zipImportZone: $("zip-import-zone"),
+  zipImportInput: $("zip-import-input"),
+  zipImportStatus: $("zip-import-status"),
   courseTilesGrid: $("course-tiles-grid"),
   courseAppLauncher: $("course-app-launcher"),
   backToCoursesBtn: $("back-to-courses-btn"),
   launcherCourseCode: $("launcher-course-code"),
   launcherCourseTitle: $("launcher-course-title"),
   launcherSemesterBadge: $("launcher-semester-badge"),
+  standaloneBridgePill: $("standalone-bridge-pill"),
   localBridgeBadge: $("local-bridge-badge"),
   copySummaryBtn: $("copy-summary-btn"),
   copyNeonPacketBtn: $("copy-neon-packet-btn"),
@@ -352,8 +374,17 @@ function renderHeader(state) {
 
   els.activeCount.textContent = `${lock.active_count || 0} / ${lock.total_primary_count || 0} active`;
   els.refreshNotebookBtn.disabled = false;
-  els.studioBtn.disabled = !hostCaps?.message;
-  els.geminiBtn.disabled = !hostCaps?.message;
+  if (isStandalone) {
+    els.refreshNotebookBtn.textContent = "Open NotebookLM";
+    els.studioBtn.disabled = false;
+    els.geminiBtn.disabled = true;
+  } else {
+    els.refreshNotebookBtn.textContent = "Refresh Notebook";
+    els.studioBtn.disabled = !hostCaps?.message;
+    els.geminiBtn.disabled = !hostCaps?.message;
+  }
+  if (els.standalonePill) els.standalonePill.classList.toggle("hidden", !isStandalone);
+  if (els.standaloneBridgePill) els.standaloneBridgePill.classList.toggle("hidden", !isStandalone);
 
   renderGeminiStatus(state.gemini, state);
 
@@ -388,9 +419,9 @@ function renderHeader(state) {
     els.violationsBox.classList.add("hidden");
   }
 
-  const canMessage = Boolean(hostCaps?.message);
+  const canMessage = !isStandalone && Boolean(hostCaps?.message);
   els.customChatBar.classList.toggle("hidden", !canMessage);
-  els.pinContextBtn.classList.toggle("hidden", !hostCaps?.updateModelContext);
+  els.pinContextBtn.classList.toggle("hidden", isStandalone || !hostCaps?.updateModelContext);
 }
 
 function renderSources(state) {
@@ -1135,7 +1166,25 @@ function renderState(state) {
 }
 
 async function callAppTool(name, args) {
-  const res = await app.callServerTool({ name, arguments: args });
+  let res;
+  if (isStandalone) {
+    const token = readSessionToken();
+    const resp = await fetch("/api/tool", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BSS-Token": token,
+      },
+      body: JSON.stringify({ name, arguments: args || {} }),
+    });
+    res = await resp.json();
+    if (!resp.ok) {
+      showNotice(res?.error || `Server error (${resp.status})`);
+      return null;
+    }
+  } else {
+    res = await app.callServerTool({ name, arguments: args });
+  }
   if (res.isError) {
     const msg = res.content?.[0]?.text || res.structuredContent?.error || "Tool error";
     showNotice(msg);
@@ -1151,6 +1200,27 @@ async function callAppTool(name, args) {
     }
   }
   return null;
+}
+
+async function uploadStandaloneFile(action, file, extraHeaders = {}) {
+  const token = readSessionToken();
+  const resp = await fetch("/api/upload", {
+    method: "POST",
+    headers: {
+      "X-BSS-Token": token,
+      "X-BSS-Action": action,
+      "X-BSS-Filename": file.name || "upload.bin",
+      ...extraHeaders,
+    },
+    body: file,
+  });
+  const res = await resp.json();
+  if (!resp.ok || res.isError) {
+    const msg = res?.error || res?.content?.[0]?.text || res?.structuredContent?.error || "Upload failed";
+    showNotice(msg);
+    return null;
+  }
+  return res.structuredContent || res;
 }
 
 async function refreshState(courseDir) {
@@ -1240,6 +1310,12 @@ async function refreshNotebookFlow() {
   const nlm = currentState.config.sync?.notebooklm || {};
   if (!nlm.enabled) {
     showNotice("Drive refresh queued. Enable NotebookLM Sync in Settings to push sources.");
+    return;
+  }
+  if (isStandalone) {
+    const targetUrl = nlm.notebook_url || "https://notebooklm.google.com/";
+    window.open(targetUrl, "_blank", "noopener");
+    showNotice("Opened NotebookLM. Paste Custom Instructions or sync Drive sources.");
     return;
   }
   if (!hostCaps?.message) {
@@ -1361,10 +1437,14 @@ async function generateStudioArtifact() {
     focus,
     bridgeLive: Boolean(currentState?.local_bridge?.available),
   });
-  if (studioTarget === "gemini") {
+  if (studioTarget === "gemini" || isStandalone) {
     try {
       await navigator.clipboard.writeText(prompt);
-      showNotice("Copied Studio prompt for Gemini Web.");
+      showNotice(
+        studioTarget === "gemini"
+          ? "Copied Studio prompt for Gemini Web."
+          : "Copied Studio prompt. Paste into NotebookLM Studio.",
+      );
     } catch {
       showNotice("Select and copy the Live Prompt Preview above.");
     }
@@ -1526,7 +1606,7 @@ async function sendLauncherPrompt(prompt, okNotice) {
   else showNotice(okNotice);
 }
 
-function handleCompileFile(file) {
+async function handleCompileFile(file) {
   if (!file) return;
   const name = String(file.name || "");
   const lower = name.toLowerCase();
@@ -1540,10 +1620,51 @@ function handleCompileFile(file) {
   const code = currentState?.config?.course_code || "course";
   const dir = currentState?.course_dir || "";
   const threshold = Number(els.af3ThresholdSlider?.value ?? DEFAULT_AF3_THRESHOLD ?? 80);
+  if (isStandalone) {
+    if (els.compileDropStatus) {
+      els.compileDropStatus.textContent = `Compiling & verifying ${name}...`;
+    }
+    const result = await uploadStandaloneFile("compile_verify", file, {
+      "X-BSS-Course-Dir": dir,
+      "X-BSS-Threshold": String(threshold),
+    });
+    if (result) {
+      const score = result.af3_score ?? 100;
+      const outPath = result.output_path || name;
+      if (els.compileDropStatus) {
+        els.compileDropStatus.textContent = `AF-3: ${score}% (${result.status || "verified"}) -> ${outPath}`;
+      }
+      showNotice(`Compiled ${name} (AF-3 score: ${score}%).`);
+    }
+    return;
+  }
   sendLauncherPrompt(
     `Compile and verify "${name}" for ${code} at "${dir}" using AF-3 grounding threshold ${threshold}%.`,
     `Queued compile & verify for ${name}.`,
   );
+}
+
+async function handleZipImportFile(file) {
+  if (!file) return;
+  const name = String(file.name || "");
+  if (!name.toLowerCase().endsWith(".zip")) {
+    showNotice("Only .zip Brightspace Table of Contents exports are supported.");
+    return;
+  }
+  if (els.zipImportStatus) {
+    els.zipImportStatus.textContent = `Importing ${name}...`;
+  }
+  const next = await uploadStandaloneFile("import_zip", file);
+  if (next) {
+    const summary = next.import_summary || {};
+    if (els.zipImportStatus) {
+      els.zipImportStatus.textContent = `Imported ${summary.course_code || "course"} (${summary.extracted_count ?? 0} files)`;
+    }
+    renderState(next);
+    showNotice(`Imported ${summary.course_code || name}.`);
+  } else if (els.zipImportStatus) {
+    els.zipImportStatus.textContent = "Drop a Brightspace Table of Contents .zip here or click to choose";
+  }
 }
 
 function clearTutorialHighlight() {
@@ -1743,6 +1864,10 @@ if (els.launcherPreviewRunBtn) {
 }
 if (els.appSyncHandoffBtn) {
   els.appSyncHandoffBtn.addEventListener("click", () => {
+    if (isStandalone && els.zipImportInput) {
+      els.zipImportInput.click();
+      return;
+    }
     const code = currentState?.config?.course_code || "course";
     const dir = currentState?.course_dir || "";
     showLauncherActionPreview(
@@ -1762,9 +1887,20 @@ if (els.appDriveLibraryBtn) {
   });
 }
 if (els.appAnkiBtn) {
-  els.appAnkiBtn.addEventListener("click", () => {
+  els.appAnkiBtn.addEventListener("click", async () => {
     const code = currentState?.config?.course_code || "course";
     const dir = currentState?.course_dir || "";
+    if (isStandalone) {
+      if (!dir) {
+        showNotice("Select a course first.");
+        return;
+      }
+      const res = await callAppTool("app_anki_push", { course_dir: dir, deck: code });
+      if (res?.ok) {
+        showNotice(`Pushed Anki cards to deck "${res.deck || code}".`);
+      }
+      return;
+    }
     showLauncherActionPreview(
       "Anki & Image Occlusion",
       `Generate Anki deck and Image Occlusion cards for ${code} at "${dir}" from active primary sources.`,
@@ -1792,6 +1928,33 @@ if (els.appAiDisclosureBtn) {
       `Open or update the AI Disclosure Log for ${code} at "${dir}".`,
       "Queued AI Disclosure Log.",
     );
+  });
+}
+if (els.zipImportZone && els.zipImportInput) {
+  els.zipImportZone.addEventListener("click", () => els.zipImportInput.click());
+  els.zipImportZone.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      els.zipImportInput.click();
+    }
+  });
+  els.zipImportZone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    els.zipImportZone.classList.add("is-dragover");
+  });
+  els.zipImportZone.addEventListener("dragleave", () => {
+    els.zipImportZone.classList.remove("is-dragover");
+  });
+  els.zipImportZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    els.zipImportZone.classList.remove("is-dragover");
+    const file = e.dataTransfer?.files?.[0];
+    if (file) handleZipImportFile(file);
+  });
+  els.zipImportInput.addEventListener("change", () => {
+    const file = els.zipImportInput.files?.[0];
+    if (file) handleZipImportFile(file);
+    els.zipImportInput.value = "";
   });
 }
 if (els.compileDropZone && els.compileFileInput) {
@@ -1939,7 +2102,36 @@ els.customChatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) sendCustomNotebookPrompt();
 });
 
-const app = new App({ name: "Notebook Hub", version: "0.7.1" }, {});
+const app = new App({ name: "Notebook Hub", version: "0.7.2" }, {});
+
+function initStandaloneTheme() {
+  let saved = "";
+  try {
+    saved = localStorage.getItem("bss-theme") || "";
+  } catch {
+    saved = "";
+  }
+  const prefersLight =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: light)").matches;
+  const theme = saved === "light" || saved === "dark" ? saved : prefersLight ? "light" : "dark";
+  document.documentElement.setAttribute("data-color-scheme", theme);
+}
+
+function toggleStandaloneTheme() {
+  const current = document.documentElement.getAttribute("data-color-scheme") || "dark";
+  const next = current === "light" ? "dark" : "light";
+  document.documentElement.setAttribute("data-color-scheme", next);
+  try {
+    localStorage.setItem("bss-theme", next);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+if (els.themeToggleBtn) {
+  els.themeToggleBtn.addEventListener("click", toggleStandaloneTheme);
+}
 
 function refreshIfChatResetPending() {
   if (
@@ -1968,6 +2160,20 @@ app.ontoolcancelled = () => showNotice("Tool call cancelled.");
 app.onhostcontextchanged = (ctx) => applyThemeContext(ctx);
 
 async function init() {
+  if (isStandalone) {
+    document.body.classList.add("standalone-mode");
+    if (els.themeToggleBtn) els.themeToggleBtn.classList.remove("hidden");
+    if (els.standalonePill) els.standalonePill.classList.remove("hidden");
+    if (els.standaloneBridgePill) els.standaloneBridgePill.classList.remove("hidden");
+    if (els.refreshNotebookBtn) els.refreshNotebookBtn.textContent = "Open NotebookLM";
+    initStandaloneTheme();
+    try {
+      await refreshState();
+    } catch (err) {
+      showNotice(`Standalone load error: ${err?.message || String(err)}`);
+    }
+    return;
+  }
   try {
     await app.connect();
     hostCaps = app.getHostCapabilities() || {};
