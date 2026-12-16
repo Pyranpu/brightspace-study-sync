@@ -312,6 +312,30 @@ class PipelineSyncTests(unittest.TestCase):
             ledger_txt = (wdir / ".sync_staging" / "session_ledger.md").read_text(encoding="utf-8")
             self.assertIn("response | rev=untracked | source=response.md", ledger_txt)
 
+            outside_file = wdir.parent / "outside_resp.md"
+            outside_file.write_text("Use `/plan`", encoding="utf-8")
+            rc_blocked = pipeline_sync.main(
+                [
+                    "read-response",
+                    "--workspace",
+                    str(wdir),
+                    "--response-file",
+                    str(outside_file),
+                ]
+            )
+            self.assertEqual(rc_blocked, 2)
+            rc_allowed = pipeline_sync.main(
+                [
+                    "read-response",
+                    "--workspace",
+                    str(wdir),
+                    "--response-file",
+                    str(outside_file),
+                    "--allow-outside-workspace",
+                ]
+            )
+            self.assertEqual(rc_allowed, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

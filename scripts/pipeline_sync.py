@@ -494,6 +494,7 @@ def read_iteration_response(
     workspace_dir: Path,
     *,
     response_file: str | None = None,
+    allow_outside: bool = False,
 ) -> dict[str, Any]:
     """Read and sanitize .sync_staging/response.md (or custom path) behind an approval gate."""
     wdir = Path(workspace_dir).expanduser()
@@ -501,6 +502,7 @@ def read_iteration_response(
     if response_file:
         candidate = Path(response_file).expanduser()
         target = candidate if candidate.is_absolute() else wdir / candidate
+        target = check_workspace_boundary(target, active_root=wdir, allow_outside=allow_outside)
     else:
         target = wdir / RESPONSE_REL_PATH
 
@@ -720,10 +722,15 @@ def cmd_read_response(args: argparse.Namespace) -> int:
     wdir = _guard_or_exit(args)
     if wdir is None:
         return 2
-    result = read_iteration_response(
-        wdir,
-        response_file=args.response_file or None,
-    )
+    try:
+        result = read_iteration_response(
+            wdir,
+            response_file=args.response_file or None,
+            allow_outside=bool(args.allow_outside_workspace),
+        )
+    except WorkspaceBoundaryError as exc:
+        _emit_json({"ok": False, "error": str(exc), "exit_code": 2})
+        return 2
     _emit_json(result)
     return 0
 
