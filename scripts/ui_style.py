@@ -32,6 +32,7 @@ DEFAULT_STYLE: dict[str, Any] = {
     "mascot_file": "",
     "panel": {
         "accent_hex": "#1A73E8",
+        "gradient_preset": "solid",
         "show_mascot_badge": True,
     },
 }
@@ -296,6 +297,10 @@ def load_style(
     if not _HEX_COLOR_RE.match(accent):
         accent = "#1A73E8"
     panel["accent_hex"] = accent
+    grad = str(panel.get("gradient_preset") or "solid").strip().lower()
+    if grad not in {"solid", "subtle-accent", "ocean-mist", "warm-dusk"}:
+        grad = "solid"
+    panel["gradient_preset"] = grad
     panel.setdefault("show_mascot_badge", True)
 
     # Safe custom mascot resolution

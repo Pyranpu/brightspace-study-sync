@@ -13,6 +13,7 @@
         <div class="course-picker-wrap">
           <select id="course-select" class="course-select" aria-label="Active Course"></select>
         </div>
+        <span id="study-mascot-badge" class="mascot-badge" title="Study Buddy">(=^.^=)</span>
         <div class="header-actions">
           <button id="theme-toggle-btn" class="icon-btn hidden" type="button" title="Toggle light or dark theme" aria-label="Toggle theme">◐</button>
           <button id="tutorial-launch-btn" class="icon-btn" type="button" title="Interactive Walkthrough Tutorial" aria-label="Tutorial">?</button>
@@ -108,6 +109,32 @@
           <span>NotebookLM Sync</span>
         </label>
       </div>
+      <div class="appearance-card">
+        <span class="section-eyebrow">APPEARANCE</span>
+        <div class="appearance-grid">
+          <label class="field">
+            <span class="field-label">Accent Color</span>
+            <input id="appearance-accent-input" type="color" value="#1A73E8" aria-label="Accent Color">
+          </label>
+          <label class="field">
+            <span class="field-label">Header Gradient</span>
+            <select id="appearance-gradient-select" aria-label="Header Gradient">
+              <option value="solid">Solid / Minimal</option>
+              <option value="subtle-accent">Subtle Accent Glow</option>
+              <option value="ocean-mist">Ocean Mist</option>
+              <option value="warm-dusk">Warm Dusk</option>
+            </select>
+          </label>
+        </div>
+        <div class="appearance-actions">
+          <button id="appearance-theme-btn" class="btn btn-ghost btn-sm" type="button">Toggle Light / Dark</button>
+          <label class="inline-check">
+            <input id="appearance-mascot-toggle" type="checkbox" checked>
+            <span>Show Study Mascot</span>
+          </label>
+          <button id="save-appearance-btn" class="btn btn-secondary btn-sm" type="button">Save Appearance</button>
+        </div>
+      </div>
       <div class="url-row">
         <input id="nlm-url" type="url" placeholder="https://notebooklm.google.com/notebook/..." aria-label="NotebookLM URL">
         <button id="save-settings-btn" class="btn btn-secondary btn-sm" type="button">Save</button>
@@ -155,8 +182,8 @@
       </div>
 
       <div class="studio-target-row" role="group" aria-label="Studio Execution Target">
-        <button id="studio-target-nlm" class="mode-pill is-active" type="button" data-target="notebooklm">NotebookLM Studio</button>
-        <button id="studio-target-gemini" class="mode-pill" type="button" data-target="gemini">Gemini Web / FxckMcp</button>
+        <button id="studio-target-nlm" class="mode-pill is-active" type="button" data-target="notebooklm" title="Generate flashcards, quizzes, or reports inside NotebookLM">NotebookLM Studio</button>
+        <button id="studio-target-gemini" class="mode-pill" type="button" data-target="gemini" title="Generate study sets in Gemini Web using your synced files">Gemini Web / Local</button>
       </div>
 
       <details class="ws-section" open>
@@ -217,10 +244,13 @@
         <textarea id="studio-focus" rows="3" maxlength="5000" placeholder="e.g. Focus on Lectures 2-4 and exam problems"></textarea>
       </label>
 
-      <div class="studio-preview-box">
-        <span class="field-label">Live Prompt Preview</span>
-        <p id="studio-command-preview" class="mode-summary"></p>
-      </div>
+      <details class="studio-preview-details">
+        <summary>Advanced: Command Preview</summary>
+        <div class="studio-preview-box">
+          <span class="field-label">Generated Command</span>
+          <p id="studio-command-preview" class="mode-summary"></p>
+        </div>
+      </details>
 
       <div class="drawer-actions">
         <button id="studio-generate-btn" class="btn btn-primary btn-sm" type="button">Queue in NotebookLM</button>
@@ -317,6 +347,17 @@
           <button class="layout-pill is-active" type="button" data-layout="cozy">Cozy</button>
           <button class="layout-pill" type="button" data-layout="grid">Grid</button>
         </div>
+      </div>
+
+      <div id="quick-presets-ribbon-wrap" class="quick-ribbon-wrap">
+        <div class="quick-ribbon-head">
+          <span class="section-eyebrow">QUICK ACTIONS</span>
+          <details id="customize-ribbon-menu" class="ribbon-menu">
+            <summary>Customize Ribbon</summary>
+            <div id="customize-ribbon-list" class="ribbon-menu-list"></div>
+          </details>
+        </div>
+        <div id="quick-presets-ribbon" class="quick-ribbon-bar"></div>
       </div>
 
       <div id="course-library-view" class="course-library-view">

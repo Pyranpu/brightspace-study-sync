@@ -7,6 +7,7 @@ import {
   CATEGORY_ORDER,
   CHEAT_SHEET_MODES,
   DEFAULT_AF3_THRESHOLD,
+  RIBBON_ACTIONS,
   STRICTNESS_LEVELS,
   STUDIO_PRESETS,
   STUDIO_PROMPT_MAX_CHARS,
@@ -23,6 +24,7 @@ import {
   humanizeSourceTitle,
   isEligiblePrimary,
   itemCategory,
+  normalizeRibbonConfig,
   matchesLocationMode,
   needsProvenanceConfirmation,
   parseSemesterCode,
@@ -56,7 +58,16 @@ const isStandalone = detectStandaloneMode();
 
 const els = {
   courseSelect: $("course-select"),
+  studyMascotBadge: $("study-mascot-badge"),
   themeToggleBtn: $("theme-toggle-btn"),
+  appearanceAccentInput: $("appearance-accent-input"),
+  appearanceGradientSelect: $("appearance-gradient-select"),
+  appearanceThemeBtn: $("appearance-theme-btn"),
+  appearanceMascotToggle: $("appearance-mascot-toggle"),
+  saveAppearanceBtn: $("save-appearance-btn"),
+  quickPresetsRibbon: $("quick-presets-ribbon"),
+  customizeRibbonMenu: $("customize-ribbon-menu"),
+  customizeRibbonList: $("customize-ribbon-list"),
   tutorialLaunchBtn: $("tutorial-launch-btn"),
   refreshStateBtn: $("refresh-state-btn"),
   settingsToggleBtn: $("settings-toggle-btn"),
@@ -1047,7 +1058,7 @@ function updateStudioPreview() {
 
 function applyWorkspaceLayout(mode) {
   const valid = ["compact", "cozy", "grid"].includes(mode) ? mode : "cozy";
-  const shell = document.querySelector(".panel-shell");
+  const shell = document.getElementById("app") || document.querySelector(".hub-shell");
   if (shell) {
     shell.classList.remove("layout-compact", "layout-cozy", "layout-grid");
     shell.classList.add(`layout-${valid}`);
@@ -1139,11 +1150,153 @@ function renderAf3TrustBar() {
   }
 }
 
+function loadLocalAppearance() {
+  try {
+    const raw = localStorage.getItem("bss-appearance");
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function getEffectivePanelStyle(state) {
+  const serverStyle = state?.style?.panel || {};
+  const local = loadLocalAppearance();
+  return {
+    ...serverStyle,
+    ...(local && typeof local === "object" ? local : {}),
+  };
+}
+
+function syncAppearanceControls(panelStyle) {
+  if (els.appearanceAccentInput && panelStyle.accentHex) {
+    els.appearanceAccentInput.value = panelStyle.accentHex;
+  }
+  if (els.appearanceGradientSelect && panelStyle.gradientPreset) {
+    els.appearanceGradientSelect.value = panelStyle.gradientPreset;
+  }
+  if (els.appearanceMascotToggle) {
+    els.appearanceMascotToggle.checked = panelStyle.showMascotBadge !== false;
+  }
+}
+
+function loadRibbonConfig() {
+  try {
+    const raw = localStorage.getItem("bss-ribbon-config");
+    return normalizeRibbonConfig(raw ? JSON.parse(raw) : null);
+  } catch {
+    return normalizeRibbonConfig(null);
+  }
+}
+
+function saveRibbonConfig(cfg) {
+  try {
+    localStorage.setItem("bss-ribbon-config", JSON.stringify(cfg));
+  } catch {
+    // ignore storage restriction
+  }
+}
+
+function triggerRibbonAction(action) {
+  if (action.kind === "preset") {
+    const preset = STUDIO_PRESETS.find((p) => p.id === action.presetId);
+    if (preset) applyStudioPreset(preset);
+    setActiveView("studio");
+    return;
+  }
+  if (action.kind === "action") {
+    const target = $(action.targetId);
+    if (target) target.click();
+    return;
+  }
+  if (action.kind === "tile") {
+    const tileBtn = document.querySelector(`.app-tile-btn[data-tile="${action.tileId}"]`);
+    if (tileBtn) tileBtn.click();
+  }
+}
+
+function renderQuickPresetsRibbon() {
+  if (!els.quickPresetsRibbon) return;
+  const cfg = loadRibbonConfig();
+  const pinnedSet = new Set(cfg.pinned);
+  els.quickPresetsRibbon.innerHTML = "";
+  for (const id of cfg.order) {
+    if (!pinnedSet.has(id)) continue;
+    const action = RIBBON_ACTIONS.find((a) => a.id === id);
+    if (!action) continue;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "preset-btn";
+    btn.textContent = action.label;
+    btn.addEventListener("click", () => triggerRibbonAction(action));
+    els.quickPresetsRibbon.appendChild(btn);
+  }
+  if (els.customizeRibbonList) {
+    els.customizeRibbonList.innerHTML = "";
+    cfg.order.forEach((id, idx) => {
+      const action = RIBBON_ACTIONS.find((a) => a.id === id);
+      if (!action) return;
+      const row = document.createElement("div");
+      row.className = "ribbon-menu-row";
+      const label = document.createElement("label");
+      label.className = "inline-check";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = pinnedSet.has(id);
+      cb.addEventListener("change", () => {
+        const next = loadRibbonConfig();
+        const set = new Set(next.pinned);
+        if (cb.checked) set.add(id);
+        else set.delete(id);
+        next.pinned = next.order.filter((x) => set.has(x));
+        saveRibbonConfig(next);
+        renderQuickPresetsRibbon();
+      });
+      const span = document.createElement("span");
+      span.textContent = action.label;
+      label.append(cb, span);
+
+      const moveWrap = document.createElement("div");
+      moveWrap.className = "ribbon-menu-move";
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = "btn btn-ghost btn-sm";
+      upBtn.textContent = "↑";
+      upBtn.disabled = idx === 0;
+      upBtn.addEventListener("click", () => {
+        const next = loadRibbonConfig();
+        if (idx > 0) {
+          [next.order[idx - 1], next.order[idx]] = [next.order[idx], next.order[idx - 1]];
+          saveRibbonConfig(next);
+          renderQuickPresetsRibbon();
+        }
+      });
+      const dnBtn = document.createElement("button");
+      dnBtn.type = "button";
+      dnBtn.className = "btn btn-ghost btn-sm";
+      dnBtn.textContent = "↓";
+      dnBtn.disabled = idx === cfg.order.length - 1;
+      dnBtn.addEventListener("click", () => {
+        const next = loadRibbonConfig();
+        if (idx < next.order.length - 1) {
+          [next.order[idx + 1], next.order[idx]] = [next.order[idx], next.order[idx + 1]];
+          saveRibbonConfig(next);
+          renderQuickPresetsRibbon();
+        }
+      });
+      moveWrap.append(upBtn, dnBtn);
+      row.append(label, moveWrap);
+      els.customizeRibbonList.appendChild(row);
+    });
+  }
+}
+
 function renderState(state) {
   currentState = state;
-  if (state?.style?.panel) {
-    applyPanelStyle(document.documentElement, state.style.panel);
-  }
+  const effectiveStyle = getEffectivePanelStyle(state);
+  applyPanelStyle(document.documentElement, effectiveStyle);
+  syncAppearanceControls(effectiveStyle);
+  renderQuickPresetsRibbon();
   renderHeader(state);
   renderCourseLibrary(state);
   renderCourseLauncher(state);
@@ -1333,6 +1486,10 @@ async function refreshNotebookFlow() {
 }
 
 async function reconnectAuth() {
+  if (isStandalone) {
+    showNotice("Standalone mode uses your local folder directly. Open Google Drive or NotebookLM in a browser tab to sync files.");
+    return;
+  }
   if (!hostCaps?.message) {
     showNotice("Run gdrive / notebooklm auth setup in Antigravity to reconnect.");
     return;
@@ -2130,8 +2287,39 @@ function toggleStandaloneTheme() {
 }
 
 if (els.themeToggleBtn) {
-  els.themeToggleBtn.addEventListener("click", toggleStandaloneTheme);
+  els.themeToggleBtn.addEventListener("click", () => {
+    toggleStandaloneTheme();
+    applyPanelStyle(document.documentElement, getEffectivePanelStyle(currentState));
+  });
 }
+if (els.appearanceThemeBtn) {
+  els.appearanceThemeBtn.addEventListener("click", () => {
+    toggleStandaloneTheme();
+    applyPanelStyle(document.documentElement, getEffectivePanelStyle(currentState));
+  });
+}
+if (els.saveAppearanceBtn) {
+  els.saveAppearanceBtn.addEventListener("click", async () => {
+    const next = {
+      accentHex: els.appearanceAccentInput?.value || "#1A73E8",
+      gradientPreset: els.appearanceGradientSelect?.value || "solid",
+      showMascotBadge: Boolean(els.appearanceMascotToggle?.checked),
+    };
+    try {
+      localStorage.setItem("bss-appearance", JSON.stringify(next));
+    } catch {
+      // ignore storage restriction
+    }
+    applyPanelStyle(document.documentElement, { ...(currentState?.style?.panel || {}), ...next });
+    try {
+      await app.callServerTool({ name: "app_save_appearance", arguments: next });
+      showNotice("Appearance saved.");
+    } catch {
+      showNotice("Appearance saved locally.");
+    }
+  });
+}
+renderQuickPresetsRibbon();
 
 function refreshIfChatResetPending() {
   if (

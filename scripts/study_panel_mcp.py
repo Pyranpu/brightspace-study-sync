@@ -642,6 +642,7 @@ def build_state(
                 "density": resolved_style["density"],
                 "panel": {
                     "accentHex": panel_cfg.get("accent_hex", "#1A73E8"),
+                    "gradientPreset": panel_cfg.get("gradient_preset", "solid"),
                     "density": resolved_style["density"],
                     "showMascotBadge": bool(panel_cfg.get("show_mascot_badge", True)),
                     "preset": resolved_style["preset"],
@@ -709,6 +710,7 @@ def build_state(
             "density": resolved_style["density"],
             "panel": {
                 "accentHex": panel_cfg.get("accent_hex", "#1A73E8"),
+                "gradientPreset": panel_cfg.get("gradient_preset", "solid"),
                 "density": resolved_style["density"],
                 "showMascotBadge": bool(panel_cfg.get("show_mascot_badge", True)),
                 "preset": resolved_style["preset"],
@@ -1439,6 +1441,39 @@ def _tool_app_anki_push(args: dict[str, Any]) -> dict[str, Any]:
     return _ok_result({"ok": True, "deck": deck, "cards_path": str(cards_path), "output": proc.stdout.strip()})
 
 
+def _tool_app_save_appearance(args: dict[str, Any]) -> dict[str, Any]:
+    """Persist personal Study Panel appearance settings to ~/.brightspace-study-sync/style.json."""
+    accent = str(args.get("accentHex") or "#1A73E8").strip()
+    if not re.match(r"^#[0-9A-Fa-f]{6}$", accent):
+        raise ValueError("accentHex must be a 6-digit hex color like #1A73E8.")
+    grad = str(args.get("gradientPreset") or "solid").strip().lower()
+    if grad not in {"solid", "subtle-accent", "ocean-mist", "warm-dusk"}:
+        grad = "solid"
+    show_mascot = bool(args.get("showMascotBadge", True))
+
+    style_path = ui_style.default_personal_style_path()
+    style_path.parent.mkdir(parents=True, exist_ok=True)
+    with _STATE_IO_LOCK:
+        existing: dict[str, Any] = {}
+        if style_path.is_file():
+            try:
+                raw = json.loads(style_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    existing = raw
+            except (OSError, ValueError):
+                existing = {}
+        panel_obj = existing.setdefault("panel", {})
+        if not isinstance(panel_obj, dict):
+            panel_obj = {}
+            existing["panel"] = panel_obj
+        panel_obj["accent_hex"] = accent
+        panel_obj["gradient_preset"] = grad
+        panel_obj["show_mascot_badge"] = show_mascot
+        style_path.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
+
+    return _ok_result({"ok": True, "panel": panel_obj})
+
+
 TOOL_HANDLERS = {
     "open_study_sources": _tool_open_study_sources,
     "app_get_state": _tool_app_get_state,
@@ -1454,6 +1489,7 @@ TOOL_HANDLERS = {
     "app_import_brightspace_zip": _tool_app_import_brightspace_zip,
     "app_compile_verify": _tool_app_compile_verify,
     "app_anki_push": _tool_app_anki_push,
+    "app_save_appearance": _tool_app_save_appearance,
 }
 
 

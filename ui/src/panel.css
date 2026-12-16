@@ -14,6 +14,8 @@
   --text-muted: color-mix(in srgb, var(--text-secondary) 75%, var(--surface-bg) 25%);
 
   --accent-primary: var(--bss-accent, var(--color-ring-primary, #1A73E8));
+  --accent-fg: var(--bss-accent-fg, var(--accent-primary));
+  --accent-on-solid: var(--bss-accent-on-solid, #ffffff);
   --accent-soft: color-mix(in srgb, var(--accent-primary) 15%, transparent);
   --accent-border: color-mix(in srgb, var(--accent-primary) 42%, transparent);
 
@@ -85,6 +87,7 @@ body {
   gap: 8px;
   padding: 10px;
   background: var(--surface-panel);
+  background-image: var(--bss-gradient, none);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
 }
@@ -1571,33 +1574,163 @@ body.standalone-mode #pin-context-btn {
   background: color-mix(in srgb, var(--accent-primary) 5%, var(--surface-bg));
 }
 
-.panel-shell.layout-compact .course-tiles-grid {
+.hub-shell.layout-compact .course-tiles-grid {
   grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
   gap: 5px;
 }
 
-.panel-shell.layout-compact .app-launcher-grid {
+.hub-shell.layout-compact .app-launcher-grid {
   grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
   gap: 4px;
 }
 
-.panel-shell.layout-compact .app-tile-btn,
-.panel-shell.layout-compact .course-tile {
+.hub-shell.layout-compact .app-tile-btn,
+.hub-shell.layout-compact .course-tile {
   padding: 6px 7px;
 }
 
-.panel-shell.layout-grid .course-tiles-grid {
-  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
-  gap: 10px;
-}
-
-.panel-shell.layout-grid .app-launcher-grid {
-  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+.hub-shell.layout-cozy .course-tiles-grid {
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
   gap: 8px;
 }
 
-.panel-shell.layout-grid .preset-btn-row {
+.hub-shell.layout-cozy .app-launcher-grid {
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 7px;
+}
+
+.hub-shell.layout-grid .course-tiles-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.hub-shell.layout-grid .app-launcher-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hub-shell.layout-grid .preset-btn-row {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 6px;
+}
+
+.mascot-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-fg);
+  white-space: nowrap;
+}
+
+:root[data-mascot="off"] .mascot-badge {
+  display: none;
+}
+
+.appearance-card {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.appearance-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: end;
+}
+
+.appearance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.quick-ribbon-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.quick-ribbon-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quick-ribbon-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ribbon-menu {
+  position: relative;
+}
+
+.ribbon-menu summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--accent-fg);
+  list-style: none;
+}
+
+.ribbon-menu-list {
+  position: absolute;
+  right: 0;
+  top: 22px;
+  z-index: 30;
+  min-width: 220px;
+  padding: 8px;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ribbon-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.ribbon-menu-move {
+  display: flex;
+  gap: 3px;
+}
+
+.studio-preview-details summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.btn-primary {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: var(--accent-on-solid);
+}
+
+.view-tab.is-active,
+.pill-action,
+.layout-pill.is-active,
+.studio-badge,
+.preset-btn,
+.mode-pill.is-active {
+  color: var(--accent-fg);
 }

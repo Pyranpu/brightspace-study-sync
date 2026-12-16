@@ -7,12 +7,15 @@ import { fileURLToPath } from "node:url";
 import {
   CHEAT_SHEET_MODES,
   DEFAULT_AF3_THRESHOLD,
+  RIBBON_ACTIONS,
   STUDIO_PRESETS,
   STUDIO_PROMPT_MAX_CHARS,
   TUTORIAL_STEPS,
   applyPanelStyle,
   buildStudioCommandPreview,
   buildStudioPresetPrompt,
+  contrastRatio,
+  deriveAccessibleAccentTokens,
   describeDrivePill,
   driveFileUrl,
   evaluateAf3TrustBar,
@@ -22,6 +25,7 @@ import {
   itemCategory,
   matchesLocationMode,
   needsProvenanceConfirmation,
+  normalizeRibbonConfig,
   parseSemesterCode,
   sanitizeContextText,
   syncStatusTag,
@@ -361,5 +365,40 @@ test("v0.7.2 standalone browser mode adapter, ZIP import, theme toggle, and SEP-
     "zip-import-input",
   ]) {
     assert.ok(raw.includes(id), `Missing v0.7.2 standalone UI hook: ${id}`);
+  }
+});
+
+test("BSS-038 WCAG AA accent contrast, density layout, ribbon customization, and appearance hooks", () => {
+  const darkTokens = deriveAccessibleAccentTokens("#8F001A", "dark");
+  assert.ok(
+    contrastRatio(darkTokens.fgHex, "#16181D") >= 4.5,
+    `Expected dark-mode fg contrast >= 4.5 for #8F001A, got ${contrastRatio(darkTokens.fgHex, "#16181D")}`,
+  );
+  const lightTokens = deriveAccessibleAccentTokens("#38BDF8", "light");
+  assert.ok(
+    contrastRatio(lightTokens.fgHex, "#FFFFFF") >= 4.5,
+    `Expected light-mode fg contrast >= 4.5 for #38BDF8, got ${contrastRatio(lightTokens.fgHex, "#FFFFFF")}`,
+  );
+
+  const norm = normalizeRibbonConfig({ order: ["anki-push"], pinned: ["anki-push", "invalid-id"] });
+  assert.equal(norm.order[0], "anki-push");
+  assert.equal(norm.order.length, RIBBON_ACTIONS.length);
+  assert.deepEqual(norm.pinned, ["anki-push"]);
+
+  const panelCss = fs.readFileSync(path.resolve(__dirname, "../src/panel.css"), "utf8");
+  assert.ok(panelCss.includes(".hub-shell.layout-compact"), "panel.css must target .hub-shell.layout-compact");
+  assert.ok(panelCss.includes(".hub-shell.layout-grid"), "panel.css must target .hub-shell.layout-grid");
+
+  const raw = fs.readFileSync(distHtmlPath, "utf8");
+  for (const id of [
+    "study-mascot-badge",
+    "appearance-accent-input",
+    "appearance-gradient-select",
+    "appearance-mascot-toggle",
+    "quick-presets-ribbon",
+    "customize-ribbon-menu",
+    "studio-preview-details",
+  ]) {
+    assert.ok(raw.includes(id), `Missing BSS-038 UI hook in dist/panel.html: ${id}`);
   }
 });

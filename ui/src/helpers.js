@@ -473,16 +473,143 @@ export const TUTORIAL_STEPS = [
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 const VALID_DENSITIES = new Set(["compact", "standard", "spacious"]);
 
+export const GRADIENT_PRESETS = [
+  { id: "solid", label: "Solid / Minimal", css: "none" },
+  {
+    id: "subtle-accent",
+    label: "Subtle Accent Glow",
+    css: "linear-gradient(135deg, color-mix(in srgb, var(--accent-primary) 16%, var(--surface-panel)), var(--surface-panel) 65%)",
+  },
+  {
+    id: "ocean-mist",
+    label: "Ocean Mist",
+    css: "linear-gradient(135deg, color-mix(in srgb, #005A9C 16%, var(--surface-panel)), color-mix(in srgb, #009E73 10%, var(--surface-panel)))",
+  },
+  {
+    id: "warm-dusk",
+    label: "Warm Dusk",
+    css: "linear-gradient(135deg, color-mix(in srgb, #B2182B 14%, var(--surface-panel)), color-mix(in srgb, #80746C 10%, var(--surface-panel)))",
+  },
+];
+
+export const RIBBON_ACTIONS = [
+  { id: "cheat-sheet", label: "Exam Cheat Sheet", kind: "preset", presetId: "cheat_sheet" },
+  { id: "flashcards", label: "Hard Flashcards", kind: "preset", presetId: "flashcards" },
+  { id: "comparison-table", label: "Comparison Table", kind: "preset", presetId: "data_table" },
+  { id: "copy-context", label: "Copy Context Packet", kind: "action", targetId: "copy-neon-packet-btn" },
+  { id: "compile-verify", label: "Compile & Verify", kind: "tile", tileId: "compile" },
+  { id: "anki-push", label: "Anki Push", kind: "tile", tileId: "anki" },
+  { id: "open-notebooklm", label: "Open NotebookLM", kind: "action", targetId: "refresh-notebook-btn" },
+];
+
+export function normalizeRibbonConfig(saved) {
+  const validIds = new Set(RIBBON_ACTIONS.map((a) => a.id));
+  const defaultOrder = RIBBON_ACTIONS.map((a) => a.id);
+  const rawOrder = Array.isArray(saved?.order) ? saved.order.filter((id) => validIds.has(id)) : [];
+  const seen = new Set(rawOrder);
+  const order = [...rawOrder, ...defaultOrder.filter((id) => !seen.has(id))];
+  const pinnedList = Array.isArray(saved?.pinned)
+    ? saved.pinned.filter((id) => validIds.has(id))
+    : ["cheat-sheet", "flashcards", "copy-context", "open-notebooklm"];
+  return { order, pinned: pinnedList };
+}
+
 export function validateAccentHex(value) {
   const clean = String(value ?? "").trim();
   return HEX_COLOR_RE.test(clean) ? clean : null;
 }
 
-export function applyPanelStyle(root, panelStyle) {
+export function hexToRgb(hex) {
+  const clean = validateAccentHex(hex);
+  if (!clean) return null;
+  return {
+    r: parseInt(clean.slice(1, 3), 16),
+    g: parseInt(clean.slice(3, 5), 16),
+    b: parseInt(clean.slice(5, 7), 16),
+  };
+}
+
+export function rgbToHex(r, g, b) {
+  const clamp = (n) => Math.max(0, Math.min(255, Math.round(n)));
+  return (
+    "#" +
+    [clamp(r), clamp(g), clamp(b)]
+      .map((v) => v.toString(16).padStart(2, "0").toUpperCase())
+      .join("")
+  );
+}
+
+export function relativeLuminance(hex) {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return 0;
+  const toLin = (c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * toLin(rgb.r) + 0.7152 * toLin(rgb.g) + 0.0722 * toLin(rgb.b);
+}
+
+export function contrastRatio(hexA, hexB) {
+  const l1 = relativeLuminance(hexA);
+  const l2 = relativeLuminance(hexB);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+export function deriveAccessibleAccentTokens(accentHex, theme = "dark") {
+  const base = validateAccentHex(accentHex) || "#1A73E8";
+  const isLight = String(theme).toLowerCase() === "light";
+  const surfaceBg = isLight ? "#FFFFFF" : "#16181D";
+  const targetRgb = isLight ? { r: 0, g: 0, b: 0 } : { r: 255, g: 255, b: 255 };
+  const baseRgb = hexToRgb(base);
+
+  let fgHex = base;
+  if (contrastRatio(fgHex, surfaceBg) < 4.5 && baseRgb) {
+    for (let step = 1; step <= 20; step += 1) {
+      const t = step / 20;
+      const cand = rgbToHex(
+        baseRgb.r + (targetRgb.r - baseRgb.r) * t,
+        baseRgb.g + (targetRgb.g - baseRgb.g) * t,
+        baseRgb.b + (targetRgb.b - baseRgb.b) * t
+      );
+      fgHex = cand;
+      if (contrastRatio(cand, surfaceBg) >= 4.5) break;
+    }
+  }
+
+  const onSolidHex =
+    contrastRatio("#FFFFFF", base) >= contrastRatio("#111111", base) ? "#FFFFFF" : "#111111";
+
+  return {
+    accentHex: base,
+    fgHex,
+    onSolidHex,
+  };
+}
+
+export function applyPanelStyle(root, panelStyle, theme) {
   if (!root || !panelStyle || typeof panelStyle !== "object") return false;
+  const activeTheme =
+    theme ||
+    (typeof root.getAttribute === "function" ? root.getAttribute("data-color-scheme") : "") ||
+    "dark";
   const validHex = validateAccentHex(panelStyle.accentHex);
   if (validHex && root.style && typeof root.style.setProperty === "function") {
-    root.style.setProperty("--bss-accent", validHex);
+    const tokens = deriveAccessibleAccentTokens(validHex, activeTheme);
+    root.style.setProperty("--bss-accent", tokens.accentHex);
+    root.style.setProperty("--bss-accent-fg", tokens.fgHex);
+    root.style.setProperty("--bss-accent-on-solid", tokens.onSolidHex);
+  }
+  const gradId = String(panelStyle.gradientPreset || "solid").trim().toLowerCase();
+  const gradObj = GRADIENT_PRESETS.find((g) => g.id === gradId) || GRADIENT_PRESETS[0];
+  if (root.style && typeof root.style.setProperty === "function") {
+    root.style.setProperty("--bss-gradient", gradObj.css);
+  }
+  if (typeof root.setAttribute === "function") {
+    root.setAttribute("data-gradient", gradObj.id);
+    const showMascot = panelStyle.showMascotBadge !== false && !panelStyle.plainMode;
+    root.setAttribute("data-mascot", showMascot ? "on" : "off");
   }
   const density = String(panelStyle.density || "standard").trim().toLowerCase();
   if (root.classList) {
