@@ -10,7 +10,11 @@ allowed_tools: Bash, Read, Write, Edit
 
 Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `paper` to run full environment installation, course onboarding, or research-paper scaffolding. For quick connection checks on a lightweight model, use `/setup`.
 
-> Plugin script path: use `~/.gemini/config/plugins/brightspace-study-sync/scripts/` on macOS/Linux or `"$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\"` on Windows PowerShell.
+> Plugin script path: use `~/.gemini/config/plugins/brightspace-study-sync/scripts/` on macOS/Linux, `"$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\"` on Windows PowerShell (if bare `python` hits the WindowsApps stub, use `py -3` or the `"command"` path inside `<plugin>/mcp_config.json`), or `${CLAUDE_PLUGIN_ROOT}/scripts/` on Claude Code.
+
+**Toggle-On Immediate Install Policy:** Never dump manual install docs on a user when a tool is missing. Instead, group missing items into:
+- **Zero-Input Auto-Install:** Tools you can install and configure completely once toggled on (Git, Node.js, `agy-fast`, `Ponytail`, `notebooklm-mcp-cli`, `zotero-mcp`, `FxckMcp` clone, desktop Anki/Zotero binaries via `winget`/`brew`). Offer a simple yes/toggle prompt and run the install immediately.
+- **Sign-In / UI Click Required:** Items that need one browser sign-in or app UI click (`NotebookLM` `auth_setup`, `Google Drive` OAuth in Plugins Manager, `Tailscale` login + MagicDNS/HTTPS, `Anki` add-on codes in Anki UI). Auto-install every local prerequisite first, then guide only that single user action.
 
 **Strict Agent-Only Guardrail:** Run pre-checks silently before replying. Never print internal branching notes, raw tool names, or parenthetical agent instructions in user-facing output.
 
@@ -32,78 +36,71 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
 
 ## Flow 1: `plugins` (Full Environment & Companion Plugins)
 
-1. **Read Opt-In Manifest & Detect OS:**
-   - Read `.brightspace-sync/plugins_manifest.json` in the active workspace (or user config) to see which optional components the user opted into. Never force-install opted-out tools.
-   - Detect OS (Windows PowerShell vs. macOS/Linux) and active runtime (Antigravity Gemini vs. Claude).
+1. **Detect OS & Ask What to Toggle On:**
+   - Detect OS (Windows PowerShell vs. macOS/Linux) and active runtime (Antigravity Gemini vs. Claude Code).
+   - If `.brightspace-sync/plugins_manifest.json` exists in the workspace, read its opt-in flags (`true`/`false` per tool); if absent, present a simple toggle list of optional tools (`Usage Monitor`, `Ponytail`, `agy-fast`, `Anki + AnkiConnect`, `Zotero + zotero-mcp`, `NotebookLM MCP`, `Notion`, `FxckMcp Local Bridge`) and offer to install any missing ones immediately. Never force-install opted-out tools.
 
 2. **Core CLI Prerequisites (Python, Node.js, Git):**
-   - Check `python --version` (or `python3 --version`), `node --version`, and `git --version`.
-   - On Windows, if `git` is missing, install or offer:
-     `winget install --id Git.Git -e --source winget`
+   - Check `python --version` (or `py -3 --version` / `python3 --version`), `node --version`, and `git --version`.
+   - If `git` or `node` is missing and needed by a toggled-on tool, offer to install immediately (`winget install --id Git.Git -e --source winget`, `winget install OpenJS.NodeJS.LTS` on Windows; `brew install git node` on macOS; `sudo apt install git nodejs` on Ubuntu/Debian).
 
-3. **`agy-fast` Hook Safety & Auto-Update Policy:**
-   - Check `~/.gemini/config/plugins/agy-fast`.
-   - Automatically apply hook safety by backing up `hooks.json` to `hooks.json.bak` (`hooks.json -> hooks.json.bak`) if an active `hooks.json` conflicts with the safe local policy, and ensure `--auto-update notify` is configured.
+3. **Companion Plugins & MCP Install Reference (Self-Contained):**
+   - Check `~/.gemini/config/plugins/{agy-fast,usage-monitor,ponytail}` (or Claude equivalents) and offer to install/repair any missing opted-in item immediately:
 
-4. **Companion Plugins Check:**
-   - Check installation status of **Usage Monitor** (`~/.gemini/config/plugins/usage-monitor`), **Ponytail** (`~/.gemini/config/plugins/ponytail`), and **Atom** (`~/.gemini/config/plugins/atom`).
-   - Record each as `Ready`, `Updated`, `Repaired`, or `Skipped` (if not opted in).
+| Tool | Detection / Check | Immediate Install / Repair Command |
+| :--- | :--- | :--- |
+| **`agy-fast`** | `~/.gemini/config/plugins/agy-fast` | `git clone https://github.com/INK-Q/agy-fast.git "$HOME/.gemini/config/plugins/agy-fast"`; if `hooks/hooks.json` conflicts with local policy, back up `hooks.json -> hooks.json.bak` and configure `--auto-update notify`. |
+| **`Ponytail`** | `~/.gemini/config/plugins/ponytail` | `git clone https://github.com/DietrichGebert/ponytail.git "$HOME/.gemini/config/plugins/ponytail"` |
+| **`Usage Monitor`** | `~/.gemini/config/plugins/usage-monitor` | Install/enable **Usage & Speed Monitor** in Antigravity Plugins Manager. |
+| **`Anki` + Add-ons** | `%APPDATA%\Anki2\addons21\` (Win) / `~/Library/Application Support/Anki2/addons21/` (macOS) or `127.0.0.1:8765` | Auto-install desktop (`winget install Anki.Anki` / `brew install --cask anki`), then guide one UI step: `Tools -> Add-ons -> Get Add-ons...` with codes `1011095603` (Onigiri) and `2055492159` (AnkiConnect). |
+| **`Zotero` + MCP** | Desktop app + `127.0.0.1:23119` + `zotero-mcp` in MCP config | Auto-install desktop (`winget install DigitalScholar.Zotero` / `brew install --cask zotero`) and `uv tool install git+https://github.com/54yyyu/zotero-mcp.git` (plus Better BibTeX / Linter `.xpi` if opted in), then wire `zotero-mcp` into `mcp_config.json`. |
+| **`NotebookLM MCP`** | `notebooklm` MCP `server_health` | Auto-install `uv tool install notebooklm-mcp-cli` (or `pip install notebooklm-mcp-cli`), register in `mcp_config.json` (or `~/.claude.json`), then run `auth_setup(show_browser=true)` for one-click browser sign-in. |
+| **`Notion`** | `notion` partner plugin or `notion-search` tool | Enable `antigravity-plugins-partners/plugin/notion` in Plugins Manager (or add remote MCP `https://mcp.notion.com/mcp` to `mcp_config.json`). |
+| **`FxckMcp` Bridge** | `~/.fxckmcp-app` + `tailscale status` | Offer immediate zero-dep clone (`git clone https://github.com/zackruce/fxckmcp.git ~/.fxckmcp-app`) + `tailscale funnel --bg 9494` + `install-autostart --funnel` (omitting `--rotate-token`), then verify with `node fxckmcp.js status --port 9494` (see `docs/FXCKMCP_BRIDGE.md`). |
 
-5. **Anki & Add-Ons Check:**
-   - Check whether **Anki** is installed locally and whether the required add-ons are present:
-     - **Onigiri** (`1011095603`)
-     - **AnkiConnect** (`2055492159`)
-   - If Anki is opted in and add-ons are missing, provide exact install codes (`1011095603`, `2055492159`) or mark `Skipped` if Anki is not opted in.
-
-6. **Zotero & Bibliography Hygiene Check:**
-   - Check whether **Zotero** is installed along with **Better BibTeX** and **Linter** (`zotero-format-metadata` / `ZoteroCiteLinker`) plus `54yyyu/zotero-mcp`.
-
-7. **NotebookLM & Notion Remote MCP:**
-   - Check **`notebooklm-mcp-cli`** availability and authentication (`server_health`).
-   - Check **Notion remote MCP** (`https://mcp.notion.com/mcp`) configuration and availability.
-
-8. **Chrome Extensions & Paper Fetch Check:**
-   - Verify required **Chrome extensions** (Brightspace/Zotero/browser helpers) by running:
+4. **Local Paper-Retrieval Extensions (`.brightspace-sync/extensions.json`) & `.gitignore` Check:**
+   - Validate local paper-retrieval providers (`open_access`, `unpaywall`, `institutional_library`) and `.gitignore` hygiene by running:
      `python "<plugin>/scripts/paper_fetch.py" --check-extensions`
 
-9. **5-Server Workspace MCP Tier 0/1/2 Selector:**
-   - Run the 5-server Workspace MCP Tier 0/1/2 detector:
-     `python "<plugin>/scripts/mcp_detect.py"`
-   - Present the detected Tier 0, Tier 1, and Tier 2 servers clearly.
+5. **5-Server Workspace MCP Tier 0/1/2 Selector:**
+   - Run the 5-server Workspace MCP Tier 0/1/2 detector with the active workspace:
+     `python "<plugin>/scripts/mcp_detect.py" --workspace "<active_workspace>"`
+   - Present the detected Tier 0, Tier 1, and Tier 2 servers clearly. If Tier 2 (`manual_handoff`) is reported and the user wants automated Drive/Docs/Sheets sync, offer to walk through `docs/USER_GUIDE.md` Section 6 (Upgrade B).
 
-10. **Optional FxckMcp Local Bridge Check (Opt-In Only):**
-    - Only if the user explicitly opts in to `fxckmcp` (never force-installed), verify Node.js 18+, Tailscale Funnel (`tailscale funnel status`), and the local loopback health endpoint on port `9494` (`127.0.0.1:9494`).
-    - Point them to `docs/FXCKMCP_BRIDGE.md` for the 24/7 headless setup (always omitting `--rotate-token` and jailing strictly to their study/project folder).
-
-11. **Final Summary, Display Style Choice & Quota Step-Down Reminder:**
-    - Run `python "<plugin>/scripts/course_sync.py" setup-check --workspace-dir "<active_workspace>"` and paste its stdout directly as live Markdown in your chat response (NEVER wrap the entire CLI output in an outer code block; the built-in text mascot is independent of the optional external Atom companion plugin), then add any install-specific `Updated` / `Repaired` / `Skipped` notes.
-    - Offer a quick display style choice saved outside Git: **Default** (cat banner + colored status dots), **Compact** (no mascot, tighter output), or **Plain Mode** (ASCII-only `[OK]`/`[!]` markers, no mascot or emoji). Persist any choice silently via `python "<plugin>/scripts/course_sync.py" style preset <cat_compact|minimal|plain> --global` without printing raw CLI commands unless asked.
-    - End with a clear **quota step-down reminder**: now that full environment onboarding is complete, switch back to a lightweight model (such as Neon Low) for routine `/setup` checks and everyday study Q&A.
+6. **Final Summary, Display Style Choice & Quota Step-Down Reminder:**
+   - Run `python "<plugin>/scripts/course_sync.py" setup-check --workspace-dir "<active_workspace>"` and paste its stdout directly as live Markdown in your chat response (NEVER wrap the entire CLI output in an outer code block), then add any `Installed` / `Updated` / `Repaired` / `Skipped` notes.
+   - Offer a quick display style choice saved outside Git: **Default** (cat banner + colored status dots), **Compact** (no mascot, tighter output), or **Plain Mode** (ASCII-only `[OK]`/`[!]` markers, no mascot or emoji). Persist any choice silently via `python "<plugin>/scripts/course_sync.py" style preset <cat_compact|minimal|plain> --global` without printing raw CLI commands unless asked.
+   - End with a clear **quota step-down reminder**: now that full environment onboarding is complete, switch back to a lightweight model (such as Neon Low) for routine `/setup` checks and everyday study Q&A.
 
 ---
 
-## Flow 2: `course` (Course Onboarding & Quota Selector)
+## Flow 2: `course` (Course Onboarding & 3-Mode Selector)
 
-1. **Present the Two-Option Quota Selector Upfront:**
-   Before downloading or organizing any files, present both options clearly and wait for the user's choice:
-   - **Option 1 (`antigravity_default`) [Recommended for first-time users]:**
-     - Uses **Google Drive (5 TB default)** as the primary synced library across courses, with local storage optional only under Option 1.
-     - Always interruptible with 1-click copy `.md` handoff prompts if you want to pause or resume in another session.
-     - Runs bulk file organization automatically in one pass.
-   - **Option 2 (`gemini_offload`):**
-     - Gated on installing `templates/gemini_skills/` into your Gemini workspace.
-     - **Upfront Warning:** Gemini Web requires a separate confirmation click for every file move, rename, or edit. That takes roughly **200 clicks** at **~0.25 clicks/sec** (about **13 minutes** of waiting and clicking even with an autoclicker), whereas Option 1 runs bulk organization automatically in one pass.
+1. **Present the 3 Workspace Modes Upfront:**
+   Before downloading or organizing any files, present all three modes clearly and wait for the user's choice:
+   - **Local + Online (Hybrid)** *(Recommended, `--workflow-mode antigravity_default --storage-mode drive_plus_local`)*:
+     - Uses **Google Drive** as your synced cloud library plus a lightweight local `<COURSE_CODE>/` folder, runs bulk ZIP organization in one pass, and is always interruptible with 1-click `.md` handoff prompts.
+   - **Local Only (Private PC)** (`--workflow-mode antigravity_default --storage-mode local`):
+     - Keeps all course files (`sources/`, `pages/`), Anki decks, Zotero citations, and slide figure extractions strictly offline on your PC with zero cloud uploads.
+   - **Online Only (Browser & Drive)** (`--workflow-mode gemini_offload --storage-mode drive_only`):
+     - Gated on copying/pasting the organizing prompts from `<plugin>/templates/gemini_skills/` into Gemini Web.
+     - **Upfront Warning:** Gemini Web requires a separate confirmation click for every file move, rename, or edit (~200 clicks / ~13 min for a full course), whereas Hybrid/Local Only runs bulk organization in one pass.
 
-2. **Initialize Course Workspace & Storage Mode:**
-   - If Option 1 (`antigravity_default`) is chosen, configure `course_config.json` / `profile-init` with Google Drive enabled as the primary store (and ask whether to keep optional local copies on disk).
-   - If Option 2 (`gemini_offload`) is chosen, verify `templates/gemini_skills/` is installed first before proceeding.
+2. **Initialize Course Workspace (`course_sync.py init`):**
+   - Run `python "<plugin>/scripts/course_sync.py" init --course "<COURSE_CODE>" --title "<TITLE>" --workflow-mode <MODE> --storage-mode <STORAGE>` inside the student's `courses_root`.
+   - If **Online Only** (`gemini_offload`) is chosen, give the user the exact prompt from `<plugin>/templates/gemini_skills/` to paste into Gemini Web before running `"I am done, organize it"`.
 
-3. **1-Click Brightspace TOC Full-Course ZIP Local Unzip (`--toc-zip-handoff`):**
-   - If the student downloaded a full-course Table of Contents `.zip` from Brightspace, run the local unzip handoff (`--toc-zip-handoff`) to unpack modules cleanly while keeping individual files **`< 10 MB`** so Google Drive uploads stay reliable without chunking failures.
+3. **1-Click Brightspace TOC Full-Course ZIP Local Unzip & Index:**
+   - Unpack the downloaded Brightspace Table of Contents `.zip` while checking `< 10 MB` Drive limits:
+     `python "<plugin>/scripts/course_sync.py" sync --course-dir "<COURSE_DIR>" --toc-zip-handoff "<PATH_TO_ZIP>"`
+   - If `.sync_staging/toc.json` is present, run `python "<plugin>/scripts/course_sync.py" ingest --course-dir "<COURSE_DIR>" --toc "<TOC_JSON>"`; otherwise organize extracted lecture/reading files into `sources/` and HTML pages into `pages/` (skipping `excluded_assessment`).
+   - Build `COURSE_INDEX.md` and `notebooklm_custom_instructions.txt`:
+     `python "<plugin>/scripts/course_sync.py" report --course-dir "<COURSE_DIR>"`
+     `python "<plugin>/scripts/course_sync.py" instructions --course-dir "<COURSE_DIR>" build --summary --copy`
 
-4. **NotebookLM Sync, Configure Chat & Custom Notebook Summary:**
+4. **NotebookLM Sync, Configure Chat & Custom Notebook Summary (Skip for Local Only):**
    - Upload only primary course files (`sources/` and `pages/`, excluding `sources/03-Discovery-Reports/` and internal config files) to NotebookLM Sources.
-   - Apply course rules in **Configure Chat > Custom** (up to 9,500 chars), clear stale chat history if sources changed, and then update the **Custom Notebook Summary** via the **Customize** modal **after Configure Chat** is saved.
+   - Apply course rules in **Configure Chat > Custom** (`<= 9,500` chars), clear stale chat history if sources changed, and then update the **Custom Notebook Summary** via the **Customize** modal **after Configure Chat** is saved.
 
 ---
 

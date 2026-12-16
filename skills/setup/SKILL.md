@@ -9,7 +9,9 @@ allowed_tools: Bash, Read
 
 Use this skill when the user invokes `/setup` or asks to verify, fix, or configure their study workflow.
 
-> Plugin script path: use `~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py` on macOS/Linux or `"$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\course_sync.py"` on Windows PowerShell.
+> Plugin script path: use `~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py` on Antigravity (or `${CLAUDE_PLUGIN_ROOT}/scripts/course_sync.py` / `~/.claude/brightspace-study-sync/scripts/course_sync.py` on Claude Code). On Windows PowerShell, if bare `python` hits the Store stub, use `py -3` or the `"command"` path inside `<plugin>/mcp_config.json`.
+
+**Immediate Offer-to-Install Rule:** Whenever a required or optional piece (`NotebookLM MCP`, `Google Drive`, companion plugins, etc.) is missing, **offer to install and configure it immediately** rather than handing the user manual setup steps. For zero-input packages/plugins, let the user toggle them on with a simple yes and run the install automatically; for browser-auth items (`auth_setup`, Google Drive OAuth), install any local prerequisite first and guide only the single sign-in click.
 
 **Strict Agent-Only Guardrail:** Everything inside Step A, Step C branching logic, and tool call notes is strictly internal to the agent. NEVER print internal instructions, tool names, conditional hints, or parenthetical branching notes (such as `(If no, launch...)`, `(Start syncing...)`, or `(Only suggest Anki if...)`) in your reply to the user. Run all checks silently first, then write a warm, clear, student-friendly response.
 
@@ -27,8 +29,8 @@ Run all six checks silently before writing a single word to the user:
 4. **Companion plugins (`usage-monitor`, `agy-fast`, and `ponytail`):** Check whether `~/.gemini/config/plugins/usage-monitor`, `~/.gemini/config/plugins/agy-fast`, and `~/.gemini/config/plugins/ponytail` exist on disk. Also inspect the active workspace scope (`course_folder`, `main_plugin_repo`, or `out_of_folder`).
 5. **Notion plugin availability:** Check whether `~/.gemini/config/plugins/notion` exists or whether `notion-search` / `notion-create-pages` tools are available in the session.
 6. **Google Drive, saved profile, and Style Reference:**
-   - Call `list_plugin_accounts` to check if `gdrive` is signed in.
-   - Run `python "<plugin>/scripts/course_sync.py" profile-show` (using the platform path above) to inspect `courses_root`, `study_style`, `drive_enabled`, `drive_folder_id`, `drive_folder_name`, `notebooklm_enabled`, and `lock_mode`.
+   - On Antigravity, call `list_plugin_accounts` to check if `gdrive` is signed in (skip `list_plugin_accounts` on Claude Code and check `~/.claude.json` / `./.mcp.json` instead).
+   - Run `python "<plugin>/scripts/course_sync.py" profile-show` (using the platform path above) to inspect `courses_root`, `study_style`, `default_google_drive_enabled`, `drive_folder_id`, `drive_folder_name`, `default_notebooklm_enabled`, and `default_lock_mode`.
    - Check the active workspace or `courses_root` for any existing `course_config.json` with a linked `root_folder_id` / `drive_folder_id` or `drive_folder_name`.
    - Check for any existing Style Card (`style-guides/*.md` in the course workspace or `~/.gemini/config/plugins/match-my-writing-style`), and confirm `skills/build-course-style/references/default-starter-style.md` is ready as the built-in fallback.
 
@@ -61,9 +63,11 @@ Present a warm, readable, minimal menu-first response built from the real Step A
 Only guide the user through what still needs attention from Step A. Handle **one clear step at a time**, waiting for their reply before moving to the next item:
 
 1. **If NotebookLM is not connected:**
-   Make connecting NotebookLM **Step 1** right away. Offer to open sign-in right now, and when they say yes, call `auth_setup(show_browser=true)` and re-check `server_health` once they finish signing in.
+   Make connecting NotebookLM **Step 1** right away.
+   - If the `notebooklm` MCP server is not installed/registered yet, offer to install `notebooklm-mcp-cli` immediately (`uv tool install notebooklm-mcp-cli` or `pip install notebooklm-mcp-cli`) and add its server entry (`~/.gemini/antigravity/mcp_config.json` on Antigravity, or `~/.claude.json` / `./.mcp.json` on Claude Code) once the user confirms.
+   - Once `notebooklm` MCP is reachable, offer to open sign-in right now, call `auth_setup(show_browser=true)` when they say yes, and re-check `server_health` after they finish signing in.
 2. **If NotebookLM is ready, set up the root Google Drive study folder (Priority 1 storage setup, ahead of local `courses_root`):**
-   - If `gdrive` is not signed in yet, ask the student to connect Google Drive in the Plugins Manager first, then continue once connected.
+   - If `gdrive` is not signed in yet (on Antigravity), ask the student to connect Google Drive in the Plugins Manager (or offer to run `/setupfull plugins` / Workspace MCP setup) and continue once connected. On Claude Code, check or configure `gws-drive` in `~/.claude.json` / `./.mcp.json`.
    - If `gdrive` is signed in but no root study folder (`drive_folder_id`) is saved in their profile yet, make dedicating a root **Google Drive** study folder (for example, `Brightspace Study Hub`) the primary storage step for all courses. Ask whether they want it created at the top of Drive or inside an existing folder. Once confirmed, create it with `gdrive mutate mkdir`, save it to their profile via `course_sync.py profile-init --drive-enabled --drive-folder-id "<ID>" --drive-folder-name "<NAME>"` (and to any active `course_config.json`), and keep local file downloads optional unless they want copies on disk.
 3. **Local per-course project folders (secondary storage step, after Drive):**
    - Confirm or note their local `courses_root` (default `~/Documents/Brightspace-Courses`) as the lightweight local folder for per-course Antigravity projects.

@@ -68,7 +68,7 @@ python scripts/course_sync.py ingest --course-dir "<COURSE_DIR>" --toc "<TOC_JSO
 <summary>Under the hood (optional CLI commands)</summary>
 
 ```bash
-python scripts/course_sync.py strictness --course-dir "<COURSE_DIR>" --level level_2_research
+python scripts/course_sync.py strictness --course-dir "<COURSE_DIR>" --set level_2_research
 ```
 
 </details>
@@ -85,8 +85,8 @@ python scripts/course_sync.py strictness --course-dir "<COURSE_DIR>" --level lev
 <summary>Under the hood (optional CLI commands)</summary>
 
 ```bash
-python scripts/course_sync.py instructions build --course-dir "<COURSE_DIR>" --copy
-python scripts/instructions_builder.py --course-dir "<COURSE_DIR>" --summary --copy
+python scripts/course_sync.py instructions --course-dir "<COURSE_DIR>" build --copy
+python scripts/course_sync.py instructions --course-dir "<COURSE_DIR>" build --summary --copy
 ```
 
 </details>
@@ -143,7 +143,7 @@ python scripts/compile_study_guide.py cheat-sheet --course CVG4181 --input secti
 <summary>Under the hood (optional CLI commands)</summary>
 
 ```bash
-python scripts/pdf_slide_indexer.py --input lecture_slides.pdf --output slide_index.json
+python scripts/pdf_slide_indexer.py --input lecture_slides.pdf --manifest slide_index.json
 python scripts/compile_study_guide.py compile --input study_notes.md --manifest slide_index.json --docx study_guide.docx
 ```
 
@@ -168,7 +168,7 @@ python scripts/compile_study_guide.py compile --input study_notes.md --manifest 
 - **When to use:** When writing literature reviews, term papers, or graduate research proposals.
 - **Why it exists:** Language models frequently invent plausible-sounding DOIs, page numbers, or statutory citations. Separating discovery from verified full-text retrieval ensures every claim in your draft traces back to a real downloaded PDF and a real Zotero record.
 - **How it works:**
-  - Verify browser extension and `.gitignore` readiness before searching.
+  - Verify local paper-retrieval provider config (`.brightspace-sync/extensions.json`) and `.gitignore` readiness before searching.
   - Scaffold `01-Base-Papers/`, `02-Secondary-Sources/`, `03-Discovery-Reports/`, and `drafts/`, download open-access PDFs where permitted, and generate an Omni/ILL fallback list when papers sit behind university paywalls.
   - Query your running Zotero desktop library (`127.0.0.1:23119`) or a local CSL-JSON export, and emit native Word OpenXML `ADDIN ZOTERO_ITEM CSL_CITATION` fields so live citations stay editable in `.docx` drafts.
 
@@ -219,7 +219,7 @@ Choose one of the three canonical workspace modes when adding or working with a 
 1. **Download once:** Open Brightspace **Table of Contents** and click **Download** once to grab the full-course ZIP file.
 2. **Unzip locally on your PC:** Always extract the ZIP on your computer before uploading. Uploading the raw ZIP directly to Drive hits Gemini Web's **10 MB per-file Drive download limit** when Gemini tries to inspect it.
 3. **Drag and drop:** Drag the unzipped course folder into your Brightspace Google Drive folder.
-4. **Organize:** Open Gemini Web, point it to the uploaded Drive folder, and prompt: `"I am done, organize it"`.
+4. **Organize:** Open Gemini Web, paste the organizing instructions from `templates/gemini_skills/` (or your course schema rules) into the chat so Gemini knows the `sources/`, `pages/`, and `excluded_assessment` layout, point it to the uploaded Drive folder, and prompt: `"I am done, organize it"`.
    *(Trade-off: Running multi-step file organization solely in Gemini Web + Drive requires roughly **200 confirmation clicks** and takes about **13 minutes** of active clicking for a full-semester course.)*
 
 ---
@@ -264,7 +264,7 @@ python scripts/course_sync.py deep-research --course-dir "<COURSE_DIR>" --topic 
 To keep weekly Antigravity quotas healthy while still getting fast local builds, run a 4-step daily loop between Gemini Web and Antigravity:
 
 1. **Plan & Stage in Gemini Web (Cap at 80% Context):** Scope your task, review course files, or write study notes inside Gemini Web (using optional FxckMcp to stage specs into `.sync_staging/` if enabled). Stop adding new tasks to a Gemini planning chat once it reaches roughly **80% of its context window** so handoffs stay crisp.
-2. **Copy the Locked Line-1 Handoff Prompt:** Have Gemini Web emit one copy-ready Antigravity prompt with any slash commands and `@` mentions placed strictly on **Line 1** (for example, `/plan` followed by your task body below).
+2. **Copy the Locked Line-1 Handoff Prompt:** Have Gemini Web emit one copy-ready Antigravity prompt with any slash commands (`/plan`, `/setupfull`, etc.) or `@` mentions (`@plugin`, `@file`) placed **strictly on Line 1**, and the task body starting on Line 2.
 3. **Run Deterministic Local Builds in Antigravity:** Paste the prompt into Antigravity to execute file sorting, Anki pushes, `compile_study_guide.py` builds, Zotero XML sync, or unit tests cleanly on your PC.
 4. **Return & Refresh:** Copy Antigravity's completion summary back into Gemini Web so it can log lessons learned and update your pipeline tracker via `learn` and `dev-pipeline-sync`.
 
@@ -272,13 +272,13 @@ To keep weekly Antigravity quotas healthy while still getting fast local builds,
 
 ## 5. Student Plan Quota & Privacy Survival Box
 
-> [!IMPORTANT]
-> **Protect your quotas, your privacy, and your academic standing:**
-> - **4 Isolated Google Compute Pools:** Gemini Web (`gemini.google.com`), NotebookLM (`notebooklm.google.com`), Google Workspace Ask Gemini (Drive/Docs/Sheets), and Antigravity each draw from separate compute/quota pools. Moving planning and active practice into Gemini Web, NotebookLM, and Drive Ask Gemini leaves Antigravity quota free for local builds.
-> - **Desktop BYOK Warning:** Never paste personal Gemini API keys into **Antigravity Settings > Models > API Keys** expecting student-plan billing; Desktop BYOK bills separately per token outside your student subscription.
-> - **Free Tier API Training Warning:** Google AI Studio Free Tier API keys can be logged for model improvement by Google. Keep coursework and unpublished research on your student/paid Workspace account or strictly local (`Local Only`), never on Free Tier API keys.
-> - **Canadian & International Student Plan Verification:** Eligible students in Canada and supported regions can verify Google AI student plan access at **`one.google.com/ai-student`** using a **personal Gmail account** before **December 31, 2026** (university `.edu` / `@uottawa.ca` Google Workspace accounts often block consumer student promos).
-> - **uOttawa Academic Regulation A-4 & Library Copyright:** Always disclose AI assistance accurately using your `methodology_log.py` record when required by your syllabus, and never redistribute copyrighted textbook PDFs or lecture slides outside your private personal study workspace.
+Protect your quotas, your privacy, and your academic standing with these five rules:
+
+- **4 Isolated Google Compute Pools:** Gemini Web, NotebookLM, Google Workspace Ask Gemini, and Antigravity draw from separate pools; keep reading and practice in the first three to save Antigravity quota for builds.
+- **Desktop BYOK Warning:** Never paste personal Gemini API keys into **Antigravity Settings > Models > API Keys** expecting student-plan billing; Desktop BYOK bills per token outside your student plan.
+- **Free Tier API Training Warning:** Google AI Studio Free Tier keys can be logged for model training; keep coursework and unpublished research on your student/Workspace account or strictly local (`Local Only`).
+- **Student Plan Verification:** Verify Google AI student access at **`one.google.com/ai-student`** using a **personal Gmail account** before **December 31, 2026** (`.edu` / `@uottawa.ca` Workspace accounts often block consumer promos).
+- **uOttawa Regulation A-4 & Copyright:** Disclose AI use accurately via `methodology_log.py` when required by your syllabus, and never share copyrighted slides or textbooks outside your private workspace.
 
 ---
 
@@ -290,7 +290,7 @@ Most students only need the local Brightspace Study Sync tools above. If you wan
 - **What it gives you:** Lets Gemini Web (`gemini.google.com`) read and edit a jailed local PC course or project folder alongside Google Drive in the same browser chat, spending zero Antigravity quota and avoiding Drive's 10 MB download limit.
 - **Copy-ready Antigravity setup prompt:**
   ```text
-  Check my Node.js (18+) and Tailscale setup, install or verify FxckMcp in ~/.fxckmcp-app, enable Tailscale Funnel on port 9494, and configure silent 24/7 auto-start jailed strictly to my chosen study folder without --rotate-token. Follow docs/FXCKMCP_BRIDGE.md and verify the local health endpoint on 127.0.0.1:9494.
+  Check my Git, Node.js (18+), and Tailscale setup, clone FxckMcp into ~/.fxckmcp-app, enable Tailscale Funnel on port 9494, and configure silent 24/7 auto-start jailed strictly to my chosen study folder without --rotate-token. Follow docs/FXCKMCP_BRIDGE.md and verify with node fxckmcp.js status --port 9494.
   ```
 - **Full guide:** Follow **[docs/FXCKMCP_BRIDGE.md](FXCKMCP_BRIDGE.md)** for Windows, macOS, and Linux setup, Safe Read-Only vs. Jailed Coding habits, and troubleshooting.
 
@@ -316,8 +316,8 @@ Help me set up optional two-way Google Drive and Sheets sync following Upgrade B
 ##### Stage 1: Personal Google Cloud OAuth Setup (Personal Mode)
 1. Open Google Cloud Console, create (or select) a personal project, and enable the **Google Drive API**, **Google Docs API**, and **Google Sheets API**.
 2. For hosted Workspace MCP (`gws-drive`, `gws-docs`, `gws-sheets`), select **Google Cloud Personal Mode** quick setup during OAuth consent configuration so your login does not expire every 7 days like External/Testing mode.
-3. Also create an **OAuth Client ID** for a **Desktop app** (for `global_drive_sync.py`) and download the JSON to `~/.gemini/config/auth/client_secret.json` (never commit this file to git).
-4. Register the redirect URI `https://antigravity.google/oauth-callback` in your Google Cloud OAuth client settings when configuring Antigravity's web/MCP client, and record your `clientId` and `clientSecret`.
+3. Create a **Desktop app** OAuth Client ID (for `global_drive_sync.py`) and download its JSON to `~/.gemini/config/auth/client_secret.json` (never commit this file to git).
+4. For Antigravity's hosted Workspace MCP (`mcp_config.json`), create a **Web application** OAuth Client ID with redirect URI `https://antigravity.google/oauth-callback`, and record its `clientId` and `clientSecret`.
 
 ##### Stage 2: Copy Templates, Build an Isolated `.venv`, and Configure `mcp_config.json`
 1. Copy the contents of `templates/global_sync_public/` into `~/.gemini/config/` (keeping `scripts/global_drive_sync.py`, `skills/wrap-sync/SKILL.md`, and `rules/global-pipeline-sync.md`).
@@ -326,12 +326,14 @@ Help me set up optional two-way Google Drive and Sheets sync following Upgrade B
    python -m venv "$env:USERPROFILE\.gemini\config\skills\wrap-sync\.venv"
    & "$env:USERPROFILE\.gemini\config\skills\wrap-sync\.venv\Scripts\python.exe" -m pip install google-auth google-auth-oauthlib requests truststore certifi
    ```
-3. Copy `templates/global_sync_public/mcp_config.sample.json` into your Antigravity `mcp_config.json`, replacing `YOUR_GOOGLE_CLIENT_ID` and `YOUR_GOOGLE_CLIENT_SECRET` for `gws-drive`, `gws-docs`, and `gws-sheets`. Keep `create_file`, `upload_file_revision`, and `trash_file` in `disabledTools` on `gws-drive` if you want binary uploads handled strictly by `global_drive_sync.py`.
+3. Merge the `gws-drive`, `gws-docs`, and `gws-sheets` blocks from `templates/global_sync_public/mcp_config.sample.json` into your Antigravity `~/.gemini/antigravity/mcp_config.json` (do not overwrite existing servers such as `study_panel`), replacing `YOUR_GOOGLE_CLIENT_ID` and `YOUR_GOOGLE_CLIENT_SECRET` with your **Web application** OAuth credentials. Keep `create_file`, `upload_file_revision`, and `trash_file` in `disabledTools` on `gws-drive` if you want binary uploads handled strictly by `global_drive_sync.py`.
 
-##### Stage 3: Verify Setup (`--doctor` / CLI Check) and MCP OAuth Green Dots
-1. Run the sync script pre-flight check (`--doctor` if present in your local build, or `--help` followed by `--sync --dry-run` against a bound workspace) to confirm Python dependencies, `~/.gemini/config/auth/client_secret.json`, and TLS initialization succeed:
+##### Stage 3: Verify Setup (`--doctor`) and MCP OAuth Green Dots
+1. Run the sync script pre-flight check to confirm Python dependencies, `~/.gemini/config/auth/client_secret.json`, and TLS initialization succeed:
    ```powershell
-   & "$env:USERPROFILE\.gemini\config\skills\wrap-sync\.venv\Scripts\python.exe" "$env:USERPROFILE\.gemini\config\scripts\global_drive_sync.py" --help
+   & "$env:USERPROFILE\.gemini\config\skills\wrap-sync\.venv\Scripts\python.exe" "$env:USERPROFILE\.gemini\config\scripts\global_drive_sync.py" `
+     --client-secret "$env:USERPROFILE\.gemini\config\auth\client_secret.json" `
+     --token-path "$env:USERPROFILE\.gemini\config\auth\token.dpapi.json" --doctor
    ```
 2. Open Antigravity's **MCP Servers** panel and complete OAuth sign-in for `gws-drive`, `gws-docs`, and `gws-sheets` until each active server shows a green status indicator.
 
@@ -352,7 +354,9 @@ Use `"sync_mode": "brightspace_repo"` when working inside the main Brightspace L
 1. Preview what will be uploaded and mirrored without changing Drive or Sheets:
    ```powershell
    & "$env:USERPROFILE\.gemini\config\skills\wrap-sync\.venv\Scripts\python.exe" "$env:USERPROFILE\.gemini\config\scripts\global_drive_sync.py" `
-     --workspace "." --sync --dry-run
+     --workspace "." `
+     --client-secret "$env:USERPROFILE\.gemini\config\auth\client_secret.json" `
+     --token-path "$env:USERPROFILE\.gemini\config\auth\token.dpapi.json" --sync --dry-run
    ```
 2. Run `--sync` once to upload new deliverables and complete the initial OAuth browser sign-in (which writes `~/.gemini/config/auth/token.dpapi.json`).
 3. Run `--sync` a second time immediately with no file edits. Confirm the output reports `uploaded=0` and `sha256_skipped=<N>` to verify SHA-256 idempotency.
@@ -370,7 +374,9 @@ Use `"sync_mode": "brightspace_repo"` when working inside the main Brightspace L
 2. **Run `wrap-sync` (`--sync`):**
    ```powershell
    & "$env:USERPROFILE\.gemini\config\skills\wrap-sync\.venv\Scripts\python.exe" "$env:USERPROFILE\.gemini\config\scripts\global_drive_sync.py" `
-     --workspace "." --sync
+     --workspace "." `
+     --client-secret "$env:USERPROFILE\.gemini\config\auth\client_secret.json" `
+     --token-path "$env:USERPROFILE\.gemini\config\auth\token.dpapi.json" --sync
    ```
 3. **Check your tracking files:** Confirm `deliverables/PROJECT_RESOURCES.md` shows the updated Drive Link / File ID across its 8 columns (`Resource ID | Relative Path | Type | Status | Last Updated | Purpose & Callable Summary | Drive Link / File ID | Notes`) and `.sync_staging/session_ledger.md` has a matching timestamped entry.
 

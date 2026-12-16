@@ -10,7 +10,7 @@ Turn messy Brightspace courses into exam-ready cheat sheets, flashcards, and sou
 
 [![Release v0.7.0](https://img.shields.io/badge/RELEASE-V0.7.0-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
 [![License: MIT](https://img.shields.io/badge/LICENSE-MIT-64748b?style=for-the-badge)](LICENSE)
-[![Platform: Windows | macOS](https://img.shields.io/badge/PLATFORM-WINDOWS%20%7C%20MACOS-2563eb?style=for-the-badge)](docs/SETUP_GUIDE.md)
+[![Platform: Windows | macOS | Linux](https://img.shields.io/badge/PLATFORM-WINDOWS%20%7C%20MACOS%20%7C%20LINUX-2563eb?style=for-the-badge)](docs/SETUP_GUIDE.md)
 [![Cost: Free & Open Source](https://img.shields.io/badge/COST-FREE%20%26%20OPEN%20SOURCE-0f172a?style=for-the-badge)](LICENSE)
 
 **[Setup Guide](docs/SETUP_GUIDE.md)** | **[Try the Live Demo](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[User Guide](docs/USER_GUIDE.md)** | **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md)** | **[Download Latest (v0.7.0)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Claude Code Guide](extensions/claude-code/CLAUDE.md)**
@@ -50,7 +50,7 @@ flowchart LR
 
 | Workspace Mode | Best For | Speed & Friction | Quota & Limits |
 | :--- | :--- | :--- | :--- |
-| **Local + Online (Hybrid)** *(Recommended)* | First-time setup, bulk Brightspace ZIP sorting, Drive/NotebookLM sync, and optional 24/7 FxckMcp Dual-Access Gemini Web | Automated in seconds; zero confirmation clicks for local reads with optional FxckMcp (50 MB body limit, ~91% gzip) | Uses Antigravity for setup/heavy builds; **zero Antigravity quota** for daily reading/drafting via optional [FxckMcp Bridge](docs/FXCKMCP_BRIDGE.md) |
+| **Local + Online (Hybrid)** *(Recommended)* | First-time setup, bulk Brightspace ZIP sorting, Drive/NotebookLM sync, and optional 24/7 Dual-Access Gemini Web | Automated in seconds; minimal clicks for course setup and sync | Uses Antigravity for setup/heavy builds; optional [FxckMcp Bridge](docs/FXCKMCP_BRIDGE.md) lets Gemini Web read/edit your local folder with zero Antigravity quota |
 | **Local Only (Private PC)** | Offline study, local course folders (`sources/`, `pages/`), Anki decks, Zotero citations, and local slide figure extraction | Automated in seconds; everything stays strictly on your PC | Zero cloud uploads; no Google Drive or NotebookLM required |
 | **Online Only (Browser & Drive)** | Chromebooks or locked-down lab PCs without local scripts | ~200 confirmation clicks (~13 min) on full-course Drive organization | 10 MB per-file Drive download limit (unzip locally first) |
 
@@ -86,7 +86,7 @@ Open the public read-only demo notebook to see how a synced, source-locked works
 
 ## Get Started (10 Seconds)
 
-**Single Prerequisite:** Python 3.10+ (install from [python.org](https://www.python.org/downloads/) or run `winget install Python.Python.3.12` on Windows). Zero `pip` packages or API keys are required.
+**Single Prerequisite:** Python 3.10+ (`winget install Python.Python.3.12` on Windows, `brew install python@3.12` on macOS, `sudo apt install python3` on Ubuntu/Debian, or [python.org](https://www.python.org/downloads/)). Zero `pip` packages or API keys are required.
 
 **Windows (PowerShell):**
 ```powershell
@@ -102,15 +102,17 @@ powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.c
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash
 ```
+*(Claude Code users: append `-s -- --target claude` on macOS/Linux or pass `-Target claude` on Windows. Use `--target both` / `-Target both` to install for both Antigravity and Claude Code.)*
 
 **What happens next:**
-1. Open Antigravity and run `/setup` to see your live environment status table and menu-first setup choices (check status, switch display style between Default, Compact, or Plain Mode, or link your first course).
-2. Follow the **[Setup Guide](docs/SETUP_GUIDE.md)** to import your first Brightspace course, connect Google Drive and NotebookLM, and run your first Cheat-Learn practice loop.
-3. *(Optional)* Want Gemini Web to read and edit your local course folder alongside Google Drive? Follow the **[Optional 24/7 FxckMcp Bridge Guide](docs/FXCKMCP_BRIDGE.md)**.
+1. **Reload Antigravity** and enable **Brightspace Study Sync** under **Plugins / Extensions** (first-time only).
+2. Start a new chat and run `/setup` to see your live environment status table and menu-first setup choices (finish connecting Drive/NotebookLM, switch display style between Default, Compact, or Plain Mode, or link your first course).
+3. Follow the **[Setup Guide](docs/SETUP_GUIDE.md)** to import your first Brightspace course, connect Google Drive and NotebookLM, and run your first Cheat-Learn practice loop.
 
 **Install optional companion plugins via Antigravity (copy-ready prompt):**
 ```text
-Run /setupfull plugins to check my environment and help me configure only the optional companion tools I choose (Usage Monitor, Ponytail, AnkiConnect, Zotero, or the optional FxckMcp local bridge).
+/setupfull plugins
+Check my environment and offer to toggle on and install only the optional companion tools I choose (Usage Monitor, Ponytail, agy-fast, AnkiConnect, or Zotero).
 ```
 
 Out of the box, Brightspace Study Sync uses a neutral blue accent (`#1A73E8`), a compact 3-line ASCII cat banner (`cat_compact`), and clear text status labels that work cleanly in both Windows terminals and the Study Sources panel.
@@ -120,10 +122,18 @@ Out of the box, Brightspace Study Sync uses a neutral blue accent (`#1A73E8`), a
 
 Personal overrides are saved outside the repository (`~/.config/brightspace-study-sync/style.json` or `PLUGIN_DATA/style.json`) so plugin updates never overwrite them:
 
+```powershell
+# Windows (PowerShell)
+py -3 "$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\course_sync.py" style init --global
+py -3 "$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\course_sync.py" style preset minimal --global
+py -3 "$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\course_sync.py" style set panel.accent_hex "#1A73E8" --global
+```
+
 ```bash
-python scripts/course_sync.py style init --global
-python scripts/course_sync.py style preset minimal --global
-python scripts/course_sync.py style set panel.accent_hex "#1A73E8" --global
+# macOS / Linux
+python3 ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py style init --global
+python3 ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py style preset minimal --global
+python3 ~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py style set panel.accent_hex "#1A73E8" --global
 ```
 
 - **Presets:** `cat_compact` (default: cat banner with colored status dots), `minimal` (no mascot, tighter output), `plain` (Plain Mode: ASCII-only `[OK]`/`[!]` markers with no mascot or emoji, also offered during `/setup`).

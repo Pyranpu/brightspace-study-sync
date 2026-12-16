@@ -17,7 +17,7 @@ Connect **Gemini Web** (`gemini.google.com`) directly to a jailed local PC cours
 Paste this prompt into Antigravity to have it check prerequisites and configure the optional FxckMcp bridge for you:
 
 ```text
-Check my Node.js (18+) and Tailscale setup, install or verify FxckMcp in ~/.fxckmcp-app, enable Tailscale Funnel on port 9494, and configure silent 24/7 auto-start jailed strictly to my chosen study folder without --rotate-token. Follow docs/FXCKMCP_BRIDGE.md and verify the local health endpoint on 127.0.0.1:9494.
+Check my Git, Node.js (18+), and Tailscale setup, clone FxckMcp into ~/.fxckmcp-app, enable Tailscale Funnel on port 9494, and configure silent 24/7 auto-start jailed strictly to my chosen study folder without --rotate-token. Follow docs/FXCKMCP_BRIDGE.md and verify with node fxckmcp.js status --port 9494.
 ```
 
 ---
@@ -33,9 +33,18 @@ Check my Node.js (18+) and Tailscale setup, install or verify FxckMcp in ~/.fxck
 ## 2. Step-by-Step 24/7 Headless Setup
 
 ### Prerequisites
-1. **Node.js 18+:** Download from [nodejs.org](https://nodejs.org/) or install on Windows with `winget install OpenJS.NodeJS.LTS`.
-2. **Tailscale (Free Personal Plan):** Install [Tailscale](https://tailscale.com/download), sign in, and open the **Tailscale Admin Console -> DNS** to enable both **MagicDNS** and **HTTPS Certificates**.
-3. **FxckMcp:** Clone or install [FxckMcp](https://github.com/zackruce/fxckmcp) into a dedicated folder such as `C:\Users\<You>\.fxckmcp-app` (Windows) or `~/.fxckmcp-app` (macOS/Linux), and `cd` into that folder before running `node fxckmcp.js ...`.
+1. **Git:** Install on Windows with `winget install --id Git.Git -e --source winget` (macOS: `xcode-select --install`; Linux: `sudo apt install git`).
+2. **Node.js 18+:** Download from [nodejs.org](https://nodejs.org/) or install on Windows with `winget install OpenJS.NodeJS.LTS`.
+3. **Tailscale (Free Personal Plan):** Install [Tailscale](https://tailscale.com/download) (`winget install Tailscale.Tailscale` on Windows), sign in, verify `tailscale status`, and open the **Tailscale Admin Console -> DNS** to enable both **MagicDNS** and **HTTPS Certificates**.
+4. **FxckMcp (zero npm dependencies):** Clone [FxckMcp](https://github.com/zackruce/fxckmcp) into `~/.fxckmcp-app` (no `npm install` needed):
+   ```powershell
+   # Windows (PowerShell)
+   git clone https://github.com/zackruce/fxckmcp.git "$env:USERPROFILE\.fxckmcp-app"
+   ```
+   ```bash
+   # macOS / Linux
+   git clone https://github.com/zackruce/fxckmcp.git ~/.fxckmcp-app
+   ```
 
 ### Windows 24/7 Headless Setup (Recommended)
 

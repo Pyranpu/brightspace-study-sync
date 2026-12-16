@@ -12,7 +12,7 @@ This linear 15-minute tutorial takes you from zero to your first organized Brigh
 
 ## Step 1: 10-Second Install (No `pip` Required)
 
-Everything runs on Python 3.10+ (install from [python.org](https://www.python.org/downloads/) or `winget install Python.Python.3.12` on Windows) using the built-in standard library with zero external Python packages.
+Everything runs on Python 3.10+ (`winget install Python.Python.3.12` on Windows, `brew install python@3.12` on macOS, `sudo apt install python3` on Ubuntu/Debian, or [python.org](https://www.python.org/downloads/)) using the built-in standard library with zero external Python packages.
 
 **Windows (PowerShell):**
 ```powershell
@@ -28,45 +28,51 @@ powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.c
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash
 ```
+*(Claude Code users: append `-s -- --target claude` on macOS/Linux or `-Target claude` on Windows. Use `--target both` / `-Target both` for both.)*
+
+**After installing:** Reload Antigravity and enable **Brightspace Study Sync** under **Plugins / Extensions** before starting your first chat.
 
 ---
 
 ## Step 2: Menu-First `/setup` Check & Workspace Mode Choice
 
-Open Antigravity (or Claude Code) and paste this prompt to run the menu-first setup check:
+Open Antigravity (or Claude Code) and paste this prompt to run the menu-first setup check (it also checks Google Drive and NotebookLM and offers to install or connect any missing piece on your approval):
 
 ```text
-Run /setup to check my Brightspace Study Sync environment, or run /setupfull plugins if I want to configure optional companion tools (Usage Monitor, Ponytail, AnkiConnect, Zotero, or the optional FxckMcp local bridge).
+/setup
+Check my Brightspace Study Sync environment and walk me through any missing connections one step at a time.
 ```
 
-During setup, pick the workspace mode that fits your device and study habits:
+*(Optional companion tools such as Usage Monitor, Ponytail, agy-fast, AnkiConnect, or Zotero: run `/setupfull plugins` on Line 1 to toggle on and install only what you want.)*
 
-| Workspace Mode | How It Works | Manual Clicks & Friction | File Size & Quota Notes |
-| :--- | :--- | :--- | :--- |
-| **Local + Online (Hybrid)** *(Recommended)* | Antigravity 1-Click organizes your Brightspace ZIP locally and syncs to Google Drive + NotebookLM. Add optional FxckMcp anytime so Gemini Web reads/edits both local PC files and Drive in one tab. | Minimal (1-click course setup); zero confirmation clicks for local reads with optional FxckMcp | Uses Antigravity for initial setup and heavy builds; **zero Antigravity quota** for daily reading/drafting via optional [FxckMcp Bridge](FXCKMCP_BRIDGE.md) (50 MB body limit, ~91% gzip) |
-| **Local Only (Private PC)** | Keeps your course folder (`sources/`, `pages/`), Anki decks, Zotero citations, and local slide figure extraction strictly offline on your PC. | Minimal (1-click local setup) | Zero cloud uploads; no Google Drive or NotebookLM account required |
-| **Online Only (Browser & Drive)** | Download Brightspace TOC ZIP, **unzip locally on your PC**, drag into Google Drive, and prompt Gemini Web `"I am done, organize it"`. | ~200 confirmation clicks (~13 min) on a full course | **10 MB** per-file Drive download limit; zero local scripts |
+During setup, pick the workspace mode that fits your device:
+- **Local + Online (Hybrid)** *(Recommended)*: Antigravity organizes your Brightspace ZIP locally in seconds and syncs to Google Drive and NotebookLM.
+- **Local Only (Private PC)**: Keeps your course folder (`sources/`, `pages/`), Anki decks, Zotero citations, and slide figure extraction strictly offline on your PC.
+- **Online Only (Browser & Drive)**: Best for Chromebooks or locked-down lab PCs without local scripts (unzip your Brightspace ZIP locally first to avoid Drive's 10 MB limit).
+
+For the full speed, click-count, and quota breakdown across all three modes, see [Choose Your Workspace Mode](USER_GUIDE.md#choose-your-workspace-mode).
 
 ---
 
 ## Step 3: Antigravity 1-Click Course Import
 
 1. Open your course in Brightspace, go to **Table of Contents**, and click **Download** once to save the full-course ZIP.
-2. In Antigravity, run `/setupfull course` (or paste the copy-ready prompt below) and point it to your downloaded ZIP and course folder:
+2. In Antigravity, paste this prompt (keeping `/setupfull course` bare on Line 1) and point it to your downloaded ZIP and course folder:
 
 ```text
-Run /setupfull course to screen my downloaded Brightspace Table of Contents ZIP, skip graded quizzes and LTI links, organize files into sources/ and pages/, and build COURSE_INDEX.md and notebooklm_custom_instructions.txt.
+/setupfull course
+Screen my downloaded Brightspace Table of Contents ZIP, skip graded quizzes and LTI links, organize files into sources/ and pages/, and build COURSE_INDEX.md and notebooklm_custom_instructions.txt.
 ```
 
-3. Antigravity unzips locally, skips graded assessments (`excluded_assessment`), sorts lecture slides and HTML pages, and builds your `COURSE_INDEX.md` and `notebooklm_custom_instructions.txt` (`<= 9,500` characters).
+3. Antigravity extracts your ZIP locally, skips graded assessments (`excluded_assessment`), sorts lecture slides and HTML pages, and builds your `COURSE_INDEX.md` and `notebooklm_custom_instructions.txt` (`<= 9,500` characters).
+*(Claude Code users: run `/course-init <COURSE_CODE>` followed by `/course-ingest` inside your course folder.)*
 
 ---
 
 ## Step 4: First NotebookLM + Study Panel Launch
 
 1. **NotebookLM:** Create a course notebook, upload only primary files from `sources/` and `pages/` (never `COURSE_INDEX.md`, `DEADLINES.md`, or `03-Discovery-Reports/`), and paste `notebooklm_custom_instructions.txt` into **Configure Chat > Custom**.
-2. **Study Panel:** Open the **Study Sources** panel in Antigravity to view your clickable Course Tile, verify your strictness level (`Level 1`, `Level 2`, or `Level 3`), and copy grounded context packets or Studio presets.
-3. **Optional 24/7 Dual-Access Bridge:** If you want Gemini Web to read and edit your local course folder alongside Google Drive without spending Antigravity quota, follow the [Optional 24/7 Local Bridge Guide](FXCKMCP_BRIDGE.md).
+2. **Study Panel:** Ask Antigravity: `"Open the Study Sources panel"` to view your clickable Course Tile, verify your strictness level (`Level 1`, `Level 2`, or `Level 3`), and copy grounded context packets or Studio presets.
 
 ---
 
