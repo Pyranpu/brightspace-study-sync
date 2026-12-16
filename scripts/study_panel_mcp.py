@@ -421,27 +421,90 @@ def _read_course_summary(course_path: Path) -> dict[str, str]:
     return summary
 
 
+def _resolve_extra_roots(courses_root: Path) -> list[Path]:
+    """Resolve sibling Projects/ and optional BRIGHTSPACE_PROJECTS_ROOT or profile extra_roots."""
+    roots: list[Path] = []
+    seen_roots: set[Path] = set()
+
+    def _add(candidate: str | Path | None) -> None:
+        if not candidate:
+            return
+        raw = str(candidate).strip()
+        if not raw or "${" in raw:
+            return
+        p = Path(raw).expanduser()
+        try:
+            key = p.resolve()
+        except OSError:
+            key = p
+        if key not in seen_roots:
+            seen_roots.add(key)
+            roots.append(p)
+
+    _add(courses_root.parent / "Projects")
+
+    env_val = os.environ.get("BRIGHTSPACE_PROJECTS_ROOT", "")
+    for part in env_val.split(os.pathsep):
+        _add(part)
+
+    try:
+        profile_extra = load_user_profile().get("extra_roots")
+    except OSError:
+        profile_extra = None
+    if isinstance(profile_extra, list):
+        for entry in profile_extra:
+            if isinstance(entry, str):
+                _add(entry)
+    elif isinstance(profile_extra, str):
+        _add(profile_extra)
+
+    return roots
+
+
 def discover_courses(
-    courses_root: Path, extra_course_dir: Path | None = None
+    courses_root: Path,
+    extra_course_dir: Path | None = None,
+    extra_roots: list[Path] | None = None,
 ) -> list[dict[str, str]]:
-    """Find subdirectories containing course_config.json under courses_root."""
+    """Find subdirectories containing course_config.json under courses_root and extra roots."""
     found: list[dict[str, str]] = []
     seen: set[Path] = set()
 
-    if courses_root.is_dir():
-        children = sorted(
-            (p for p in courses_root.iterdir() if p.is_dir()),
-            key=lambda p: p.name.lower(),
-        )
+    scan_roots = [courses_root]
+    if extra_roots is None:
+        scan_roots.extend(_resolve_extra_roots(courses_root))
+    else:
+        scan_roots.extend(extra_roots)
+
+    for root in scan_roots:
+        if not root.is_dir():
+            continue
+        try:
+            children = sorted(
+                (p for p in root.iterdir() if p.is_dir()),
+                key=lambda p: p.name.lower(),
+            )
+        except OSError:
+            continue
         for child in children:
-            if (child / "course_config.json").is_file():
-                seen.add(child.resolve())
+            try:
+                if not (child / "course_config.json").is_file():
+                    continue
+                resolved = child.resolve()
+            except OSError:
+                continue
+            if resolved not in seen:
+                seen.add(resolved)
                 found.append(_read_course_summary(child))
 
-    if extra_course_dir is not None and (extra_course_dir / "course_config.json").is_file():
-        resolved = extra_course_dir.resolve()
-        if resolved not in seen:
-            found.append(_read_course_summary(extra_course_dir))
+    if extra_course_dir is not None:
+        try:
+            if (extra_course_dir / "course_config.json").is_file():
+                resolved = extra_course_dir.resolve()
+                if resolved not in seen:
+                    found.append(_read_course_summary(extra_course_dir))
+        except OSError:
+            pass
 
     return found
 

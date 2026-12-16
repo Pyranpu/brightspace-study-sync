@@ -840,6 +840,49 @@ class StudyPanelMcpTests(unittest.TestCase):
                 self.assertEqual(Path(state["courses_root"]).resolve(), custom_courses.resolve())
                 self.assertEqual(Path(state["course_dir"]).resolve(), cdir.resolve())
 
+    def test_discover_courses_includes_sibling_projects_and_extra_roots(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            courses_root = base / "Brightspace-Courses"
+            projects_root = base / "Projects"
+            env_root = base / "EnvProjects"
+            profile_root = base / "ProfileProjects"
+            profile_path = base / "profile.json"
+
+            c_course = _make_course_fixture(courses_root, "CVG5175")
+            c_unsat = _make_course_fixture(projects_root, "UNSAT2027")
+            c_env = _make_course_fixture(env_root, "ENV101")
+            c_prof = _make_course_fixture(profile_root, "PROF202")
+            (projects_root / "NotACourse").mkdir(parents=True, exist_ok=True)
+
+            course_sync.save_json_atomic(
+                profile_path,
+                {"schema_version": "1.0", "extra_roots": [str(profile_root), str(projects_root)]},
+            )
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "BRIGHTSPACE_PROFILE_PATH": str(profile_path),
+                    "BRIGHTSPACE_PROJECTS_ROOT": f"{env_root}{os.pathsep}${{UNEXPANDED}}/skip",
+                },
+            ):
+                discovered = spm.discover_courses(courses_root)
+                codes = [c["course_code"] for c in discovered]
+                self.assertEqual(codes, ["CVG5175", "UNSAT2027", "ENV101", "PROF202"])
+                resolved_dirs = [Path(c["course_dir"]).resolve() for c in discovered]
+                self.assertEqual(len(resolved_dirs), len(set(resolved_dirs)))
+                self.assertIn(c_unsat.resolve(), resolved_dirs)
+                self.assertIn(c_course.resolve(), resolved_dirs)
+                self.assertIn(c_env.resolve(), resolved_dirs)
+                self.assertIn(c_prof.resolve(), resolved_dirs)
+
+                state = spm.build_state(courses_root=str(courses_root))
+                self.assertEqual(
+                    [c["course_code"] for c in state["courses"]],
+                    ["CVG5175", "UNSAT2027", "ENV101", "PROF202"],
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
