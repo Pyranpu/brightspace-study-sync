@@ -11,13 +11,17 @@ import {
   STUDIO_PRESETS,
   STUDIO_PROMPT_MAX_CHARS,
   TUTORIAL_STEPS,
+  WORKSPACE_MODULES,
   applyPanelStyle,
   buildStudioCommandPreview,
   buildStudioPresetPrompt,
   contrastRatio,
+  countSourcesByLocation,
   deriveAccessibleAccentTokens,
   describeDrivePill,
+  describeHostMode,
   driveFileUrl,
+  driveFolderUrl,
   evaluateAf3TrustBar,
   extractCourseSemester,
   formatPinContext,
@@ -26,6 +30,7 @@ import {
   matchesLocationMode,
   needsProvenanceConfirmation,
   normalizeRibbonConfig,
+  normalizeWorkspaceModules,
   parseSemesterCode,
   sanitizeContextText,
   syncStatusTag,
@@ -35,14 +40,13 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distHtmlPath = path.resolve(__dirname, "../dist/panel.html");
 
-test("bundled panel.html exists under 1 MiB with strictness & 6-view DOM hooks", () => {
+test("bundled panel.html exists under 1 MiB with strictness & 5-view DOM hooks (Refine in Gemini removed)", () => {
   const raw = fs.readFileSync(distHtmlPath, "utf8");
   const bytes = Buffer.byteLength(raw, "utf8");
   assert.ok(bytes > 1000 && bytes < 1024 * 1024, `Unexpected bundle size: ${bytes}`);
   for (const id of [
     "sources-view",
     "studio-drawer",
-    "gemini-drawer",
     "settings-drawer",
     "instructions-drawer",
     "viewer-drawer",
@@ -53,6 +57,8 @@ test("bundled panel.html exists under 1 MiB with strictness & 6-view DOM hooks",
   ]) {
     assert.ok(raw.includes(id), `Missing UI hook: ${id}`);
   }
+  assert.equal(raw.includes("gemini-drawer"), false, "gemini-drawer must be removed");
+  assert.equal(raw.includes("gemini-btn"), false, "gemini-btn must be removed");
 });
 
 test("sanitizeContextText and formatPinContext neutralize injection text", () => {
@@ -353,12 +359,12 @@ test("v0.7.2 standalone browser mode adapter, ZIP import, theme toggle, and SEP-
   assert.ok(panelJs.includes("prefers-color-scheme: light"), "panel.js must auto-detect prefers-color-scheme");
 
   const panelCss = fs.readFileSync(path.resolve(__dirname, "../src/panel.css"), "utf8");
-  assert.ok(panelCss.includes("body.standalone-mode #gemini-btn"), "panel.css must hide Refine in Gemini in standalone mode");
+  assert.equal(panelCss.includes("body.standalone-mode #gemini-btn"), false, "gemini-btn CSS must be removed");
   assert.ok(panelCss.includes("body.standalone-mode #custom-chat-bar"), "panel.css must hide custom chat bar in standalone mode");
 
   const raw = fs.readFileSync(distHtmlPath, "utf8");
   for (const id of [
-    "standalone-pill",
+    "host-mode-pill",
     "standalone-bridge-pill",
     "theme-toggle-btn",
     "zip-import-zone",
@@ -389,6 +395,15 @@ test("BSS-038 WCAG AA accent contrast, density layout, ribbon customization, and
   assert.ok(panelCss.includes(".hub-shell.layout-compact"), "panel.css must target .hub-shell.layout-compact");
   assert.ok(panelCss.includes(".hub-shell.layout-grid"), "panel.css must target .hub-shell.layout-grid");
 
+  const srcHtml = fs.readFileSync(path.resolve(__dirname, "../src/index.html"), "utf8");
+  assert.ok(srcHtml.includes('id="course-view-nav" class="view-nav hidden"'), "Course view tabs must stay hidden until a course is selected");
+  assert.ok(srcHtml.includes('id="studio-cheat-sheet-row" class="field hidden"'), "Cheat Sheet Mode row must start hidden");
+  assert.ok(srcHtml.includes('<select id="studio-language">'), "Language field must be a select dropdown");
+  assert.ok(panelCss.includes(".preset-btn.is-active"), "panel.css must distinguish active Quick Preset buttons");
+  for (const act of RIBBON_ACTIONS.filter((a) => a.kind === "preset")) {
+    assert.ok(STUDIO_PRESETS[act.presetId], `Ribbon preset ${act.presetId} must exist in STUDIO_PRESETS`);
+  }
+
   const raw = fs.readFileSync(distHtmlPath, "utf8");
   for (const id of [
     "study-mascot-badge",
@@ -398,7 +413,50 @@ test("BSS-038 WCAG AA accent contrast, density layout, ribbon customization, and
     "quick-presets-ribbon",
     "customize-ribbon-menu",
     "studio-preview-details",
+    "studio-cheat-sheet-row",
   ]) {
     assert.ok(raw.includes(id), `Missing BSS-038 UI hook in dist/panel.html: ${id}`);
+  }
+});
+
+test("BSS-039 location counts, Customize Modules, host mode clarity, and Course Library folder hooks", () => {
+  const counts = countSourcesByLocation({
+    a: { local_path: "sources/L1.pdf" },
+    b: { local_path: "sources/L2.pdf", drive_file_id: "1AbCdEfGhIjKlMnOpQrStUvWxYz" },
+    c: { drive_file_id: "2AbCdEfGhIjKlMnOpQrStUvWxYz" },
+  });
+  assert.deepEqual(counts, { localCount: 2, driveCount: 2 });
+  assert.equal(
+    driveFolderUrl("1AbCdEfGhIjKlMnOpQrStUvWxYz"),
+    "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz",
+  );
+
+  const wm = normalizeWorkspaceModules({ order: ["course-sources"], hidden: ["studio-outputs", "bogus"] });
+  assert.equal(wm.order[0], "course-sources");
+  assert.equal(wm.order.length, WORKSPACE_MODULES.length);
+  assert.deepEqual(wm.hidden, ["studio-outputs"]);
+
+  const sidebarInfo = describeHostMode("sidebar_readonly");
+  assert.equal(sidebarInfo.text, "Sidebar (View-Only)");
+  assert.ok(sidebarInfo.tooltip.includes("view-only"));
+  assert.equal(describeHostMode("chat").text, "In-Chat Panel");
+  assert.equal(describeHostMode("standalone").text, "Standalone Dashboard");
+
+  for (const act of RIBBON_ACTIONS) {
+    assert.notEqual(act.kind, "tile", `Broken tile kind in RIBBON_ACTIONS: ${act.id}`);
+  }
+
+  const raw = fs.readFileSync(distHtmlPath, "utf8");
+  for (const id of [
+    "host-mode-pill",
+    "source-context-bar",
+    "source-context-action-btn",
+    "customize-modules-menu",
+    "course-workspace-modules",
+    "new-folder-btn",
+    "new-folder-form",
+    "ws-chevron",
+  ]) {
+    assert.ok(raw.includes(id), `Missing BSS-039 UI hook in dist/panel.html: ${id}`);
   }
 });

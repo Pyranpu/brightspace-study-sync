@@ -672,9 +672,8 @@ class StudyPanelMcpTests(unittest.TestCase):
                 encoding="utf-8"
             )
             self.assertIn("sources-view", panel_html)
-            self.assertIn("gemini-info-dropdown", panel_html)
-            self.assertIn("gemini-context-status", panel_html)
-            self.assertIn("gemini-command-preview", panel_html)
+            self.assertNotIn("gemini-drawer", panel_html)
+            self.assertNotIn("gemini-btn", panel_html)
 
     def test_v060_csp_sanitization_strictness_and_concurrent_state_lock(self):
         res_list = spm.handle_request({"jsonrpc": "2.0", "id": 401, "method": "resources/list"})["result"]
@@ -1032,6 +1031,115 @@ class StudyPanelMcpTests(unittest.TestCase):
                     self.assertEqual(rc, 0)
                     self.assertFalse(pid_file.exists())
                     self.assertTrue(mrun.called or mkill.called)
+
+    def test_bss039_two_level_folders_projects_grouping_and_move_guards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            courses_root = root / "Brightspace-Courses"
+            courses_root.mkdir()
+            projects_root = root / "Projects"
+            projects_root.mkdir()
+
+            _make_course_fixture(courses_root, "UNFILED101")
+            fall_dir = courses_root / "Fall 2026"
+            fall_dir.mkdir()
+            _make_course_fixture(fall_dir, "FALL201")
+            (courses_root / "Winter 2026").mkdir()
+            _make_course_fixture(projects_root, "RESEARCH1")
+
+            courses = spm.discover_courses(courses_root)
+            by_code = {c["course_code"]: c for c in courses}
+            self.assertEqual(by_code["UNFILED101"]["folder"], "")
+            self.assertTrue(by_code["UNFILED101"]["in_courses_root"])
+            self.assertEqual(by_code["FALL201"]["folder"], "Fall 2026")
+            self.assertTrue(by_code["FALL201"]["in_courses_root"])
+            self.assertEqual(by_code["RESEARCH1"]["folder"], "Projects")
+            self.assertFalse(by_code["RESEARCH1"]["in_courses_root"])
+
+            folders = spm.discover_course_folders(courses_root, courses)
+            self.assertEqual(folders, ["Fall 2026", "Projects", "Winter 2026"])
+
+            # Create new folder
+            created = spm._tool_app_create_course_folder(
+                {"folder_name": "Summer 2027", "courses_root": str(courses_root)}
+            )["structuredContent"]
+            self.assertIn("Summer 2027", created["course_folders"])
+
+            # Move UNFILED101 into Winter 2026, then back to Unfiled root
+            moved_in = spm._tool_app_move_course_folder(
+                {
+                    "course_dir": str(courses_root / "UNFILED101"),
+                    "target_folder": "Winter 2026",
+                    "courses_root": str(courses_root),
+                }
+            )["structuredContent"]
+            self.assertTrue((courses_root / "Winter 2026" / "UNFILED101" / "course_config.json").is_file())
+            self.assertEqual(
+                next(c for c in moved_in["courses"] if c["course_code"] == "UNFILED101")["folder"],
+                "Winter 2026",
+            )
+
+            moved_root = spm._tool_app_move_course_folder(
+                {
+                    "course_dir": str(courses_root / "Winter 2026" / "UNFILED101"),
+                    "target_folder": "",
+                    "courses_root": str(courses_root),
+                }
+            )["structuredContent"]
+            self.assertTrue((courses_root / "UNFILED101" / "course_config.json").is_file())
+            self.assertEqual(
+                next(c for c in moved_root["courses"] if c["course_code"] == "UNFILED101")["folder"],
+                "",
+            )
+
+            # Reject path traversal and moving external Projects/ course
+            with self.assertRaises(ValueError):
+                spm._tool_app_create_course_folder({"folder_name": "../evil", "courses_root": str(courses_root)})
+            with self.assertRaises(ValueError):
+                spm._tool_app_move_course_folder(
+                    {
+                        "course_dir": str(projects_root / "RESEARCH1"),
+                        "target_folder": "Winter 2026",
+                        "courses_root": str(courses_root),
+                    }
+                )
+
+    def test_bss039_save_appearance_partial_updates_and_reveal_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            style_path = root / "style.json"
+            cdir = _make_course_fixture(root, "DEMO202")
+            with mock.patch("ui_style.get_personal_config_path", return_value=style_path):
+                res1 = spm._tool_app_save_appearance(
+                    {"accentHex": "#2E7D32", "gradientPreset": "ocean-mist", "showMascotBadge": False}
+                )["structuredContent"]
+                self.assertTrue(res1["ok"])
+                self.assertEqual(res1["style_path"], str(style_path))
+
+                # Partial update for workspaceModules preserves prior accent_hex
+                res2 = spm._tool_app_save_appearance(
+                    {"workspaceModules": {"order": ["course-sources", "quick-presets"], "hidden": ["studio-outputs"]}}
+                )["structuredContent"]
+                self.assertEqual(res2["panel"]["accent_hex"], "#2E7D32")
+                self.assertEqual(
+                    res2["panel"]["workspace_modules"],
+                    {"order": ["course-sources", "quick-presets"], "hidden": ["studio-outputs"]},
+                )
+
+            with mock.patch("study_panel_mcp.subprocess.Popen") as mpopen:
+                rev_local = spm._tool_app_reveal_source(
+                    {"course_dir": str(cdir), "mode": "local", "local_path": "."}
+                )["structuredContent"]
+                self.assertTrue(rev_local["ok"])
+                self.assertEqual(Path(rev_local["path"]), cdir.resolve())
+                mpopen.assert_called_once()
+
+            with mock.patch("study_panel_mcp.webbrowser.open") as mweb:
+                rev_drive = spm._tool_app_reveal_source(
+                    {"course_dir": str(cdir), "mode": "drive", "drive_folder_id": "1FolderAbCdEfGhIj"}
+                )["structuredContent"]
+                self.assertEqual(rev_drive["url"], "https://drive.google.com/drive/folders/1FolderAbCdEfGhIj")
+                mweb.assert_called_once()
 
 
 if __name__ == "__main__":

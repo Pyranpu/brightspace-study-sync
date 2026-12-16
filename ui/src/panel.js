@@ -12,11 +12,16 @@ import {
   STUDIO_PRESETS,
   STUDIO_PROMPT_MAX_CHARS,
   TUTORIAL_STEPS,
+  WORKSPACE_MODULES,
   applyPanelStyle,
   buildStudioCommandPreview,
   buildStudioPresetPrompt,
   categoryDisplayName,
+  countSourcesByLocation,
   describeDrivePill,
+  describeHostMode,
+  driveFileUrl,
+  driveFolderUrl,
   evaluateAf3TrustBar,
   extractCourseSemester,
   fileTypeBadge,
@@ -25,6 +30,7 @@ import {
   isEligiblePrimary,
   itemCategory,
   normalizeRibbonConfig,
+  normalizeWorkspaceModules,
   matchesLocationMode,
   needsProvenanceConfirmation,
   parseSemesterCode,
@@ -75,16 +81,14 @@ const els = {
   drivePill: $("drive-pill"),
   drivePillText: $("drive-pill-text"),
   reconnectBtn: $("reconnect-btn"),
-  geminiPill: $("gemini-pill"),
-  geminiPillText: $("gemini-pill-text"),
-  standalonePill: $("standalone-pill"),
+  hostModePill: $("host-mode-pill"),
+  hostModePillText: $("host-mode-pill-text"),
   quotaPill: $("quota-pill"),
   activeCount: $("active-count"),
   refreshNotebookBtn: $("refresh-notebook-btn"),
   sourcesNavBtn: $("sources-nav-btn"),
   sourcesView: $("sources-view"),
   studioBtn: $("studio-btn"),
-  geminiBtn: $("gemini-btn"),
   chatResetBanner: $("chat-reset-banner"),
   clearResetFlagBtn: $("clear-reset-flag-btn"),
   violationsBox: $("violations-box"),
@@ -113,6 +117,7 @@ const els = {
   instructionsText: $("instructions-text"),
   copyInstructionsBtn: $("copy-instructions-btn"),
   closeInstructionsBtn: $("close-instructions-btn"),
+  courseViewNav: $("course-view-nav"),
   studioDrawer: $("studio-drawer"),
   closeStudioBtn: $("close-studio-btn"),
   studioContextStatus: $("studio-context-status"),
@@ -123,6 +128,7 @@ const els = {
   studioTargetGemini: $("studio-target-gemini"),
   studioDrawerPresets: $("studio-drawer-presets"),
   studioType: $("studio-type"),
+  studioCheatSheetRow: $("studio-cheat-sheet-row"),
   studioCheatSheetMode: $("studio-cheat-sheet-mode"),
   studioLanguage: $("studio-language"),
   studioStyleRow: $("studio-style-row"),
@@ -131,26 +137,6 @@ const els = {
   studioFocusCount: $("studio-focus-count"),
   studioCommandPreview: $("studio-command-preview"),
   studioGenerateBtn: $("studio-generate-btn"),
-  geminiDrawer: $("gemini-drawer"),
-  closeGeminiBtn: $("close-gemini-btn"),
-  geminiScopeBadge: $("gemini-scope-badge"),
-  geminiContextStatus: $("gemini-context-status"),
-  geminiScopeNotice: $("gemini-scope-notice"),
-  geminiThreadBadge: $("gemini-thread-badge"),
-  geminiModeContinue: $("gemini-mode-continue"),
-  geminiModeNew: $("gemini-mode-new"),
-  ponytailInstallHint: $("ponytail-install-hint"),
-  geminiSnippetRow: $("gemini-snippet-row"),
-  geminiSnippet: $("gemini-snippet"),
-  geminiComments: $("gemini-comments"),
-  geminiCommandPreview: $("gemini-command-preview"),
-  geminiSendBtn: $("gemini-send-btn"),
-  geminiPreviewCard: $("gemini-preview-card"),
-  geminiPreviewText: $("gemini-preview-text"),
-  geminiCopyBtn: $("gemini-copy-btn"),
-  geminiClearBtn: $("gemini-clear-btn"),
-  geminiApproveRunBtn: $("gemini-approve-run-btn"),
-  geminiRefineAgainBtn: $("gemini-refine-again-btn"),
   viewerDrawer: $("viewer-drawer"),
   viewerKind: $("viewer-kind"),
   viewerTitle: $("viewer-title"),
@@ -160,12 +146,22 @@ const els = {
   viewerBody: $("viewer-body"),
   courseLibraryView: $("course-library-view"),
   libraryCourseCount: $("library-course-count"),
+  newFolderBtn: $("new-folder-btn"),
+  newFolderForm: $("new-folder-form"),
+  newFolderInput: $("new-folder-input"),
+  newFolderSubmit: $("new-folder-submit"),
+  newFolderCancel: $("new-folder-cancel"),
   semesterTabs: $("semester-tabs"),
   zipImportZone: $("zip-import-zone"),
   zipImportInput: $("zip-import-input"),
   zipImportStatus: $("zip-import-status"),
   courseTilesGrid: $("course-tiles-grid"),
   courseAppLauncher: $("course-app-launcher"),
+  courseWorkspaceModules: $("course-workspace-modules"),
+  moduleQueueStudio: $("module-queue-studio"),
+  moduleSyncStatus: $("module-sync-status"),
+  customizeModulesMenu: $("customize-modules-menu"),
+  customizeModulesList: $("customize-modules-list"),
   backToCoursesBtn: $("back-to-courses-btn"),
   launcherCourseCode: $("launcher-course-code"),
   launcherCourseTitle: $("launcher-course-title"),
@@ -200,6 +196,9 @@ const els = {
   driveSourcesPanel: $("drive-sources-panel"),
   sourceModeLocal: $("source-mode-local"),
   sourceModeDrive: $("source-mode-drive"),
+  sourceContextBar: $("source-context-bar"),
+  sourceContextPath: $("source-context-path"),
+  sourceContextActionBtn: $("source-context-action-btn"),
   sourceFilter: $("source-filter"),
   sourcesContainer: $("sources-container"),
   emptyState: $("empty-state"),
@@ -236,13 +235,27 @@ let tutorialIndex = -1;
 let studioTarget = "notebooklm";
 let pendingLauncherAction = null;
 
+function getHostMode() {
+  if (isStandalone) return "standalone";
+  if (hostCaps?.message) return "chat";
+  return "sidebar_readonly";
+}
+
+function renderHostModePill() {
+  if (!els.hostModePill) return;
+  const info = describeHostMode(getHostMode());
+  els.hostModePill.className = `status-pill ${info.cls}`;
+  if (els.hostModePillText) els.hostModePillText.textContent = info.text;
+  els.hostModePill.title = info.tooltip;
+  els.hostModePill.setAttribute("aria-label", `${info.text}: ${info.tooltip}`);
+}
+
 function setActiveView(view) {
   const target = view || "sources";
   activeView = target;
   const views = {
     sources: els.sourcesView,
     studio: els.studioDrawer,
-    gemini: els.geminiDrawer,
     settings: els.settingsDrawer,
     instructions: els.instructionsDrawer,
     viewer: els.viewerDrawer,
@@ -253,7 +266,6 @@ function setActiveView(view) {
   const tabs = [
     [els.sourcesNavBtn, target === "sources" || target === "viewer"],
     [els.studioBtn, target === "studio"],
-    [els.geminiBtn, target === "gemini"],
   ];
   for (const [btn, isActive] of tabs) {
     if (!btn) continue;
@@ -329,18 +341,17 @@ function renderHeader(state) {
     }
   }
 
+  renderHostModePill();
+
   if (!hasCourse || !state.lock_status) {
     setPill(els.lockPill, "pill-neutral", "No Course");
     els.drivePill.classList.add("hidden");
     els.reconnectBtn.classList.add("hidden");
-    els.geminiPill.classList.add("hidden");
     els.quotaPill.classList.add("hidden");
     els.activeCount.textContent = "0 / 0 active";
     els.refreshNotebookBtn.disabled = true;
     els.studioBtn.disabled = true;
-    els.geminiBtn.disabled = !hostCaps?.message;
     els.customChatBar.classList.add("hidden");
-    renderGeminiStatus(state?.gemini, state);
     return;
   }
 
@@ -385,19 +396,13 @@ function renderHeader(state) {
 
   els.activeCount.textContent = `${lock.active_count || 0} / ${lock.total_primary_count || 0} active`;
   els.refreshNotebookBtn.disabled = false;
+  els.studioBtn.disabled = false;
   if (isStandalone) {
     els.refreshNotebookBtn.textContent = "Open NotebookLM";
-    els.studioBtn.disabled = false;
-    els.geminiBtn.disabled = true;
   } else {
     els.refreshNotebookBtn.textContent = "Refresh Notebook";
-    els.studioBtn.disabled = !hostCaps?.message;
-    els.geminiBtn.disabled = !hostCaps?.message;
   }
-  if (els.standalonePill) els.standalonePill.classList.toggle("hidden", !isStandalone);
   if (els.standaloneBridgePill) els.standaloneBridgePill.classList.toggle("hidden", !isStandalone);
-
-  renderGeminiStatus(state.gemini, state);
 
   const nlm = state.config.sync?.notebooklm || {};
   const gdrive = state.config.sync?.google_drive || {};
@@ -435,8 +440,48 @@ function renderHeader(state) {
   els.pinContextBtn.classList.toggle("hidden", isStandalone || !hostCaps?.updateModelContext);
 }
 
+function renderSourceContextBar(state) {
+  if (!els.sourceContextBar || !els.sourceContextPath || !els.sourceContextActionBtn) return;
+  if (!state?.course_dir) {
+    els.sourceContextBar.classList.add("hidden");
+    return;
+  }
+  els.sourceContextBar.classList.remove("hidden");
+  if (sourceViewMode === "drive") {
+    const folderId = String(state.config?.sync?.google_drive?.folder_id || "").trim();
+    if (folderId) {
+      els.sourceContextPath.textContent = `Drive Folder ID: ${folderId}`;
+      els.sourceContextPath.title = driveFolderUrl(folderId);
+      els.sourceContextActionBtn.textContent = "Open Drive Folder";
+      els.sourceContextActionBtn.onclick = () => {
+        if (isStandalone) {
+          window.open(driveFolderUrl(folderId), "_blank", "noopener");
+        } else {
+          revealSourceFile(state.course_dir, "drive", { drive_folder_id: folderId });
+        }
+      };
+    } else {
+      els.sourceContextPath.textContent = "No Google Drive folder linked yet";
+      els.sourceContextPath.title = "";
+      els.sourceContextActionBtn.textContent = "Open Settings";
+      els.sourceContextActionBtn.onclick = () => setActiveView("settings");
+    }
+    return;
+  }
+  els.sourceContextPath.textContent = state.course_dir;
+  els.sourceContextPath.title = state.course_dir;
+  els.sourceContextActionBtn.textContent = "Open Folder";
+  els.sourceContextActionBtn.onclick = () =>
+    revealSourceFile(state.course_dir, "local", { local_path: "." });
+}
+
 function renderSources(state) {
   els.sourcesContainer.replaceChildren();
+  const counts = countSourcesByLocation(state?.manifest?.items || {});
+  if (els.sourceModeLocal) els.sourceModeLocal.textContent = `Local (${counts.localCount})`;
+  if (els.sourceModeDrive) els.sourceModeDrive.textContent = `Drive (${counts.driveCount})`;
+  renderSourceContextBar(state);
+
   if (!state || !state.course_dir || !state.manifest) {
     els.sourcesContainer.appendChild(els.emptyState);
     els.emptyState.classList.remove("hidden");
@@ -551,6 +596,14 @@ function renderSources(state) {
       const canRevealLocal = sourceViewMode === "local" && Boolean(item.local_path);
       const canRevealDrive = sourceViewMode === "drive" && Boolean(item.drive_file_id);
       if ((canRevealLocal || canRevealDrive) && item.status !== "excluded_assessment") {
+        const openHandler = () => {
+          if (canRevealDrive) {
+            if (isStandalone) window.open(driveFileUrl(item.drive_file_id), "_blank", "noopener");
+            else revealSourceFile(state.course_dir, "drive", { drive_file_id: item.drive_file_id });
+          } else {
+            revealSourceFile(state.course_dir, "local", { local_path: item.local_path });
+          }
+        };
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "source-title-btn";
@@ -558,12 +611,16 @@ function renderSources(state) {
         btn.title = canRevealDrive
           ? `Open in Google Drive: ${cleanTitle}`
           : `Locate in File Explorer: ${item.local_path}`;
-        btn.addEventListener("click", () =>
-          canRevealDrive
-            ? revealSourceFile(state.course_dir, "drive", { drive_file_id: item.drive_file_id })
-            : revealSourceFile(state.course_dir, "local", { local_path: item.local_path }),
-        );
+        btn.addEventListener("click", openHandler);
         info.appendChild(btn);
+
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "btn btn-ghost btn-sm source-open-btn";
+        openBtn.textContent = canRevealDrive ? "Drive" : "Open";
+        openBtn.title = btn.title;
+        openBtn.addEventListener("click", openHandler);
+        info.appendChild(openBtn);
       } else {
         const span = document.createElement("span");
         span.className = "source-title-text";
@@ -688,110 +745,6 @@ function scheduleDrivePollIfSyncing(state) {
   }
 }
 
-function formatShortThreadUrl(url) {
-  const clean = String(url || "").trim();
-  if (!clean) return "";
-  const m = clean.match(/gemini\.google\.com\/app\/([^/?#]+)/i);
-  if (m) return `gemini.google.com/app/${m[1].slice(0, 12)}`;
-  return clean.replace(/^https?:\/\//i, "").slice(0, 36);
-}
-
-function describeGeminiMode(scope, mode, hasThread) {
-  if (scope === "out_of_folder") {
-    return "Will send: Quick Refine (No Folder Context)";
-  }
-  if (mode === "new") {
-    return "Will send: /gemini-refine (start a fresh Gemini chat)";
-  }
-  if (hasThread) {
-    return "Will send: /gemini-refine (reuse pinned workspace thread)";
-  }
-  return "Will send: /gemini-refine (start and pin a new workspace thread on first run)";
-}
-
-function renderGeminiStatus(gemini, state) {
-  const g = gemini || {};
-  const status = g.status || "idle";
-  const threadUrl = String(g.thread_url || "").trim();
-  const hasThread = Boolean(threadUrl);
-  const mode = g.session_mode === "new" ? "new" : "continue";
-  const scopeInfo = state?.workspace_scope || {};
-  const scope = scopeInfo.scope || (state?.course_dir ? "course_folder" : "out_of_folder");
-  const scopeLabel = scopeInfo.label || "Quick Refine (No Folder Context)";
-  const ponytailReady = state?.companions?.ponytail !== false;
-
-  els.geminiScopeBadge.textContent = scopeLabel;
-  els.geminiScopeBadge.className = `sync-tag ${
-    scope === "course_folder" ? "ok" : scope === "out_of_folder" ? "warn" : ""
-  }`;
-
-  if (scope === "out_of_folder") {
-    els.geminiContextStatus.textContent =
-      "Quick Refine active: no workspace folder or saved thread_url. Paste a snippet below if needed.";
-    els.geminiContextStatus.className = "context-status-bar is-warn";
-    els.geminiScopeNotice.textContent =
-      "Full project-context refinement needs a course folder under Brightspace-Courses (or the main plugin project for plugin edits).";
-    els.geminiScopeNotice.classList.remove("hidden");
-    els.geminiSnippetRow.classList.remove("hidden");
-  } else if (hasThread) {
-    els.geminiContextStatus.textContent =
-      `Pinned thread active (${formatShortThreadUrl(threadUrl)}). Reuse pinned thread returns to this chat.`;
-    els.geminiContextStatus.className = "context-status-bar is-ok";
-    els.geminiScopeNotice.classList.add("hidden");
-    els.geminiSnippetRow.classList.add("hidden");
-  } else {
-    els.geminiContextStatus.textContent =
-      "No pinned thread yet for this workspace. First run starts a new Gemini chat and pins its URL.";
-    els.geminiContextStatus.className = "context-status-bar";
-    els.geminiScopeNotice.classList.add("hidden");
-    els.geminiSnippetRow.classList.add("hidden");
-  }
-
-  els.geminiCommandPreview.textContent = describeGeminiMode(scope, mode, hasThread);
-  els.geminiModeContinue.classList.toggle("is-active", mode === "continue");
-  els.geminiModeNew.classList.toggle("is-active", mode === "new");
-  els.geminiThreadBadge.classList.toggle("hidden", !hasThread);
-
-  const selectedTriggers = new Set(g.default_triggers || []);
-  for (const btn of document.querySelectorAll(".trigger-pill")) {
-    const tok = btn.dataset.trigger || "";
-    if (tok === "/ponytail-review" && !ponytailReady) {
-      btn.disabled = true;
-      btn.classList.remove("is-active");
-      btn.title = "Install the optional Ponytail companion plugin to enable /ponytail-review";
-    } else {
-      btn.disabled = false;
-      btn.title = "";
-      btn.classList.toggle("is-active", selectedTriggers.has(tok));
-    }
-  }
-  els.ponytailInstallHint.classList.toggle("hidden", ponytailReady);
-
-  const promptText = String(g.last_prompt || "").trim();
-  els.geminiPreviewText.value = promptText;
-  els.geminiPreviewCard.classList.toggle("hidden", !promptText);
-  els.geminiApproveRunBtn.disabled = !promptText || !hostCaps?.message;
-
-  const statusMap = {
-    connected: { cls: "pill-ok", label: "Connected to Gemini" },
-    waiting: { cls: "pill-info", label: "Waiting for Gemini" },
-    prompt_ready: { cls: "pill-ok", label: "Prompt Ready" },
-    sign_in_needed: { cls: "pill-warn", label: "Sign-In Needed" },
-    fallback_local: { cls: "pill-warn", label: "Local Packager" },
-  };
-  if (statusMap[status]) {
-    els.geminiPill.classList.remove("hidden");
-    els.geminiPill.className = `status-pill ${statusMap[status].cls}`;
-    els.geminiPillText.textContent = statusMap[status].label;
-  } else if (hasThread) {
-    els.geminiPill.classList.remove("hidden");
-    els.geminiPill.className = "status-pill pill-ok";
-    els.geminiPillText.textContent = "Connected to Gemini";
-  } else {
-    els.geminiPill.classList.add("hidden");
-  }
-}
-
 function scheduleChatResetWatch(state) {
   if (chatResetPollTimer) {
     clearTimeout(chatResetPollTimer);
@@ -831,11 +784,23 @@ function getCourseSemesterLabel(course) {
 
 function renderSourcesSubView() {
   const showLauncher = sourcesSubView === "launcher" && Boolean(currentState?.course_dir);
+  if (els.courseViewNav) {
+    els.courseViewNav.classList.toggle("hidden", !showLauncher);
+  }
   if (els.courseLibraryView) {
     els.courseLibraryView.classList.toggle("hidden", showLauncher);
   }
   if (els.courseAppLauncher) {
     els.courseAppLauncher.classList.toggle("hidden", !showLauncher);
+  }
+  if (els.customizeModulesMenu) {
+    els.customizeModulesMenu.classList.toggle("hidden", !showLauncher);
+  }
+  if (els.moduleQueueStudio) {
+    els.moduleQueueStudio.classList.toggle("hidden", !showLauncher);
+  }
+  if (els.moduleSyncStatus) {
+    els.moduleSyncStatus.classList.toggle("hidden", !showLauncher);
   }
   if (els.driveSourcesPanel) {
     els.driveSourcesPanel.classList.toggle("hidden", !showLauncher || !driveLibraryOpen);
@@ -843,14 +808,33 @@ function renderSourcesSubView() {
   if (els.appDriveLibraryBtn) {
     els.appDriveLibraryBtn.setAttribute("aria-expanded", String(showLauncher && driveLibraryOpen));
   }
+  renderWorkspaceModules(currentState);
+}
+
+function getCourseGroupLabel(course) {
+  if (course?.folder) return String(course.folder);
+  return getCourseSemesterLabel(course);
+}
+
+function getWritableCourseFolders(state) {
+  const folders = Array.isArray(state?.course_folders) ? state.course_folders : [];
+  const hasExternalProjects = (state?.courses || []).some(
+    (c) => c.folder === "Projects" && c.in_courses_root === false,
+  );
+  return folders.filter((f) => !(f === "Projects" && hasExternalProjects));
 }
 
 function renderCourseLibrary(state) {
   if (!els.semesterTabs || !els.courseTilesGrid) return;
   const courses = state?.courses || [];
+  const diskFolders = Array.isArray(state?.course_folders) ? state.course_folders : [];
+  const writableFolders = getWritableCourseFolders(state);
   const semesters = [];
+  for (const f of diskFolders) {
+    if (f && f !== "All" && !semesters.includes(f)) semesters.push(f);
+  }
   for (const c of courses) {
-    const label = getCourseSemesterLabel(c);
+    const label = getCourseGroupLabel(c);
     if (label && label !== "All" && !semesters.includes(label)) semesters.push(label);
   }
   if (selectedSemester !== "All" && !semesters.includes(selectedSemester)) {
@@ -872,10 +856,22 @@ function renderCourseLibrary(state) {
     els.semesterTabs.appendChild(btn);
   }
 
+  if (els.zipImportStatus) {
+    const hostMode = getHostMode();
+    if (hostMode !== "standalone") {
+      els.zipImportStatus.textContent =
+        "Direct ZIP upload runs in Standalone Dashboard (127.0.0.1:9495). Click to send or copy TOC ZIP Handoff.";
+    } else if (writableFolders.includes(selectedSemester)) {
+      els.zipImportStatus.textContent = `Drop a Brightspace .zip here to import into "${selectedSemester}"`;
+    } else {
+      els.zipImportStatus.textContent = "Drop a Brightspace Table of Contents .zip here or click to choose";
+    }
+  }
+
   const filtered =
     selectedSemester === "All"
       ? courses
-      : courses.filter((c) => getCourseSemesterLabel(c) === selectedSemester);
+      : courses.filter((c) => getCourseGroupLabel(c) === selectedSemester);
 
   if (els.libraryCourseCount) {
     els.libraryCourseCount.textContent = `${filtered.length} ${filtered.length === 1 ? "course" : "courses"}`;
@@ -885,18 +881,21 @@ function renderCourseLibrary(state) {
   if (filtered.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
-    empty.innerHTML =
-      '<p class="empty-title">No courses found</p><p class="empty-sub">Sync a Brightspace course or connect a Drive folder to see course tiles here.</p>';
+    const isFolderEmpty = selectedSemester !== "All" && diskFolders.includes(selectedSemester);
+    empty.innerHTML = isFolderEmpty
+      ? `<p class="empty-title">Folder "${selectedSemester}" is empty</p><p class="empty-sub">Import a Brightspace ZIP or move a course into this folder.</p>`
+      : '<p class="empty-title">No courses found</p><p class="empty-sub">Sync a Brightspace course or import a Table of Contents ZIP to see course tiles here.</p>';
     els.courseTilesGrid.appendChild(empty);
     return;
   }
 
   for (const c of filtered) {
-    const semLabel = getCourseSemesterLabel(c);
+    const semLabel = getCourseGroupLabel(c);
     const isCurrent = c.course_dir === state?.course_dir;
-    const tile = document.createElement("button");
-    tile.type = "button";
+    const tile = document.createElement("div");
     tile.className = `course-tile${isCurrent ? " is-current" : ""}`;
+    tile.setAttribute("role", "button");
+    tile.tabIndex = 0;
 
     const top = document.createElement("div");
     top.className = "course-tile-top";
@@ -912,6 +911,9 @@ function renderCourseLibrary(state) {
     title.className = "course-tile-title";
     title.textContent = c.course_title || c.course_dir || "Course Workspace";
 
+    const footer = document.createElement("div");
+    footer.className = "course-tile-footer";
+
     const meta = document.createElement("span");
     meta.className = "course-tile-meta";
     if (isCurrent && state?.lock_status) {
@@ -923,9 +925,58 @@ function renderCourseLibrary(state) {
     } else {
       meta.textContent = "Open course tools";
     }
+    footer.appendChild(meta);
 
-    tile.append(top, title, meta);
-    tile.addEventListener("click", async () => {
+    if (c.in_courses_root === false) {
+      const projBadge = document.createElement("span");
+      projBadge.className = "sync-tag";
+      projBadge.title = "Sibling Projects folder outside courses_root (read-only)";
+      projBadge.textContent = c.folder || "Projects";
+      footer.appendChild(projBadge);
+    } else {
+      const moveSelect = document.createElement("select");
+      moveSelect.className = "course-tile-move";
+      moveSelect.setAttribute("aria-label", `Move ${c.course_code || "course"} to folder`);
+      moveSelect.title = "Move course to folder";
+
+      const rootOpt = document.createElement("option");
+      rootOpt.value = "";
+      rootOpt.textContent = "(Unfiled)";
+      if (!c.folder) rootOpt.selected = true;
+      moveSelect.appendChild(rootOpt);
+
+      for (const folderName of writableFolders) {
+        const opt = document.createElement("option");
+        opt.value = folderName;
+        opt.textContent = folderName;
+        if (c.folder === folderName) opt.selected = true;
+        moveSelect.appendChild(opt);
+      }
+
+      moveSelect.addEventListener("click", (e) => e.stopPropagation());
+      moveSelect.addEventListener("keydown", (e) => e.stopPropagation());
+      moveSelect.addEventListener("change", async (e) => {
+        e.stopPropagation();
+        const targetFolder = moveSelect.value;
+        const next = await callAppTool("app_move_course_folder", {
+          course_dir: c.course_dir,
+          target_folder: targetFolder,
+        });
+        if (next) {
+          renderState(next);
+          showNotice(
+            targetFolder
+              ? `Moved ${c.course_code || "course"} to "${targetFolder}".`
+              : `Moved ${c.course_code || "course"} to Unfiled root.`,
+          );
+        } else {
+          renderCourseLibrary(currentState);
+        }
+      });
+      footer.appendChild(moveSelect);
+    }
+
+    const openTile = async () => {
       sourcesSubView = "launcher";
       driveLibraryOpen = true;
       renderSourcesSubView();
@@ -934,7 +985,16 @@ function renderCourseLibrary(state) {
       } else {
         renderCourseLauncher(currentState);
       }
+    };
+    tile.addEventListener("click", openTile);
+    tile.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openTile();
+      }
     });
+
+    tile.append(top, title, footer);
     els.courseTilesGrid.appendChild(tile);
   }
 }
@@ -1020,7 +1080,7 @@ function updateStudioStatusAndCapacity(state) {
     const code = state?.config?.course_code || "No course";
     const nlmUrl = state?.config?.sync?.notebooklm?.notebook_url || "";
     const bridgeLive = Boolean(state?.local_bridge?.available);
-    const hasReset = Boolean(state?.manifest?.notebooklm_chat_reset_required);
+    const hasReset = Boolean(state?.config?.sync?.notebooklm?.sources_dirty_chat_reset_needed);
     els.studioContextStatus.className = `context-status-bar ${hasReset ? "is-warn" : activeCount > 0 ? "is-ok" : ""}`;
     if (studioTarget === "gemini") {
       els.studioContextStatus.textContent = bridgeLive
@@ -1052,7 +1112,16 @@ function updateStudioPreview() {
     bridgeLive,
   });
   if (els.studioGenerateBtn) {
-    els.studioGenerateBtn.textContent = studioTarget === "gemini" ? "Copy for Gemini Web" : "Queue in NotebookLM";
+    const mode = getHostMode();
+    if (studioTarget === "gemini") {
+      els.studioGenerateBtn.textContent = "Copy for Gemini Web";
+    } else if (mode === "standalone") {
+      els.studioGenerateBtn.textContent = "Copy for NotebookLM";
+    } else if (mode === "sidebar_readonly") {
+      els.studioGenerateBtn.textContent = "Copy Prompt (View-Only Sidebar)";
+    } else {
+      els.studioGenerateBtn.textContent = "Queue in NotebookLM";
+    }
   }
 }
 
@@ -1075,7 +1144,20 @@ function applyWorkspaceLayout(mode) {
   }
 }
 
+let activeStudioPresetId = "";
+
+function syncStudioFieldVisibility() {
+  els.studioStyleRow?.classList.toggle("hidden", els.studioType?.value !== "video");
+  els.studioCheatSheetRow?.classList.toggle("hidden", activeStudioPresetId !== "exam_cheat_sheet");
+  if (els.studioDrawerPresets) {
+    for (const btn of els.studioDrawerPresets.querySelectorAll(".preset-btn")) {
+      btn.classList.toggle("is-active", btn.dataset.presetId === activeStudioPresetId);
+    }
+  }
+}
+
 function applyStudioPreset(preset) {
+  activeStudioPresetId = preset?.id || "";
   const modeId = els.studioCheatSheetMode?.value || "";
   const courseCode = currentState?.config?.course_code || "";
   let promptText = "";
@@ -1092,9 +1174,9 @@ function applyStudioPreset(preset) {
     const hasOpt = Array.from(els.studioType.options).some((o) => o.value === preset.contentType);
     if (hasOpt) {
       els.studioType.value = preset.contentType;
-      els.studioStyleRow.classList.toggle("hidden", els.studioType.value !== "video");
     }
   }
+  syncStudioFieldVisibility();
   if (els.studioFocus) {
     els.studioFocus.value = String(promptText || "").slice(0, maxChars);
     updateStudioCharCount();
@@ -1121,6 +1203,7 @@ function initPresetsAndModes() {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "preset-btn";
+      btn.dataset.presetId = preset.id;
       btn.textContent = preset.label;
       btn.addEventListener("click", () => applyStudioPreset(preset));
       els.studioDrawerPresets.appendChild(btn);
@@ -1199,19 +1282,124 @@ function saveRibbonConfig(cfg) {
 
 function triggerRibbonAction(action) {
   if (action.kind === "preset") {
-    const preset = STUDIO_PRESETS.find((p) => p.id === action.presetId);
+    const preset = normalizeStudioPresets().find((p) => p.id === action.presetId);
     if (preset) applyStudioPreset(preset);
-    setActiveView("studio");
+    else setActiveView("studio");
     return;
   }
   if (action.kind === "action") {
     const target = $(action.targetId);
     if (target) target.click();
-    return;
   }
-  if (action.kind === "tile") {
-    const tileBtn = document.querySelector(`.app-tile-btn[data-tile="${action.tileId}"]`);
-    if (tileBtn) tileBtn.click();
+}
+
+function loadWorkspaceModules(state) {
+  let localSaved = null;
+  try {
+    const raw = localStorage.getItem("bss-workspace-modules");
+    localSaved = raw ? JSON.parse(raw) : null;
+  } catch {
+    localSaved = null;
+  }
+  const serverSaved = state?.style?.panel?.workspaceModules || null;
+  return normalizeWorkspaceModules(localSaved || serverSaved);
+}
+
+async function saveWorkspaceModules(cfg) {
+  try {
+    localStorage.setItem("bss-workspace-modules", JSON.stringify(cfg));
+  } catch {
+    // ignore storage restriction
+  }
+  try {
+    await callAppTool("app_save_appearance", { workspaceModules: cfg });
+  } catch {
+    // keep local setting even if server is unavailable
+  }
+}
+
+function renderWorkspaceModules(state) {
+  const showLauncher = sourcesSubView === "launcher" && Boolean(state?.course_dir);
+  const cfg = loadWorkspaceModules(state);
+  const hiddenSet = new Set(cfg.hidden);
+
+  if (els.courseWorkspaceModules) {
+    const orderMap = new Map(cfg.order.map((id, idx) => [id, idx]));
+    for (const el of els.courseWorkspaceModules.querySelectorAll("[data-module-id]")) {
+      const modId = el.getAttribute("data-module-id");
+      const orderIdx = orderMap.has(modId) ? orderMap.get(modId) : 99;
+      el.style.order = String(orderIdx);
+      if (modId === "quick-presets") {
+        el.classList.toggle("hidden", showLauncher && hiddenSet.has(modId));
+      } else if (modId === "course-sources") {
+        el.classList.toggle("hidden", !showLauncher || !driveLibraryOpen || hiddenSet.has(modId));
+      } else if (modId === "studio-outputs") {
+        const hasOutputs = Boolean(state?.course_dir && (state?.studio_outputs || []).length > 0);
+        el.classList.toggle("hidden", !showLauncher || !hasOutputs || hiddenSet.has(modId));
+      } else {
+        el.classList.toggle("hidden", !showLauncher || hiddenSet.has(modId));
+      }
+    }
+  }
+
+  if (els.customizeModulesList) {
+    els.customizeModulesList.replaceChildren();
+    cfg.order.forEach((id, idx) => {
+      const mod = WORKSPACE_MODULES.find((m) => m.id === id);
+      if (!mod) return;
+      const row = document.createElement("div");
+      row.className = "ribbon-menu-row";
+
+      const label = document.createElement("label");
+      label.className = "inline-check";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !hiddenSet.has(id);
+      cb.addEventListener("change", () => {
+        const next = loadWorkspaceModules(currentState);
+        const set = new Set(next.hidden);
+        if (cb.checked) set.delete(id);
+        else set.add(id);
+        next.hidden = Array.from(set);
+        saveWorkspaceModules(next);
+        renderWorkspaceModules(currentState);
+      });
+      const span = document.createElement("span");
+      span.textContent = mod.label;
+      label.append(cb, span);
+
+      const moveWrap = document.createElement("div");
+      moveWrap.className = "ribbon-menu-move";
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = "btn btn-ghost btn-sm";
+      upBtn.textContent = "↑";
+      upBtn.disabled = idx === 0;
+      upBtn.addEventListener("click", () => {
+        const next = loadWorkspaceModules(currentState);
+        if (idx > 0) {
+          [next.order[idx - 1], next.order[idx]] = [next.order[idx], next.order[idx - 1]];
+          saveWorkspaceModules(next);
+          renderWorkspaceModules(currentState);
+        }
+      });
+      const dnBtn = document.createElement("button");
+      dnBtn.type = "button";
+      dnBtn.className = "btn btn-ghost btn-sm";
+      dnBtn.textContent = "↓";
+      dnBtn.disabled = idx === cfg.order.length - 1;
+      dnBtn.addEventListener("click", () => {
+        const next = loadWorkspaceModules(currentState);
+        if (idx < next.order.length - 1) {
+          [next.order[idx + 1], next.order[idx]] = [next.order[idx], next.order[idx + 1]];
+          saveWorkspaceModules(next);
+          renderWorkspaceModules(currentState);
+        }
+      });
+      moveWrap.append(upBtn, dnBtn);
+      row.append(label, moveWrap);
+      els.customizeModulesList.appendChild(row);
+    });
   }
 }
 
@@ -1302,6 +1490,7 @@ function renderState(state) {
   renderCourseLauncher(state);
   renderSources(state);
   renderStudioOutputs(state);
+  renderWorkspaceModules(state);
   updateStudioStatusAndCapacity(state);
   updateStudioPreview();
   scheduleDrivePollIfSyncing(state);
@@ -1465,14 +1654,17 @@ async function refreshNotebookFlow() {
     showNotice("Drive refresh queued. Enable NotebookLM Sync in Settings to push sources.");
     return;
   }
-  if (isStandalone) {
+  const mode = getHostMode();
+  if (mode === "standalone") {
     const targetUrl = nlm.notebook_url || "https://notebooklm.google.com/";
     window.open(targetUrl, "_blank", "noopener");
     showNotice("Opened NotebookLM. Paste Custom Instructions or sync Drive sources.");
     return;
   }
-  if (!hostCaps?.message) {
-    showNotice("Drive refresh queued locally.");
+  if (mode === "sidebar_readonly") {
+    showNotice(
+      "Sidebar is view-only and cannot send chat commands. Open Study Sources inside an Antigravity chat to refresh NotebookLM, or copy Custom Instructions in Settings.",
+    );
     return;
   }
   const code = currentState.config.course_code || "course";
@@ -1486,12 +1678,13 @@ async function refreshNotebookFlow() {
 }
 
 async function reconnectAuth() {
-  if (isStandalone) {
+  const mode = getHostMode();
+  if (mode === "standalone") {
     showNotice("Standalone mode uses your local folder directly. Open Google Drive or NotebookLM in a browser tab to sync files.");
     return;
   }
-  if (!hostCaps?.message) {
-    showNotice("Run gdrive / notebooklm auth setup in Antigravity to reconnect.");
+  if (mode === "sidebar_readonly") {
+    showNotice("Sidebar is view-only. Open an Antigravity chat and ask to check Google Drive / NotebookLM auth, or run gdrive auth in your terminal.");
     return;
   }
   const res = await app.sendMessage({
@@ -1594,16 +1787,19 @@ async function generateStudioArtifact() {
     focus,
     bridgeLive: Boolean(currentState?.local_bridge?.available),
   });
-  if (studioTarget === "gemini" || isStandalone) {
+  const mode = getHostMode();
+  if (studioTarget === "gemini" || mode !== "chat") {
     try {
       await navigator.clipboard.writeText(prompt);
-      showNotice(
-        studioTarget === "gemini"
-          ? "Copied Studio prompt for Gemini Web."
-          : "Copied Studio prompt. Paste into NotebookLM Studio.",
-      );
+      if (studioTarget === "gemini") {
+        showNotice("Copied Studio prompt for Gemini Web.");
+      } else if (mode === "standalone") {
+        showNotice("Copied Studio prompt. Paste into NotebookLM Studio.");
+      } else {
+        showNotice("Copied prompt. Paste it into an Antigravity chat (or open Study Sources inside a chat to run in 1 click).");
+      }
     } catch {
-      showNotice("Select and copy the Live Prompt Preview above.");
+      showNotice("Select and copy the Command Preview above.");
     }
     return;
   }
@@ -1630,113 +1826,6 @@ async function sendCustomNotebookPrompt() {
   else els.customChatInput.value = "";
 }
 
-function getActiveGeminiTriggers() {
-  return Array.from(document.querySelectorAll(".trigger-pill.is-active:not(:disabled)"))
-    .map((btn) => btn.dataset.trigger || "")
-    .filter(Boolean);
-}
-
-function geminiPrefsPayload(extra) {
-  const scopeInfo = currentState?.workspace_scope || {};
-  if (scopeInfo.scope === "main_plugin_repo" && scopeInfo.root_dir) {
-    return {
-      workspace_dir: scopeInfo.root_dir,
-      ...(currentState?.course_dir ? { course_dir: currentState.course_dir } : {}),
-      ...extra,
-    };
-  }
-  if (currentState?.course_dir) {
-    return { course_dir: currentState.course_dir, ...extra };
-  }
-  return null;
-}
-
-async function setGeminiMode(mode) {
-  const payload = geminiPrefsPayload({ session_mode: mode });
-  if (!payload) {
-    if (!currentState) currentState = { gemini: {} };
-    if (!currentState.gemini) currentState.gemini = {};
-    currentState.gemini.session_mode = mode;
-    renderGeminiStatus(currentState.gemini, currentState);
-    return;
-  }
-  const next = await callAppTool("app_set_gemini_prefs", payload);
-  if (next) renderState(next);
-}
-
-async function toggleGeminiTrigger(btn) {
-  if (btn.disabled) return;
-  btn.classList.toggle("is-active");
-  const payload = geminiPrefsPayload({ default_triggers: getActiveGeminiTriggers() });
-  if (!payload) return;
-  const next = await callAppTool("app_set_gemini_prefs", payload);
-  if (next) renderState(next);
-}
-
-async function sendToGeminiRefine() {
-  if (!hostCaps?.message) return;
-  const comments = els.geminiComments.value.trim();
-  if (!comments) {
-    showNotice("Add feedback comments before sending to Gemini.");
-    els.geminiComments.focus();
-    return;
-  }
-  const mode = currentState?.gemini?.session_mode === "new" ? "new" : "continue";
-  const hasThread = Boolean(String(currentState?.gemini?.thread_url || "").trim());
-  const triggers = getActiveGeminiTriggers();
-  const triggerLine = triggers.length ? ` Include bare triggers: ${triggers.join(" ")}.` : "";
-  const scopeInfo = currentState?.workspace_scope || {};
-  const scope = scopeInfo.scope || (currentState?.course_dir ? "course_folder" : "out_of_folder");
-
-  let prompt = "";
-  if (scope === "out_of_folder") {
-    const snippet = els.geminiSnippet.value.trim();
-    const snippetBlock = snippet ? `\nSnippet / last output:\n${snippet}\n` : "";
-    prompt =
-      `/gemini-refine\nMode: Quick Refine (No Folder Context)\nSession mode: ${mode}${triggerLine}\nFeedback comments:\n${comments}${snippetBlock}\n\n` +
-      "Build the handoff packet with gemini_refine.py (using agy-prompt-refiner instructions and bare triggers), run the Gemini web browser bridge, show the returned prompt, and stop at the approval gate before executing.";
-  } else {
-    const targetWorkspace =
-      scope === "course_folder"
-        ? currentState?.course_dir || scopeInfo.root_dir
-        : scopeInfo.root_dir || currentState?.course_dir;
-    const modeDetail =
-      mode === "new"
-        ? "new (start fresh Gemini chat)"
-        : hasThread
-          ? "continue (reuse pinned workspace thread_url)"
-          : "continue (no pinned thread_url yet; start and pin new Gemini chat)";
-    prompt =
-      `/gemini-refine\nWorkspace: "${targetWorkspace}"\nMode: ${modeDetail}${triggerLine}\nFeedback comments:\n${comments}\n\n` +
-      "Package context with gemini_refine.py, run the Gemini web browser bridge, save the returned prompt, and stop at the approval gate before executing.";
-  }
-
-  const res = await app.sendMessage({ role: "user", content: [{ type: "text", text: prompt }] });
-  if (res?.isError) {
-    showNotice("Host rejected Gemini refine request.");
-  } else {
-    els.geminiComments.value = "";
-    if (scope === "out_of_folder") els.geminiSnippet.value = "";
-    showNotice("Packaging feedback and sending to Gemini web...");
-  }
-}
-
-async function approveAndRunGeminiPrompt() {
-  const refined = els.geminiPreviewText.value.trim();
-  if (!refined || !hostCaps?.message) return;
-  const res = await app.sendMessage({ role: "user", content: [{ type: "text", text: refined }] });
-  if (res?.isError) {
-    showNotice("Host rejected approved prompt.");
-    return;
-  }
-  showNotice("Approved prompt sent to Antigravity.");
-  const payload = geminiPrefsPayload({ clear_prompt: true });
-  if (payload) {
-    const next = await callAppTool("app_set_gemini_prefs", payload);
-    if (next) renderState(next);
-  }
-}
-
 async function pinLockToChat() {
   if (!currentState?.course_dir || !currentState?.config) return;
   const summary = formatPinContext(currentState);
@@ -1754,8 +1843,12 @@ async function copyTextWithNotice(text, okMsg, failMsg) {
 }
 
 async function sendLauncherPrompt(prompt, okNotice) {
-  if (!hostCaps?.message) {
-    showNotice("Connect to Antigravity chat to run this action.");
+  if (getHostMode() !== "chat") {
+    await copyTextWithNotice(
+      prompt,
+      "Copied prompt. Paste it into an Antigravity chat (or open Study Sources inside a chat to run in 1 click).",
+      "Sidebar is view-only. Open Study Sources inside an Antigravity chat to run this command.",
+    );
     return;
   }
   const res = await app.sendMessage({ role: "user", content: [{ type: "text", text: prompt }] });
@@ -1808,10 +1901,22 @@ async function handleZipImportFile(file) {
     showNotice("Only .zip Brightspace Table of Contents exports are supported.");
     return;
   }
+  if (!isStandalone) {
+    const rootHint = currentState?.courses_root || "Brightspace-Courses";
+    await sendLauncherPrompt(
+      `Run brightspace-sync TOC ZIP handoff for "${name}" into "${rootHint}".`,
+      `Queued TOC ZIP handoff for ${name}.`,
+    );
+    return;
+  }
   if (els.zipImportStatus) {
     els.zipImportStatus.textContent = `Importing ${name}...`;
   }
-  const next = await uploadStandaloneFile("import_zip", file);
+  const writableFolders = getWritableCourseFolders(currentState);
+  const extraHeaders = writableFolders.includes(selectedSemester)
+    ? { "X-BSS-Target-Folder": selectedSemester }
+    : {};
+  const next = await uploadStandaloneFile("import_zip", file, extraHeaders);
   if (next) {
     const summary = next.import_summary || {};
     if (els.zipImportStatus) {
@@ -1964,6 +2069,9 @@ function showLauncherActionPreview(title, prompt, okNotice) {
   pendingLauncherAction = { prompt, okNotice };
   if (els.launcherPreviewTitle) els.launcherPreviewTitle.textContent = title;
   if (els.launcherPreviewText) els.launcherPreviewText.textContent = prompt;
+  if (els.launcherPreviewRunBtn) {
+    els.launcherPreviewRunBtn.textContent = getHostMode() === "chat" ? "Run Prompt" : "Copy Prompt";
+  }
   if (els.launcherActionPreview) els.launcherActionPreview.classList.remove("hidden");
 }
 
@@ -1976,13 +2084,19 @@ if (els.studioFocus) {
   els.studioFocus.addEventListener("input", updateStudioCharCount);
 }
 if (els.studioLanguage) {
-  els.studioLanguage.addEventListener("input", updateStudioPreview);
+  els.studioLanguage.addEventListener("change", updateStudioPreview);
 }
 if (els.studioVideoStyle) {
   els.studioVideoStyle.addEventListener("change", updateStudioPreview);
 }
 if (els.studioCheatSheetMode) {
-  els.studioCheatSheetMode.addEventListener("change", updateStudioPreview);
+  els.studioCheatSheetMode.addEventListener("change", () => {
+    if (activeStudioPresetId === "exam_cheat_sheet") {
+      const preset = normalizeStudioPresets().find((p) => p.id === "exam_cheat_sheet");
+      if (preset) applyStudioPreset(preset);
+    }
+    updateStudioPreview();
+  });
 }
 for (const btn of [els.studioTargetNlm, els.studioTargetGemini]) {
   if (!btn) continue;
@@ -2088,11 +2202,23 @@ if (els.appAiDisclosureBtn) {
   });
 }
 if (els.zipImportZone && els.zipImportInput) {
-  els.zipImportZone.addEventListener("click", () => els.zipImportInput.click());
+  const triggerZipPickerOrHandoff = () => {
+    if (isStandalone) {
+      els.zipImportInput.click();
+      return;
+    }
+    const rootHint = currentState?.courses_root || "Brightspace-Courses";
+    showLauncherActionPreview(
+      "Import Brightspace TOC ZIP",
+      `Run brightspace-sync TOC ZIP handoff into "${rootHint}" or open the Standalone Dashboard at http://127.0.0.1:9495 for direct ZIP drag-and-drop.`,
+      "Queued TOC ZIP handoff.",
+    );
+  };
+  els.zipImportZone.addEventListener("click", triggerZipPickerOrHandoff);
   els.zipImportZone.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      els.zipImportInput.click();
+      triggerZipPickerOrHandoff();
     }
   });
   els.zipImportZone.addEventListener("dragover", (e) => {
@@ -2112,6 +2238,45 @@ if (els.zipImportZone && els.zipImportInput) {
     const file = els.zipImportInput.files?.[0];
     if (file) handleZipImportFile(file);
     els.zipImportInput.value = "";
+  });
+}
+if (els.newFolderBtn && els.newFolderForm && els.newFolderInput) {
+  const closeNewFolderForm = () => {
+    els.newFolderForm.classList.add("hidden");
+    els.newFolderInput.value = "";
+  };
+  const submitNewFolder = async () => {
+    const folderName = els.newFolderInput.value.trim();
+    if (!folderName) {
+      els.newFolderInput.focus();
+      return;
+    }
+    const next = await callAppTool("app_create_course_folder", {
+      folder_name: folderName,
+      ...(currentState?.course_dir ? { course_dir: currentState.course_dir } : {}),
+    });
+    if (next) {
+      selectedSemester = folderName;
+      closeNewFolderForm();
+      renderState(next);
+      showNotice(`Created folder "${folderName}".`);
+    }
+  };
+  els.newFolderBtn.addEventListener("click", () => {
+    els.newFolderForm.classList.toggle("hidden");
+    if (!els.newFolderForm.classList.contains("hidden")) {
+      els.newFolderInput.focus();
+    }
+  });
+  els.newFolderCancel?.addEventListener("click", closeNewFolderForm);
+  els.newFolderSubmit?.addEventListener("click", submitNewFolder);
+  els.newFolderInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submitNewFolder();
+    } else if (e.key === "Escape") {
+      closeNewFolderForm();
+    }
   });
 }
 if (els.compileDropZone && els.compileFileInput) {
@@ -2187,38 +2352,9 @@ els.studioBtn.addEventListener("click", () =>
   setActiveView(activeView === "studio" ? "sources" : "studio"),
 );
 els.closeStudioBtn.addEventListener("click", () => setActiveView("sources"));
-els.geminiBtn.addEventListener("click", () =>
-  setActiveView(activeView === "gemini" ? "sources" : "gemini"),
-);
-els.closeGeminiBtn.addEventListener("click", () => setActiveView("sources"));
-els.geminiModeContinue.addEventListener("click", () => setGeminiMode("continue"));
-els.geminiModeNew.addEventListener("click", () => setGeminiMode("new"));
-for (const btn of document.querySelectorAll(".trigger-pill")) {
-  btn.addEventListener("click", () => toggleGeminiTrigger(btn));
-}
-els.geminiSendBtn.addEventListener("click", sendToGeminiRefine);
-els.geminiCopyBtn.addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(els.geminiPreviewText.value);
-    showNotice("Copied refined prompt.");
-  } catch {
-    els.geminiPreviewText.select();
-    showNotice("Select all and copy from the preview box.");
-  }
-});
-els.geminiClearBtn.addEventListener("click", async () => {
-  const payload = geminiPrefsPayload({ clear_prompt: true });
-  if (!payload) return;
-  const next = await callAppTool("app_set_gemini_prefs", payload);
-  if (next) renderState(next);
-});
-els.geminiApproveRunBtn.addEventListener("click", approveAndRunGeminiPrompt);
-els.geminiRefineAgainBtn.addEventListener("click", async () => {
-  await setGeminiMode("continue");
-  els.geminiComments.focus();
-});
 els.studioType.addEventListener("change", () => {
-  els.studioStyleRow.classList.toggle("hidden", els.studioType.value !== "video");
+  activeStudioPresetId = "";
+  syncStudioFieldVisibility();
   updateStudioPreview();
 });
 els.studioGenerateBtn.addEventListener("click", generateStudioArtifact);
@@ -2311,10 +2447,11 @@ if (els.saveAppearanceBtn) {
       // ignore storage restriction
     }
     applyPanelStyle(document.documentElement, { ...(currentState?.style?.panel || {}), ...next });
-    try {
-      await app.callServerTool({ name: "app_save_appearance", arguments: next });
-      showNotice("Appearance saved.");
-    } catch {
+    const res = await callAppTool("app_save_appearance", next);
+    if (res?.ok) {
+      const targetPath = res.style_path || currentState?.style?.panel?.stylePath || "";
+      showNotice(targetPath ? `Appearance saved to ${targetPath}.` : "Appearance saved.");
+    } else {
       showNotice("Appearance saved locally.");
     }
   });
@@ -2351,10 +2488,10 @@ async function init() {
   if (isStandalone) {
     document.body.classList.add("standalone-mode");
     if (els.themeToggleBtn) els.themeToggleBtn.classList.remove("hidden");
-    if (els.standalonePill) els.standalonePill.classList.remove("hidden");
     if (els.standaloneBridgePill) els.standaloneBridgePill.classList.remove("hidden");
     if (els.refreshNotebookBtn) els.refreshNotebookBtn.textContent = "Open NotebookLM";
     initStandaloneTheme();
+    renderHostModePill();
     try {
       await refreshState();
     } catch (err) {
@@ -2366,6 +2503,7 @@ async function init() {
     await app.connect();
     hostCaps = app.getHostCapabilities() || {};
     applyThemeContext(app.getHostContext());
+    renderHostModePill();
     if (!currentState) await refreshState();
   } catch (err) {
     showNotice(`Connection error: ${err?.message || String(err)}`);

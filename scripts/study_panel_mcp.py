@@ -66,7 +66,7 @@ import ui_style  # noqa: E402
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
 PANEL_HTML_PATH = SCRIPTS_DIR.parent / "ui" / "dist" / "panel.html"
 VALID_LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
-def _load_plugin_version(default: str = "0.7.1") -> str:
+def _load_plugin_version(default: str = "0.7.2") -> str:
     manifest_path = SCRIPTS_DIR.parent / "plugin.json"
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -293,6 +293,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "mode": {"type": "string", "enum": ["local", "drive"]},
                 "local_path": {"type": "string"},
                 "drive_file_id": {"type": "string"},
+                "drive_folder_id": {"type": "string"},
             },
         },
         "_meta": {"ui": {"visibility": ["app"]}},
@@ -307,6 +308,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "zip_path": {"type": "string"},
                 "courses_root": {"type": "string"},
                 "course_code": {"type": "string"},
+                "target_folder": {"type": "string"},
             },
         },
         "_meta": {"ui": {"visibility": ["app"]}},
@@ -339,6 +341,54 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         },
         "_meta": {"ui": {"visibility": ["app"]}},
     },
+    {
+        "name": "app_save_appearance",
+        "description": "Persist personal Study Panel appearance and workspace module settings to style.json.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "accentHex": {"type": "string"},
+                "gradientPreset": {"type": "string"},
+                "showMascotBadge": {"type": "boolean"},
+                "workspaceModules": {
+                    "type": "object",
+                    "properties": {
+                        "order": {"type": "array", "items": {"type": "string"}},
+                        "hidden": {"type": "array", "items": {"type": "string"}},
+                    },
+                },
+            },
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_create_course_folder",
+        "description": "Create a top-level course library folder under courses_root.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["folder_name"],
+            "properties": {
+                "folder_name": {"type": "string"},
+                "courses_root": {"type": "string"},
+                "course_dir": {"type": "string"},
+            },
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_move_course_folder",
+        "description": "Move a course workspace inside courses_root into a folder or back to root.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["course_dir"],
+            "properties": {
+                "course_dir": {"type": "string"},
+                "target_folder": {"type": "string"},
+                "courses_root": {"type": "string"},
+            },
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
 ]
 
 RESOURCE_DEFINITION: dict[str, Any] = {
@@ -358,6 +408,32 @@ def resolve_courses_root(courses_root: str | None = None) -> Path:
             if trimmed and "${" not in trimmed:
                 return Path(trimmed).expanduser()
     return Path.home() / "Documents" / "Brightspace-Courses"
+
+
+def _resolve_effective_courses_root(courses_root: str | None = None) -> Path:
+    root = resolve_courses_root(courses_root)
+    if courses_root is None and root == (Path.home() / "Documents" / "Brightspace-Courses"):
+        profile_root = str(load_user_profile().get("courses_root") or "").strip()
+        if profile_root:
+            cand_root = Path(profile_root).expanduser()
+            if cand_root.is_dir():
+                return cand_root
+    return root
+
+
+_IGNORED_FOLDER_NAMES = {"node_modules", "__pycache__", ".git", ".sync_staging"}
+
+
+def _validate_folder_name(raw: str) -> str:
+    """Validate a single-segment course library folder name against path traversal."""
+    cleaned = str(raw or "").strip()
+    if not cleaned or len(cleaned) > 64:
+        raise ValueError("Folder name must be 1 to 64 characters.")
+    if cleaned in {".", ".."} or cleaned.startswith(".") or cleaned in _IGNORED_FOLDER_NAMES:
+        raise ValueError(f"Invalid folder name: {cleaned!r}")
+    if any(sep in cleaned for sep in ("/", "\\", ":", "\x00")) or _CONTROL_CHARS_RE.search(cleaned):
+        raise ValueError("Folder name cannot contain path separators or control characters.")
+    return cleaned
 
 
 def _can_enable_item(item: dict[str, Any]) -> tuple[bool, str]:
@@ -457,11 +533,17 @@ def list_studio_outputs(course_dir: Path) -> list[dict[str, Any]]:
     return [item for _, item in entries[:60]]
 
 
-def _read_course_summary(course_path: Path) -> dict[str, str]:
-    summary = {
+def _read_course_summary(
+    course_path: Path,
+    folder: str = "",
+    in_courses_root: bool = True,
+) -> dict[str, Any]:
+    summary: dict[str, Any] = {
         "course_dir": str(course_path),
         "course_code": course_path.name,
         "course_title": "",
+        "folder": folder,
+        "in_courses_root": bool(in_courses_root),
     }
     try:
         raw = json.loads((course_path / "course_config.json").read_text(encoding="utf-8"))
@@ -517,20 +599,53 @@ def discover_courses(
     courses_root: Path,
     extra_course_dir: Path | None = None,
     extra_roots: list[Path] | None = None,
-) -> list[dict[str, str]]:
-    """Find subdirectories containing course_config.json under courses_root and extra roots."""
-    found: list[dict[str, str]] = []
+) -> list[dict[str, Any]]:
+    """Find courses up to 2 levels deep under courses_root and 1 level deep under extra roots."""
+    found: list[dict[str, Any]] = []
     seen: set[Path] = set()
+    try:
+        resolved_root = courses_root.resolve()
+    except OSError:
+        resolved_root = courses_root
 
-    scan_roots = [courses_root]
-    if extra_roots is None:
-        scan_roots.extend(_resolve_extra_roots(courses_root))
-    else:
-        scan_roots.extend(extra_roots)
+    def _add_course(path: Path, folder: str, in_courses_root: bool) -> None:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            return
+        if resolved not in seen and (path / "course_config.json").is_file():
+            seen.add(resolved)
+            found.append(_read_course_summary(path, folder=folder, in_courses_root=in_courses_root))
 
-    for root in scan_roots:
+    if courses_root.is_dir():
+        try:
+            children = sorted(
+                (p for p in courses_root.iterdir() if p.is_dir()),
+                key=lambda p: p.name.lower(),
+            )
+        except OSError:
+            children = []
+        for child in children:
+            if (child / "course_config.json").is_file():
+                _add_course(child, folder="", in_courses_root=True)
+                continue
+            if child.name.startswith(".") or child.name in _IGNORED_FOLDER_NAMES:
+                continue
+            try:
+                grandchildren = sorted(
+                    (p for p in child.iterdir() if p.is_dir()),
+                    key=lambda p: p.name.lower(),
+                )
+            except OSError:
+                continue
+            for grandchild in grandchildren:
+                _add_course(grandchild, folder=child.name, in_courses_root=True)
+
+    scan_extra = _resolve_extra_roots(courses_root) if extra_roots is None else list(extra_roots)
+    for root in scan_extra:
         if not root.is_dir():
             continue
+        folder_label = "Projects" if root.name.lower() == "projects" else root.name
         try:
             children = sorted(
                 (p for p in root.iterdir() if p.is_dir()),
@@ -540,25 +655,75 @@ def discover_courses(
             continue
         for child in children:
             try:
-                if not (child / "course_config.json").is_file():
-                    continue
-                resolved = child.resolve()
+                in_root = child.resolve().is_relative_to(resolved_root)
             except OSError:
-                continue
-            if resolved not in seen:
-                seen.add(resolved)
-                found.append(_read_course_summary(child))
+                in_root = False
+            _add_course(child, folder=folder_label, in_courses_root=in_root)
 
-    if extra_course_dir is not None:
+    if extra_course_dir is not None and (extra_course_dir / "course_config.json").is_file():
+        folder = ""
+        in_root = False
         try:
-            if (extra_course_dir / "course_config.json").is_file():
-                resolved = extra_course_dir.resolve()
-                if resolved not in seen:
-                    found.append(_read_course_summary(extra_course_dir))
+            resolved_extra = extra_course_dir.resolve()
+            if resolved_extra.is_relative_to(resolved_root):
+                in_root = True
+                rel_parts = resolved_extra.relative_to(resolved_root).parts
+                if len(rel_parts) >= 2:
+                    folder = rel_parts[0]
         except OSError:
             pass
+        _add_course(extra_course_dir, folder=folder, in_courses_root=in_root)
 
     return found
+
+
+def discover_course_folders(
+    courses_root: Path,
+    courses: list[dict[str, Any]] | None = None,
+) -> list[str]:
+    """Return top-level non-course subdirectories (including empty folders) plus Projects if present."""
+    folders: list[str] = []
+    seen_lower: set[str] = set()
+
+    def _push(name: str) -> None:
+        key = name.lower()
+        if name and key not in seen_lower:
+            seen_lower.add(key)
+            folders.append(name)
+
+    if courses_root.is_dir():
+        try:
+            children = sorted(
+                (p for p in courses_root.iterdir() if p.is_dir()),
+                key=lambda p: p.name.lower(),
+            )
+        except OSError:
+            children = []
+        for child in children:
+            if child.name.startswith(".") or child.name in _IGNORED_FOLDER_NAMES:
+                continue
+            if not (child / "course_config.json").is_file():
+                _push(child.name)
+
+    if any(c.get("folder") == "Projects" for c in (courses or [])):
+        _push("Projects")
+
+    return sorted(folders, key=lambda s: s.lower())
+
+
+def _panel_style_payload(resolved_style: dict[str, Any]) -> dict[str, Any]:
+    panel_cfg = resolved_style.get("panel") or {}
+    payload: dict[str, Any] = {
+        "accentHex": panel_cfg.get("accent_hex", "#1A73E8"),
+        "gradientPreset": panel_cfg.get("gradient_preset", "solid"),
+        "density": resolved_style["density"],
+        "showMascotBadge": bool(panel_cfg.get("show_mascot_badge", True)),
+        "preset": resolved_style["preset"],
+        "stylePath": str(ui_style.get_personal_config_path()),
+    }
+    if isinstance(panel_cfg.get("workspace_modules"), dict):
+        payload["workspaceModules"] = panel_cfg["workspace_modules"]
+    return payload
 
 
 def build_state(
@@ -568,13 +733,7 @@ def build_state(
     plugins_root: str | None = None,
 ) -> dict[str, Any]:
     """Load discovered courses, workspace scope, companion status, and course state."""
-    root = resolve_courses_root(courses_root)
-    if courses_root is None and root == (Path.home() / "Documents" / "Brightspace-Courses"):
-        profile_root = str(load_user_profile().get("courses_root") or "").strip()
-        if profile_root:
-            cand_root = Path(profile_root).expanduser()
-            if cand_root.is_dir():
-                root = cand_root
+    root = _resolve_effective_courses_root(courses_root)
     requested = Path(course_dir).expanduser() if course_dir else None
     workspace_course = None
     if requested is None and workspace_dir:
@@ -582,6 +741,7 @@ def build_state(
         if (cand_ws / "course_config.json").is_file():
             workspace_course = cand_ws
     courses = discover_courses(root, requested or workspace_course)
+    course_folders = discover_course_folders(root, courses)
     companions = detect_companion_plugins(Path(plugins_root) if plugins_root else None)
     bridge_probe = probe_local_bridge()
     local_bridge = {"available": bool(bridge_probe.get("available")), "port": int(bridge_probe.get("port", 9494))}
@@ -625,6 +785,7 @@ def build_state(
         return {
             "courses_root": str(root),
             "courses": [],
+            "course_folders": course_folders,
             "course_dir": None,
             "config": None,
             "manifest": None,
@@ -640,13 +801,7 @@ def build_state(
             "style": {
                 "preset": resolved_style["preset"],
                 "density": resolved_style["density"],
-                "panel": {
-                    "accentHex": panel_cfg.get("accent_hex", "#1A73E8"),
-                    "gradientPreset": panel_cfg.get("gradient_preset", "solid"),
-                    "density": resolved_style["density"],
-                    "showMascotBadge": bool(panel_cfg.get("show_mascot_badge", True)),
-                    "preset": resolved_style["preset"],
-                },
+                "panel": _panel_style_payload(resolved_style),
             },
         }
 
@@ -680,6 +835,7 @@ def build_state(
     return {
         "courses_root": str(root),
         "courses": courses,
+        "course_folders": course_folders,
         "course_dir": str(selected),
         "config": config,
         "manifest": manifest_view,
@@ -708,13 +864,7 @@ def build_state(
         "style": {
             "preset": resolved_style["preset"],
             "density": resolved_style["density"],
-            "panel": {
-                "accentHex": panel_cfg.get("accent_hex", "#1A73E8"),
-                "gradientPreset": panel_cfg.get("gradient_preset", "solid"),
-                "density": resolved_style["density"],
-                "showMascotBadge": bool(panel_cfg.get("show_mascot_badge", True)),
-                "preset": resolved_style["preset"],
-            },
+            "panel": _panel_style_payload(resolved_style),
         },
     }
 
@@ -1179,23 +1329,32 @@ def _tool_app_reveal_source(args: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"Invalid mode: {mode!r}")
 
     if mode == "local":
-        local_path = str(args.get("local_path") or "").strip()
-        if not local_path:
-            raise ValueError("local_path is required for local mode.")
         cdir = Path(course_dir).expanduser().resolve()
-        target = (cdir / local_path).resolve()
-        if not target.is_relative_to(cdir):
-            raise ValueError("Path escapes course directory.")
-        if not target.exists():
-            raise FileNotFoundError(f"Local file not found: {local_path}")
-        if sys.platform == "win32":
-            cmd = ["explorer.exe", f"/select,{target}"]
-        elif sys.platform == "darwin":
-            cmd = ["open", "-R", str(target)]
+        local_path = str(args.get("local_path") or "").strip()
+        if not local_path or local_path == ".":
+            target = cdir
         else:
-            cmd = ["xdg-open", str(target.parent)]
+            target = (cdir / local_path).resolve()
+            if not target.is_relative_to(cdir):
+                raise ValueError("Path escapes course directory.")
+        if not target.exists():
+            raise FileNotFoundError(f"Local file not found: {local_path or cdir}")
+        if sys.platform == "win32":
+            cmd = ["explorer.exe", str(target)] if target.is_dir() else ["explorer.exe", f"/select,{target}"]
+        elif sys.platform == "darwin":
+            cmd = ["open", str(target)] if target.is_dir() else ["open", "-R", str(target)]
+        else:
+            cmd = ["xdg-open", str(target if target.is_dir() else target.parent)]
         subprocess.Popen(cmd)
         return _ok_result({"ok": True, "mode": "local", "path": str(target)})
+
+    drive_folder_id = str(args.get("drive_folder_id") or "").strip()
+    if drive_folder_id:
+        if not _DRIVE_FILE_ID_RE.match(drive_folder_id):
+            raise ValueError("Invalid drive_folder_id.")
+        url = f"https://drive.google.com/drive/folders/{drive_folder_id}"
+        webbrowser.open(url, new=2)
+        return _ok_result({"ok": True, "mode": "drive", "url": url})
 
     drive_file_id = str(args.get("drive_file_id") or "").strip()
     if not _DRIVE_FILE_ID_RE.match(drive_file_id):
@@ -1238,17 +1397,27 @@ def _tool_app_import_brightspace_zip(args: dict[str, Any]) -> dict[str, Any]:
     if not zip_path.is_file() or zip_path.suffix.lower() != ".zip":
         raise ValueError(f"Valid .zip file not found: {zip_path}")
 
-    courses_root = resolve_courses_root(args.get("courses_root")).resolve()
+    courses_root = _resolve_effective_courses_root(args.get("courses_root")).resolve()
     courses_root.mkdir(parents=True, exist_ok=True)
+    target_folder_raw = str(args.get("target_folder") or "").strip()
+    if target_folder_raw:
+        folder_name = _validate_folder_name(target_folder_raw)
+        dest_root = (courses_root / folder_name).resolve()
+        if not dest_root.is_relative_to(courses_root) or dest_root.parent != courses_root:
+            raise ValueError("Invalid target_folder path.")
+        dest_root.mkdir(parents=True, exist_ok=True)
+    else:
+        dest_root = courses_root
+
     course_code = _derive_course_code_from_zip(zip_path, str(args.get("course_code") or ""))
-    course_dir = (courses_root / course_code).resolve()
+    course_dir = (dest_root / course_code).resolve()
     if not course_dir.is_relative_to(courses_root):
         raise ValueError("Invalid course_code path.")
 
     course_sync_py = SCRIPTS_DIR / "course_sync.py"
     if not (course_dir / "course_config.json").is_file():
         init_proc = subprocess.run(
-            [sys.executable, str(course_sync_py), "init", "--course", course_code, "--root", str(courses_root)],
+            [sys.executable, str(course_sync_py), "init", "--course", course_code, "--root", str(dest_root)],
             capture_output=True,
             text=True,
             timeout=60,
@@ -1442,16 +1611,8 @@ def _tool_app_anki_push(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _tool_app_save_appearance(args: dict[str, Any]) -> dict[str, Any]:
-    """Persist personal Study Panel appearance settings to ~/.brightspace-study-sync/style.json."""
-    accent = str(args.get("accentHex") or "#1A73E8").strip()
-    if not re.match(r"^#[0-9A-Fa-f]{6}$", accent):
-        raise ValueError("accentHex must be a 6-digit hex color like #1A73E8.")
-    grad = str(args.get("gradientPreset") or "solid").strip().lower()
-    if grad not in {"solid", "subtle-accent", "ocean-mist", "warm-dusk"}:
-        grad = "solid"
-    show_mascot = bool(args.get("showMascotBadge", True))
-
-    style_path = ui_style.default_personal_style_path()
+    """Persist personal Study Panel appearance and module settings via ui_style.get_personal_config_path()."""
+    style_path = ui_style.get_personal_config_path()
     style_path.parent.mkdir(parents=True, exist_ok=True)
     with _STATE_IO_LOCK:
         existing: dict[str, Any] = {}
@@ -1466,12 +1627,77 @@ def _tool_app_save_appearance(args: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(panel_obj, dict):
             panel_obj = {}
             existing["panel"] = panel_obj
-        panel_obj["accent_hex"] = accent
-        panel_obj["gradient_preset"] = grad
-        panel_obj["show_mascot_badge"] = show_mascot
+
+        if "accentHex" in args and args["accentHex"] is not None:
+            accent = str(args["accentHex"]).strip()
+            if not re.match(r"^#[0-9A-Fa-f]{6}$", accent):
+                raise ValueError("accentHex must be a 6-digit hex color like #1A73E8.")
+            panel_obj["accent_hex"] = accent
+        if "gradientPreset" in args and args["gradientPreset"] is not None:
+            grad = str(args["gradientPreset"]).strip().lower()
+            if grad not in {"solid", "subtle-accent", "ocean-mist", "warm-dusk"}:
+                grad = "solid"
+            panel_obj["gradient_preset"] = grad
+        if "showMascotBadge" in args and args["showMascotBadge"] is not None:
+            panel_obj["show_mascot_badge"] = bool(args["showMascotBadge"])
+        if "workspaceModules" in args and isinstance(args["workspaceModules"], dict):
+            wm = args["workspaceModules"]
+            order = [str(x).strip() for x in wm.get("order", []) if isinstance(x, str) and x.strip()]
+            hidden = [str(x).strip() for x in wm.get("hidden", []) if isinstance(x, str) and x.strip()]
+            panel_obj["workspace_modules"] = {"order": order, "hidden": hidden}
+
         style_path.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
 
-    return _ok_result({"ok": True, "panel": panel_obj})
+    return _ok_result({"ok": True, "panel": panel_obj, "style_path": str(style_path)})
+
+
+def _tool_app_create_course_folder(args: dict[str, Any]) -> dict[str, Any]:
+    """Create a top-level folder under courses_root for organizing courses."""
+    folder_name = _validate_folder_name(args.get("folder_name") or "")
+    root = _resolve_effective_courses_root(args.get("courses_root")).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    target = (root / folder_name).resolve()
+    if not target.is_relative_to(root) or target.parent != root:
+        raise ValueError("Invalid folder path.")
+    target.mkdir(parents=True, exist_ok=True)
+    cdir = str(args.get("course_dir") or "").strip() or None
+    return _ok_result(build_state(course_dir=cdir, courses_root=str(root)))
+
+
+def _tool_app_move_course_folder(args: dict[str, Any]) -> dict[str, Any]:
+    """Move a course inside courses_root into a folder or back to root (empty target_folder)."""
+    course_raw = str(args.get("course_dir") or "").strip()
+    if not course_raw:
+        raise ValueError("course_dir is required.")
+    root = _resolve_effective_courses_root(args.get("courses_root")).resolve()
+    src = Path(course_raw).expanduser().resolve()
+    if not src.is_relative_to(root) or src == root:
+        raise ValueError("Only courses inside courses_root can be moved.")
+    if not (src / "course_config.json").is_file():
+        raise FileNotFoundError(f"course_config.json not found in {src}")
+
+    target_raw = str(args.get("target_folder") or "").strip()
+    if target_raw:
+        folder_name = _validate_folder_name(target_raw)
+        dest_parent = (root / folder_name).resolve()
+        if not dest_parent.is_relative_to(root) or dest_parent.parent != root:
+            raise ValueError("Invalid target_folder path.")
+        dest_parent.mkdir(parents=True, exist_ok=True)
+    else:
+        dest_parent = root
+
+    dst = (dest_parent / src.name).resolve()
+    if not dst.is_relative_to(root):
+        raise ValueError("Invalid destination path.")
+    if dst == src:
+        return _ok_result(build_state(course_dir=str(src), courses_root=str(root)))
+    if dst.exists():
+        raise ValueError(f"Destination already exists: {dst}")
+
+    with _STATE_IO_LOCK:
+        shutil.move(str(src), str(dst))
+    _persist_last_course_dir(dst)
+    return _ok_result(build_state(course_dir=str(dst), courses_root=str(root)))
 
 
 TOOL_HANDLERS = {
@@ -1490,6 +1716,8 @@ TOOL_HANDLERS = {
     "app_compile_verify": _tool_app_compile_verify,
     "app_anki_push": _tool_app_anki_push,
     "app_save_appearance": _tool_app_save_appearance,
+    "app_create_course_folder": _tool_app_create_course_folder,
+    "app_move_course_folder": _tool_app_move_course_folder,
 }
 
 
@@ -1893,6 +2121,7 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
                     "zip_path": str(tmp_path),
                     "course_code": (self.headers.get("X-BSS-Course-Code") or "").strip()
                     or Path(safe_name).stem,
+                    "target_folder": (self.headers.get("X-BSS-Target-Folder") or "").strip(),
                 })
             else:
                 res = _tool_app_compile_verify({

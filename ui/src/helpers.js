@@ -319,12 +319,12 @@ export const STUDIO_PRESETS = {
   },
   hard_flashcards_4_archetype: {
     id: "hard_flashcards_4_archetype",
-    label: "4-Archetype Hard Flashcards",
+    label: "Hard Flashcards",
     studioType: "flashcards",
   },
   comparison_data_table: {
     id: "comparison_data_table",
-    label: "Comparison Data Table",
+    label: "Comparison Table",
     studioType: "data_table",
   },
 };
@@ -493,14 +493,58 @@ export const GRADIENT_PRESETS = [
 ];
 
 export const RIBBON_ACTIONS = [
-  { id: "cheat-sheet", label: "Exam Cheat Sheet", kind: "preset", presetId: "cheat_sheet" },
-  { id: "flashcards", label: "Hard Flashcards", kind: "preset", presetId: "flashcards" },
-  { id: "comparison-table", label: "Comparison Table", kind: "preset", presetId: "data_table" },
+  { id: "cheat-sheet", label: "Exam Cheat Sheet", kind: "preset", presetId: "exam_cheat_sheet" },
+  { id: "flashcards", label: "Hard Flashcards", kind: "preset", presetId: "hard_flashcards_4_archetype" },
+  { id: "comparison-table", label: "Comparison Table", kind: "preset", presetId: "comparison_data_table" },
   { id: "copy-context", label: "Copy Context Packet", kind: "action", targetId: "copy-neon-packet-btn" },
-  { id: "compile-verify", label: "Compile & Verify", kind: "tile", tileId: "compile" },
-  { id: "anki-push", label: "Anki Push", kind: "tile", tileId: "anki" },
+  { id: "compile-verify", label: "Compile & Verify", kind: "action", targetId: "compile-file-input" },
+  { id: "anki-push", label: "Anki Push", kind: "action", targetId: "app-anki-btn" },
   { id: "open-notebooklm", label: "Open NotebookLM", kind: "action", targetId: "refresh-notebook-btn" },
 ];
+
+export const WORKSPACE_MODULES = [
+  { id: "quick-presets", label: "Quick Presets" },
+  { id: "sync-status", label: "Sync & Status" },
+  { id: "queue-studio", label: "Queue Studio" },
+  { id: "course-sources", label: "Course Sources" },
+  { id: "studio-outputs", label: "Studio Outputs" },
+];
+
+export function normalizeWorkspaceModules(saved) {
+  const validIds = new Set(WORKSPACE_MODULES.map((m) => m.id));
+  const defaultOrder = WORKSPACE_MODULES.map((m) => m.id);
+  const rawOrder = Array.isArray(saved?.order) ? saved.order.filter((id) => validIds.has(id)) : [];
+  const seen = new Set(rawOrder);
+  const order = [...rawOrder, ...defaultOrder.filter((id) => !seen.has(id))];
+  const rawHidden = Array.isArray(saved?.hidden) ? saved.hidden.filter((id) => validIds.has(id)) : [];
+  const hidden = Array.from(new Set(rawHidden));
+  return { order, hidden };
+}
+
+export function describeHostMode(mode) {
+  if (mode === "standalone") {
+    return {
+      cls: "pill-ok",
+      text: "Standalone Dashboard",
+      tooltip:
+        "Local browser dashboard on 127.0.0.1:9495. ZIP import, Compile & Verify, Anki Push, and folder tools run locally; prompts copy to clipboard for Gemini Web or NotebookLM.",
+    };
+  }
+  if (mode === "chat") {
+    return {
+      cls: "pill-ok",
+      text: "In-Chat Panel",
+      tooltip:
+        "Connected to an active Antigravity chat. Clicking action buttons sends prompts directly into this chat.",
+    };
+  }
+  return {
+    cls: "pill-neutral",
+    text: "Sidebar (View-Only)",
+    tooltip:
+      "Antigravity global sidebar is view-only and cannot send prompts to chat. Browse courses, toggle sources, open files, and copy prompts here, or open Study Sources inside a chat to run commands directly.",
+  };
+}
 
 export function normalizeRibbonConfig(saved) {
   const validIds = new Set(RIBBON_ACTIONS.map((a) => a.id));
@@ -628,8 +672,23 @@ export function matchesLocationMode(item, mode) {
   return Boolean(item?.local_path);
 }
 
+export function countSourcesByLocation(items) {
+  const list = Array.isArray(items) ? items : Object.values(items || {});
+  let localCount = 0;
+  let driveCount = 0;
+  for (const it of list) {
+    if (matchesLocationMode(it, "local")) localCount += 1;
+    if (matchesLocationMode(it, "drive")) driveCount += 1;
+  }
+  return { localCount, driveCount };
+}
+
 export function driveFileUrl(driveFileId) {
   return `https://drive.google.com/file/d/${encodeURIComponent(String(driveFileId || "").trim())}/view`;
+}
+
+export function driveFolderUrl(folderId) {
+  return `https://drive.google.com/drive/folders/${encodeURIComponent(String(folderId || "").trim())}`;
 }
 
 export function buildStudioCommandPreview({

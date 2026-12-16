@@ -57,7 +57,7 @@ Check my Git, Node.js (18+), and Tailscale setup, clone FxckMcp into ~/.fxckmcp-
    *(If Tailscale prompts with a one-time tailnet Funnel approval URL in your terminal, open it in your browser and click approve.)*
 
 2. **Install silent background auto-start (explicitly omitting `--rotate-token`):**
-   Jail FxckMcp strictly to your study or project folder (never `C:\` or your entire home directory). If you work across both `Brightspace-Courses/` and `Projects/`, jail FxckMcp to their clean shared parent folder (for example, `D:\Documents\Current Documents`) so Gemini Web can reach every active workspace without re-jailing, and keep sensitive files (such as recovery codes or keys) outside that folder. **Do not pass `--rotate-token`** so your Gemini Web connector URL stays permanent across reboots:
+   Jail FxckMcp strictly to your study or project folder (never `C:\` or your entire home directory). If you work across both `Brightspace-Courses/` and `Projects/`, jail FxckMcp to their clean shared parent folder (for example, `~/Documents/Study-Workspaces`) so Gemini Web can reach every active workspace without re-jailing, and keep sensitive files (such as recovery codes or keys) outside that folder. **Do not pass `--rotate-token`** so your Gemini Web connector URL stays permanent across reboots:
    ```powershell
    cd "$env:USERPROFILE\.fxckmcp-app"
    node fxckmcp.js install-autostart "D:\Path\To\Your\StudyFolder" --funnel

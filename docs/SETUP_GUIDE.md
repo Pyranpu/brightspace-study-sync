@@ -25,7 +25,7 @@ $env:BRIGHTSPACE_INSTALL_TARGET="standalone"; irm https://raw.githubusercontent.
 # macOS / Linux (Bash)
 curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash -s -- --target standalone
 ```
-Run the printed `start-study-panel` command (or add `-InstallAutostart` / `--install-autostart`) and open `http://127.0.0.1:9495`. Drop your Brightspace Table of Contents `.zip` onto **Import Brightspace ZIP** in Course Library to create your first course immediately.
+Run the printed `start-study-panel` command (or add `-InstallAutostart` / `--install-autostart`) and open `http://127.0.0.1:9495`. Drop your Brightspace Table of Contents `.zip` onto **Import Brightspace ZIP** in Course Library to create your first course immediately, organize classes with **+ New Folder**, and switch between `Local (N)` and `Drive (N)` in the Source Directory.
 
 ### Path 2: Extended Free-Tier Setup (Antigravity / Claude Code Full Experience)
 Best if you want automated Drive/NotebookLM sync and in-IDE workflows on Antigravity's free-tier quota:

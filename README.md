@@ -143,4 +143,4 @@ Compare all three workspace modes (**Local + Online Hybrid**, **Local Only**, an
 - **[User Guide](docs/USER_GUIDE.md):** Complete 9-module reference, Ask Gemini Cheat-Learn playbook, daily Send-to-Antigravity workflow, Quota & Privacy Survival Box, and optional Two-Way Drive Sync.
 - **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md):** Connect standard Gemini Web chats directly to a jailed local PC course folder alongside Google Drive.
 - **[Claude Code Guide](extensions/claude-code/CLAUDE.md):** Using Brightspace Study Sync inside Claude Code.
-- **[Release Notes](CHANGELOG.md):** Full version history and v0.7.2 highlights (standalone browser mode with `--background` / `--stop`, default starter figure & whitespace QA rules, Task-chat vs. FxckMcp guidance, bulk `.zip` term setup, and customizable Study Panel layout).
+- **[Release Notes](CHANGELOG.md):** Full version history and v0.7.2 highlights (standalone browser mode with `--background` / `--stop`, 2-level Course Library folders, Customize Modules, Local/Drive counts + context bar, 3-mode host clarity, default starter figure & whitespace QA rules, and Task-chat vs. FxckMcp guidance).
