@@ -66,6 +66,10 @@ python scripts/course_sync.py ingest --course-dir "<COURSE_DIR>" --from-dir "<UN
     - **Level 2 (Research):** Enforces rubric quotas and requires verified full-text PDFs before drafting deliverables.
     - **Level 3 (Locked):** Restricts answers strictly to active, checked primary sources and halts with a Missing Full-Text banner if required sources are absent.
 
+| Course Library & Folder Organization | Local vs. Drive Source Directory |
+| :---: | :---: |
+| ![Course Library](../assets/screenshots/01-course-library.png) | ![Source Directory](../assets/screenshots/03-source-directory.png) |
+
 <details>
 <summary>Under the hood (optional CLI commands)</summary>
 
@@ -82,6 +86,27 @@ python scripts/course_sync.py strictness --course-dir "<COURSE_DIR>" --set level
   - Generate and copy your course instructions block directly from the Study Panel or Antigravity.
   - Paste the output into NotebookLM **Configure Chat > Custom** and clear stale chat history whenever source checkboxes change.
   - Use **Queue Studio** in the Study Panel to check your active source mix bar, toggle between **NotebookLM Studio** and **Gemini Web / FxckMcp**, preview the exact prompt before queuing, and resize or collapse workspace sections using the **Workspace Layout Bar** (`Compact` / `Cozy` / `Grid`).
+
+![Queue Studio in NotebookLM Mode](../assets/screenshots/04-queue-studio-notebooklm.png)
+
+| 9 Output Formats | 14 Supported Languages |
+| :---: | :---: |
+| ![Studio Output Formats](../assets/screenshots/06-studio-formats.png) | ![Studio Languages](../assets/screenshots/07-studio-languages.png) |
+
+**Source-Finding & Citation Matching in NotebookLM:** Because only primary course files enter **Sources**, every NotebookLM answer links back to the exact highlighted paragraph in your Brightspace page or lecture slide. Check out the **[Live Demo Notebook](../README.md#try-it-first-no-install-needed)** to explore finished Studio outputs (Flashcards, Mind Maps, Infographics, and Reports).
+
+| Synced Primary Course Hub | Hover Citation & Jump to Highlighted Source |
+| :---: | :---: |
+| ![NotebookLM Course Hub](../assets/screenshots/11-notebooklm-hub.png) | ![NotebookLM Source Match](../assets/screenshots/13-notebooklm-source-match.png) |
+
+<details>
+<summary>More NotebookLM citation-matching views</summary>
+
+| Citation Hover Excerpt | Section-Level Highlighting |
+| :---: | :---: |
+| ![Citation Hover](../assets/screenshots/12-notebooklm-citation-hover.png) | ![Values Highlight Match](../assets/screenshots/14-notebooklm-values-match.png) |
+
+</details>
 
 <details>
 <summary>Under the hood (optional CLI commands)</summary>
@@ -170,8 +195,8 @@ python scripts/compile_study_guide.py compile --input study_notes.md --manifest 
 - **When to use:** When writing literature reviews, term papers, or graduate research proposals.
 - **Why it exists:** Language models frequently invent plausible-sounding DOIs, page numbers, or statutory citations. Separating discovery from verified full-text retrieval ensures every claim in your draft traces back to a real downloaded PDF and a real Zotero record.
 - **How it works:**
-  - Verify local paper-retrieval provider config (`.brightspace-sync/extensions.json`) and `.gitignore` readiness before searching.
-  - Scaffold `01-Base-Papers/`, `02-Secondary-Sources/`, `03-Discovery-Reports/`, and `drafts/`, download open-access PDFs where permitted, and generate an Omni/ILL fallback list when papers sit behind university paywalls.
+  - Verify local paper-retrieval provider config (`.brightspace-sync/extensions.json`, including optional per-provider `fallback_urls`) and `.gitignore` readiness before searching.
+  - Scaffold `01-Base-Papers/`, `02-Secondary-Sources/`, `03-Discovery-Reports/`, and `drafts/`, download verified PDFs across Open Access / DOI, configured extensions, and the `Sci-Primary` -> `Sci-Fallback-1`..`Sci-Fallback-4` placeholder fallback chain, and generate an Omni/ILL fallback list when papers remain unresolved.
   - Query your running Zotero desktop library (`127.0.0.1:23119`) or a local CSL-JSON export, and emit native Word OpenXML `ADDIN ZOTERO_ITEM CSL_CITATION` fields so live citations stay editable in `.docx` drafts.
 
 <details>
@@ -292,14 +317,22 @@ Protect your quotas, your privacy, and your academic standing with these five ru
 Most students only need the local Brightspace Study Sync tools above. If you want extra automation, pick either (or both) of these two independent opt-in tracks:
 
 ### Upgrade A: 24/7 Local PC Bridge for Gemini Web (Optional FxckMcp, ~2 min, Zero Google Cloud Setup)
-- **What it gives you:** Lets **standard Gemini Web chats** (`gemini.google.com`) read and edit a jailed local PC course or project folder alongside Google Drive in the same browser chat, spending zero Antigravity quota and avoiding Drive's 10 MB download limit. (Gemini Task chats can also connect local folders natively for ad-hoc reads outside the jail, visual binary QA, and direct Drive transfers, while FxckMcp remains the 24/7 bridge for standard chats, structured Git, and Rust-accelerated search.)
+- **What it gives you:** Lets **standard Gemini Web chats** (`gemini.google.com`) read and edit a jailed local PC course or project folder alongside Google Drive in the same browser chat, spending zero Antigravity quota and avoiding Drive's 10 MB download limit.
+- **FxckMcp vs. Gemini Task-Folders:**
+  - **FxckMcp (All Gemini Web chats):** Stays pinned to one jailed study/project root, adds dedicated Git tools (`status`, `diff`, `log`, `blame`, `branches`), Rust-accelerated search, batch file ops, and interactive background processes/REPLs, with no native Google Drive transfer bridge.
+  - **Gemini Task-Folders (Task chats only):** Connects any local folder(s) on demand (such as `Downloads` or `Documents`), natively uploads/downloads binary files between your PC and Google Drive (zero base64 chunking), exports Google Docs/Sheets/Slides straight to local Office/PDF files, inspects local audio/video/Office/PDFs, and runs sandboxed PowerShell commands.
+  - **Best practice in Task chats:** Pair both - use FxckMcp for jailed repo work, Git, and `.sync_staging/` handoffs, and use Task-Folders for PC <-> Drive binary transfers and folders outside the jail.
 - **Standalone Study Panel background mode & 3-mode clarity:** Run `python scripts/study_panel_mcp.py --serve --background --port 9495` to keep the local dashboard running silently without an open console window, and `--stop` to shut it down cleanly. The Study Panel header badge shows whether you are in **Standalone Dashboard** (`127.0.0.1:9495`), **In-Chat Panel** (interactive prompts), or **Sidebar (View-Only)** (browse, toggle, and copy prompts to paste into chat).
-- **2-level Course Library folders & Customize Modules:** Create folders (`+ New Folder`), move courses into folders or back to root (`(Unfiled)`), inspect `Local (N)` vs. `Drive (N)` counts with the Source Directory Context Bar, and show/hide or reorder workspace cards via **Customize Modules**.
+- **2-level Course Library folders & Customize Modules:** Create folders (`+ New Folder`), move courses into folders or back to root (`(Unfiled)`), inspect `Local (N)` vs. `Drive (N)` counts with the Source Directory Context Bar, and show/hide or reorder workspace cards via **Customize Modules** and **Customize Ribbon**.
+
+| Queue Studio with Live Local Bridge | Customize Quick-Actions Ribbon |
+| :---: | :---: |
+| ![Queue Studio Local Bridge](../assets/screenshots/05-queue-studio-fxckmcp.png) | ![Customize Ribbon](../assets/screenshots/08-customize-ribbon.png) |
 - **Copy-ready Antigravity setup prompt:**
   ```text
   Check my Git, Node.js (18+), and Tailscale setup, clone FxckMcp into ~/.fxckmcp-app, enable Tailscale Funnel on port 9494, and configure silent 24/7 auto-start jailed strictly to my chosen study folder without --rotate-token. Follow ~/.gemini/config/plugins/brightspace-study-sync/docs/FXCKMCP_BRIDGE.md and verify with node fxckmcp.js status --port 9494.
   ```
-- **Full guide:** Follow **[docs/FXCKMCP_BRIDGE.md](FXCKMCP_BRIDGE.md)** for Windows, macOS, and Linux setup, Safe Read-Only vs. Jailed Coding habits, and troubleshooting.
+- **Full guide:** Follow **[docs/FXCKMCP_BRIDGE.md](FXCKMCP_BRIDGE.md)** for the full FxckMcp vs. Task-Folders comparison table, Windows/macOS/Linux setup, Safe Read-Only vs. Jailed Coding habits, and troubleshooting.
 
 ### Upgrade B: Automated Two-Way Google Drive and Sheets Sync
 For power users who want automated two-way sync between local workspaces, Google Drive folders, and Google Sheets trackers (`global_drive_sync.py` + `wrap-sync`).

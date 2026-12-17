@@ -82,7 +82,7 @@ Use fast, lightweight models for routine file indexing, metadata formatting, and
 | Source & Group Toggles | `/course-sources` or `course_sync.py sources` | Manages `01-Base-Papers`, `02-Secondary-Sources`, and quarantined `03-Discovery-Reports` |
 | Configure Chat Refresh | `course_sync.py instructions --course-dir . build --summary --copy` | Builds NotebookLM custom summary + `<= 9,500` char clipboard copy with SHA-256 hash drift tracking |
 | Deep Research & Full Text | `course_sync.py deep-research` / `retrieve-plan` | Quarantines discovery; verifies DOIs via CrossRef/OpenAlex + OA/Omni/Scopus/ILL steps |
-| Paper Finder & Extensions | `paper_fetch.py --check-extensions` | Checks local `.brightspace-sync/extensions.json` retrieval providers and `.gitignore` readiness |
+| Paper Finder & Extensions | `paper_fetch.py --check-extensions` | Checks local `.brightspace-sync/extensions.json` retrieval providers (with `fallback_urls`), the `Sci-Primary` + 4 fallback placeholder chain, and `.gitignore` readiness |
 | Anki & Image Occlusion | `anki_sync.py` (`export`, `lint`, `push`, `occlude`) | Generates, validates, and pushes flashcards and Image Occlusion cards to Anki |
 | MCP Auto-Detection | `mcp_detect.py` | Auto-detects local MCP server configs (`~/.claude.json`, `./.mcp.json`, Antigravity) |
 | Methodology & AI Log | `methodology_log.py` | Auto-saves AI disclosure and methodology log entries for course deliverables |

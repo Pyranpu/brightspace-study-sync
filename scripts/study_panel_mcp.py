@@ -1339,6 +1339,15 @@ def _tool_app_reveal_source(args: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError("Path escapes course directory.")
         if not target.exists():
             raise FileNotFoundError(f"Local file not found: {local_path or cdir}")
+        open_file = bool(args.get("open_file"))
+        if open_file and target.is_file():
+            if sys.platform == "win32":
+                os.startfile(str(target))
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(target)])
+            else:
+                subprocess.Popen(["xdg-open", str(target)])
+            return _ok_result({"ok": True, "mode": "local", "opened": True, "path": str(target)})
         if sys.platform == "win32":
             cmd = ["explorer.exe", str(target)] if target.is_dir() else ["explorer.exe", f"/select,{target}"]
         elif sys.platform == "darwin":
@@ -1380,6 +1389,29 @@ def _sanitize_upload_filename(raw_name: str, allowed_exts: set[str]) -> tuple[st
         raise ValueError(f"Unsupported file extension: {ext or '(none)'}")
     stem = _SAFE_FILENAME_RE.sub("_", Path(base).stem).strip("._-") or "upload"
     return f"{stem[:80]}{ext}", ext
+
+
+_GENERIC_UPLOAD_STEMS = {"upload", "untitled", "notes", "note", "document", "doc", "draft", "temp", "tmp"}
+
+
+def _smart_compile_stem(file_path: Path, raw_name: str = "") -> str:
+    """Choose a clean output stem from the original upload name or the file's first Markdown heading."""
+    candidate = Path(str(raw_name or "").replace("\\", "/")).stem.strip() if raw_name else file_path.stem
+    cleaned = _SAFE_FILENAME_RE.sub("_", candidate).strip("._-")
+    cleaned = re.sub(r"_+", "_", cleaned)
+    if cleaned and not cleaned.lower().startswith("bss_upload_") and cleaned.lower() not in _GENERIC_UPLOAD_STEMS:
+        return cleaned[:80]
+    try:
+        for line in file_path.read_text(encoding="utf-8", errors="ignore").splitlines()[:40]:
+            m = re.match(r"^\s*#{1,3}\s+(.+?)\s*#*\s*$", line)
+            if m:
+                heading_slug = _SAFE_FILENAME_RE.sub("_", m.group(1)).strip("._-")
+                heading_slug = re.sub(r"_+", "_", heading_slug)
+                if heading_slug:
+                    return heading_slug[:80]
+    except OSError:
+        pass
+    return (cleaned[:80] if cleaned and not cleaned.lower().startswith("bss_upload_") else "study_guide")
 
 
 def _derive_course_code_from_zip(zip_path: Path, explicit_code: str = "") -> str:
@@ -1490,7 +1522,8 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
     if ext == ".md":
         out_dir = (course_dir / "notes" / "study-sets") if course_dir and course_dir.is_dir() else file_path.parent
         out_dir.mkdir(parents=True, exist_ok=True)
-        out_docx = out_dir / f"{file_path.stem}.docx"
+        out_stem = _smart_compile_stem(file_path, str(args.get("output_name") or ""))
+        out_docx = out_dir / f"{out_stem}.docx"
         comp_proc = subprocess.run(
             [sys.executable, str(compile_script), "compile", "--input", str(file_path), "--docx", str(out_docx)],
             capture_output=True,
@@ -1498,7 +1531,14 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
             timeout=120,
         )
         if comp_proc.returncode != 0:
-            raise RuntimeError(comp_proc.stderr.strip() or comp_proc.stdout.strip() or "compile failed")
+            raw_err = comp_proc.stderr.strip() or comp_proc.stdout.strip() or "compile failed"
+            if "No module named 'docx'" in raw_err or "python-docx is required" in raw_err:
+                raise RuntimeError(
+                    "Missing dependency: python-docx is required for Markdown-to-DOCX compilation. "
+                    f'Install it with: "{sys.executable}" -m pip install python-docx'
+                )
+            err_lines = [line.strip() for line in raw_err.splitlines() if line.strip()]
+            raise RuntimeError(err_lines[-1] if err_lines else "compile failed")
 
         patch_cmd = [
             sys.executable,
@@ -2126,6 +2166,7 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
             else:
                 res = _tool_app_compile_verify({
                     "file_path": str(tmp_path),
+                    "output_name": safe_name,
                     "course_dir": (self.headers.get("X-BSS-Course-Dir") or "").strip(),
                     "threshold": float(self.headers.get("X-BSS-Threshold") or "80"),
                 })

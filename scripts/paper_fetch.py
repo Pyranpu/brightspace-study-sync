@@ -97,6 +97,38 @@ STATUS_NOT_CONFIGURED = (
     "(using Open Access / DOI + Omni / ILL fallback)"
 )
 
+SCI_PLACEHOLDER_HOST_SUFFIX = ".placeholder.example"
+
+SCI_SOURCE_CHAIN: tuple[dict[str, str], ...] = (
+    {
+        "name": "Sci-Primary",
+        "url_template": "https://sci-primary.placeholder.example/{doi}",
+    },
+    {
+        "name": "Sci-Fallback-1",
+        "url_template": "https://sci-fallback-1.placeholder.example/{doi}",
+    },
+    {
+        "name": "Sci-Fallback-2",
+        "url_template": "https://sci-fallback-2.placeholder.example/{doi}",
+    },
+    {
+        "name": "Sci-Fallback-3",
+        "url_template": "https://sci-fallback-3.placeholder.example/{doi}",
+    },
+    {
+        "name": "Sci-Fallback-4",
+        "url_template": "https://sci-fallback-4.placeholder.example/{doi}",
+    },
+)
+
+
+def is_placeholder_url(url: str) -> bool:
+    """Return True when a URL still points to an unconfigured placeholder host."""
+    parsed = urllib.parse.urlparse(url.strip())
+    host = (parsed.hostname or "").lower()
+    return host == "placeholder.example" or host.endswith(SCI_PLACEHOLDER_HOST_SUFFIX)
+
 
 def _user_agent(email: str | None = None) -> str:
     contact = (email or "student@example.edu").strip() or "student@example.edu"
@@ -258,6 +290,21 @@ def validate_extensions_schema(
                         f"{prefix}.{url_key} must start with http://, https://, or file://"
                     )
 
+        if "fallback_urls" in entry and entry["fallback_urls"] is not None:
+            fb_urls = entry["fallback_urls"]
+            if not isinstance(fb_urls, list):
+                errors.append(f"{prefix}.fallback_urls must be a list of URL strings")
+            else:
+                for fb_idx, fb_val in enumerate(fb_urls):
+                    if not isinstance(fb_val, str) or not fb_val.strip():
+                        errors.append(
+                            f"{prefix}.fallback_urls[{fb_idx}] must be a non-empty string"
+                        )
+                    elif not fb_val.strip().startswith(("http://", "https://", "file://")):
+                        errors.append(
+                            f"{prefix}.fallback_urls[{fb_idx}] must start with http://, https://, or file://"
+                        )
+
         if "path" in entry and entry["path"] is not None:
             if not isinstance(entry["path"], str) or not entry["path"].strip():
                 errors.append(f"{prefix}.path must be a non-empty string")
@@ -277,12 +324,22 @@ def check_extensions(
     gi_path = Path(gitignore_path)
     gitignore_covered = check_gitignore_coverage(gi_path)
 
+    sci_chain_status = [
+        {
+            "name": src["name"],
+            "url_template": src["url_template"],
+            "placeholder": is_placeholder_url(src["url_template"]),
+        }
+        for src in SCI_SOURCE_CHAIN
+    ]
+
     if not ext_path.is_file():
         return {
             "configured": False,
             "valid": True,
             "gitignore_covered": gitignore_covered,
             "providers": [],
+            "sci_source_chain": sci_chain_status,
             "errors": [],
             "status_line": STATUS_NOT_CONFIGURED,
         }
@@ -329,6 +386,7 @@ def check_extensions(
         "valid": True,
         "gitignore_covered": gitignore_covered,
         "providers": providers,
+        "sci_source_chain": sci_chain_status,
         "errors": [],
         "status_line": status_line,
     }
@@ -452,17 +510,37 @@ def resolve_pdf_candidates(
     email: str | None = None,
     offline: bool = False,
     extensions: list[dict[str, Any]] | None = None,
+    sci_sources: list[dict[str, str]] | tuple[dict[str, str], ...] | None = None,
+    include_placeholders: bool = False,
     timeout: int = 12,
 ) -> list[dict[str, str]]:
-    """Collect ordered candidate PDF URLs from OA, arXiv, and configured local extensions."""
+    """Collect ordered candidate PDF URLs from OA, arXiv, local extensions, and the Sci source chain."""
     candidates: list[dict[str, str]] = []
     seen_urls: set[str] = set()
 
     def _add(provider: str, url: str) -> None:
         clean = url.strip()
-        if clean and clean not in seen_urls:
+        if not clean:
+            return
+        if not include_placeholders and is_placeholder_url(clean):
+            return
+        if clean not in seen_urls:
             seen_urls.add(clean)
             candidates.append({"provider": provider, "url": clean})
+
+    def _format_template(tmpl: str, doi_val: str, title_val: str) -> str | None:
+        if not tmpl:
+            return None
+        if "{doi}" in tmpl and not doi_val:
+            return None
+        try:
+            return tmpl.format(
+                doi=urllib.parse.quote(doi_val),
+                title=urllib.parse.quote(title_val),
+                email=urllib.parse.quote((email or "").strip()),
+            )
+        except (KeyError, ValueError, IndexError):
+            return None
 
     direct_url = str(paper.get("url") or "").strip()
     if direct_url.startswith(("http://", "https://")):
@@ -478,22 +556,25 @@ def resolve_pdf_candidates(
     for ext in extensions or []:
         if not ext.get("enabled", True):
             continue
+        ext_name = str(ext.get("name") or "extension")
         tmpl = str(ext.get("url_template") or ext.get("url") or "").strip()
-        if not tmpl:
-            continue
-        if "{doi}" in tmpl and not doi:
-            continue
-        try:
-            formatted = tmpl.format(
-                doi=urllib.parse.quote(doi),
-                title=urllib.parse.quote(title),
-                email=urllib.parse.quote((email or "").strip()),
-            )
-        except (KeyError, ValueError, IndexError):
-            continue
-        _add(str(ext.get("name") or "extension"), formatted)
+        formatted = _format_template(tmpl, doi, title)
+        if formatted:
+            _add(ext_name, formatted)
+        for fb_idx, fb_raw in enumerate(ext.get("fallback_urls") or [], start=1):
+            fb_formatted = _format_template(str(fb_raw or "").strip(), doi, title)
+            if fb_formatted:
+                _add(f"{ext_name}_fallback_{fb_idx}", fb_formatted)
+
+    active_sci_sources = SCI_SOURCE_CHAIN if sci_sources is None else sci_sources
 
     if offline:
+        for src in active_sci_sources:
+            src_name = str(src.get("name") or "Sci-Source")
+            src_tmpl = str(src.get("url_template") or src.get("url") or "").strip()
+            src_formatted = _format_template(src_tmpl, doi, title)
+            if src_formatted:
+                _add(src_name, src_formatted)
         return candidates
 
     if doi:
@@ -539,6 +620,13 @@ def resolve_pdf_candidates(
             ValueError,
         ):
             pass
+
+    for src in active_sci_sources:
+        src_name = str(src.get("name") or "Sci-Source")
+        src_tmpl = str(src.get("url_template") or src.get("url") or "").strip()
+        src_formatted = _format_template(src_tmpl, doi, title)
+        if src_formatted:
+            _add(src_name, src_formatted)
 
     return candidates
 
@@ -617,7 +705,7 @@ def format_fallback_markdown(unresolved: list[dict[str, Any]]) -> str:
     lines: list[str] = [
         "# Unresolved Papers Fallback List (Omni / ILL / Author Email)",
         "",
-        "Shadow libraries are never used. Retrieve these papers through Omni, "
+        "Retrieve these papers through Omni, "
         "Interlibrary Loan (ILL), or a polite author request.",
         "",
     ]

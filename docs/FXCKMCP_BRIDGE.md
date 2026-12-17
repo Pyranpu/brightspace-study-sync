@@ -24,11 +24,28 @@ Check my Git, Node.js (18+), and Tailscale setup, clone FxckMcp into ~/.fxckmcp-
 
 ## 1. Why Dual-Access Gemini Web Matters
 
-> **Gemini Task Chats vs. Standard Gemini Web Chats:** Gemini's native local folder access works inside **Gemini Task chats only** and is capped at basic file and shell operations. **FxckMcp** remains the only local PC bridge that works across **standard Gemini Web chats** (and mobile), stays pinned to your study/project jail without reconnecting folders, and provides structured Git tools plus Rust-accelerated search. In standard Gemini Web chats, never base64-stream binaries over FxckMcp Shell (use `global_drive_sync.py`, browser drag-and-drop, or Google Drive for Desktop); in Gemini Task chats, native local folder access can handle ad-hoc folders outside the jail, visual binary inspection, and direct PC-to-Drive transfers alongside FxckMcp.
-
 - **Local PC + Google Drive in one chat:** Gemini Web can read and edit both your jailed local PC course/project folder and your Google Drive files in the same browser session, spending **zero Antigravity quota** for daily reading, organizing, and drafting.
 - **Bypasses Drive-only limits:** Uploading and organizing a full course solely through Gemini Web + Google Drive takes roughly **200 manual confirmation clicks (~13 minutes)** and hits Drive's **10 MB per-file download limit**. The local FxckMcp bridge supports a **50 MB local body limit**, **~91% gzip compression**, and a **55-second shell timeout** tuned safely under Gemini Web's 60-second cutoff.
 - **Clear boundaries:** FxckMcp is strictly opt-in. It does **not** replace Antigravity 1-click Brightspace ingestion, the SEP-1865 Study Panel, or Desktop Anki/Zotero sync when the bridge shell is OFF.
+
+### FxckMcp vs. Gemini Task-Folders
+
+Gemini's built-in **Task-Folders** (native connected local folders) complement FxckMcp rather than replacing it:
+
+| Dimension | FxckMcp | Gemini Task-Folders |
+| :--- | :--- | :--- |
+| **Where it works** | All Gemini Web chats (standard + Task) | Task chats only |
+| **Folder scope** | Single active jailed project/study root | Any connected folder(s), expandable on demand |
+| **Google Drive bridge** | None (local + HTTPS fetch only) | Native PC <-> Drive upload, download, and Workspace export (`.docx`, `.xlsx`, `.pptx`, `.pdf`) |
+| **Git & dev tooling** | Dedicated Git tools (`status`, `diff`, `log`, `blame`, `branches`), compact trees, Rust search, batch ops | Via PowerShell commands only |
+| **Processes & REPLs** | OS process list/kill and interactive background REPLs (Python, Node, SQLite) | Sandboxed non-interactive PowerShell (network requires explicit approval) |
+| **Media & doc inspection** | Native text, image, PDF, DOCX, and XLSX extraction/creation | Native text, code, image, PDF, Office, audio, and video inspection |
+
+- **Use FxckMcp** for daily repo work, structured Git checks, Rust-accelerated search, interactive dev servers/REPLs, and `.sync_staging/ANTIGRAVITY_CONTEXT.md` handoffs across all Gemini Web chats.
+- **Use Task-Folders (Task chats only)** to upload/download binary files directly between your PC and Google Drive (no base64 workarounds), export Google Docs/Sheets/Slides straight to local files, inspect local audio/video, or work in folders outside your FxckMcp jail (such as `Downloads` or `Documents`).
+- **Never base64-stream binaries over FxckMcp Shell:** In Task chats, transfer binaries directly through Task-Folders; in standard Gemini Web chats, use `global_drive_sync.py`, browser drag-and-drop, or Google Drive for Desktop.
+
+![Queue Studio with Live Local FxckMcp Bridge](../assets/screenshots/05-queue-studio-fxckmcp.png)
 
 ---
 

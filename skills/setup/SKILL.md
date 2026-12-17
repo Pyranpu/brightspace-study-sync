@@ -40,12 +40,12 @@ Run `python "<plugin>/scripts/course_sync.py" setup-check --workspace-dir "<acti
 
 Present a warm, readable, minimal menu-first response built from the real Step A findings. Keep raw folder paths, MCP config paths, companion plugin install URLs, and CLI flags hidden behind explicit user requests or `/setupfull` instead of printing them up front on first-time onboarding. Include these parts in order, keeping every line natural and free of developer jargon:
 
-1. **What would you like to do next?** (show a brief, uncluttered 3-choice plain-English menu right after the status snapshot):
-   - **Finish setup:** Connect NotebookLM or Google Drive, one step at a time.
+1. **What would you like to do next?** (show a brief, uncluttered 3-choice plain-English menu right after the status snapshot, putting the zero-sign-in first win first):
+   - **Import your first Brightspace course (works right now, zero extra sign-ins):** Open your course in Brightspace -> **Table of Contents** -> click **Download** once, then drop or paste the ZIP path here and I will organize it locally in seconds.
+   - **Connect cloud study tools (optional 1-click upgrades):** Connect NotebookLM or Google Drive, one step at a time.
    - **Choose display style:** Switch between **Default** (cat banner and colored status dots), **Compact** (no mascot, tighter output), or **Plain Mode** (ASCII-only `[OK]`/`[!]` markers, saved outside Git).
-   - **Link a course:** Connect or sync a Brightspace course when ready (or run `/setupfull` for full plugin, course, or research-paper onboarding).
 2. **Brief Connection Notes (Only What Needs Attention):**
-   - Summarize only the items from Step A that actually need action (`NotebookLM`, `Google Drive`, `Style Reference`, or optional `Notion Master Semester Hub`).
+   - Summarize only the items from Step A that actually need action (`NotebookLM`, `Google Drive`, `Style Reference`, or optional `Notion Master Semester Hub`), reminding the student that local course import works immediately even before connecting cloud tools.
    - Only share technical details (such as `notebooklm-mcp-cli`, `54yyyu/zotero-mcp`, `~/.claude.json` / `./.mcp.json` paths, companion plugin GitHub links for `usage-monitor`, `agy-fast`, or `ponytail`, or local `Brightspace-Courses/<COURSE_CODE>/` folder paths) when the user explicitly asks for them, runs `/setupfull`, or is on Claude Code.
 3. **Quota & Context Tip (2 short lines max, tailored to the detected runtime):**
    - **If Gemini on a Google plan is detected:** NotebookLM handles heavy course reading on its own quota while Antigravity manages your workspace; start a **new chat** or run `/compact` when context fills up.
@@ -60,25 +60,26 @@ Present a warm, readable, minimal menu-first response built from the real Step A
 
 ## Step C: Guided One-Step-at-a-Time Setup (Never a Multi-Question Survey)
 
-Only guide the user through what still needs attention from Step A. Handle **one clear step at a time**, waiting for their reply before moving to the next item:
+Only guide the user through what they picked or what still needs attention from Step A. Handle **one clear step at a time**, waiting for their reply before moving to the next item:
 
-1. **If NotebookLM is not connected:**
-   Make connecting NotebookLM **Step 1** right away.
+1. **If the user chooses to import a Brightspace course right away (First Win before OAuth):**
+   - Do not block them on NotebookLM or Google Drive sign-ins. Ask for their downloaded Brightspace Table of Contents ZIP path (or course code + title) and run local course initialization + ZIP extraction immediately (`course_sync.py init` + `sync --toc-zip-handoff` + `report` + `instructions build --summary --copy`), then celebrate the organized folder and offer to connect NotebookLM or Google Drive next.
+2. **If connecting NotebookLM (optional cloud upgrade):**
    - If the `notebooklm` MCP server is not installed/registered yet, offer to install `notebooklm-mcp-cli` immediately (`uv tool install notebooklm-mcp-cli` or `pip install notebooklm-mcp-cli`) and add its server entry (`~/.gemini/antigravity/mcp_config.json` on Antigravity, or `~/.claude.json` / `./.mcp.json` on Claude Code) once the user confirms.
    - Once `notebooklm` MCP is reachable, offer to open sign-in right now, call `auth_setup(show_browser=true)` when they say yes, and re-check `server_health` after they finish signing in.
-2. **If NotebookLM is ready, set up the root Google Drive study folder (Priority 1 storage setup, ahead of local `courses_root`):**
-   - If `gdrive` is not signed in yet (on Antigravity), ask the student to connect Google Drive in the Plugins Manager (or offer to run `/setupfull plugins` / Workspace MCP setup) and continue once connected. On Claude Code, check or configure `gws-drive` in `~/.claude.json` / `./.mcp.json`.
-   - If `gdrive` is signed in but no root study folder (`drive_folder_id`) is saved in their profile yet, make dedicating a root **Google Drive** study folder (for example, `Brightspace Study Hub`) the primary storage step for all courses. Ask whether they want it created at the top of Drive or inside an existing folder. Once confirmed, create it with `gdrive mutate mkdir`, save it to their profile via `course_sync.py profile-init --drive-enabled --drive-folder-id "<ID>" --drive-folder-name "<NAME>"` (and to any active `course_config.json`), and keep local file downloads optional unless they want copies on disk.
-3. **Local per-course project folders (secondary storage step, after Drive):**
+3. **If connecting Google Drive (root study folder):**
+   - If `gdrive` is not signed in yet (on Antigravity), ask the student to connect Google Drive in **Customizations / Plugins** (or offer to run `/setupfull plugins` / Workspace MCP setup) and continue once connected. On Claude Code, check or configure `gws-drive` in `~/.claude.json` / `./.mcp.json`.
+   - If `gdrive` is signed in but no root study folder (`drive_folder_id`) is saved in their profile yet, make dedicating a root **Google Drive** study folder (for example, `Brightspace Study Hub`) the primary cloud storage step for all courses. Ask whether they want it created at the top of Drive or inside an existing folder. Once confirmed, create it with `gdrive mutate mkdir`, save it to their profile via `course_sync.py profile-init --drive-enabled --drive-folder-id "<ID>" --drive-folder-name "<NAME>"` (and to any active `course_config.json`), and keep local file downloads optional unless they want copies on disk.
+4. **Local per-course project folders:**
    - Confirm or note their local `courses_root` (default `~/Documents/Brightspace-Courses`) as the lightweight local folder for per-course Antigravity projects.
-   - Briefly explain the two-layer setup: Google Drive holds their main synced library across all courses, while each synced course gets its own small local `<COURSE_CODE>/` folder opened as its own Antigravity project (`File -> Open Folder`) so **Study Sources**, `manifest.json`, `course_config.json`, and `AGENTS.md` stay isolated per course.
-4. **Optional Master Notion Semester Hub & Personal Style Reference:**
-   Once NotebookLM, Google Drive, and local project expectations are sorted, guide them through the two optional pieces cleanly:
-   - Ask if they would like to connect or turn on `/notion-hub` (`antigravity-plugins-partners/plugin/notion`) to build one Master Semester Hub across all courses (built-in **Swamp / Frog Pond** or **Clean Minimal** preset, or adapting a downloaded Marketplace starter) while NotebookLM holds their active course readings.
+   - Briefly explain the two-layer setup: Google Drive holds their synced cloud library across all courses (when enabled), while each synced course gets its own small local `<COURSE_CODE>/` folder opened as its own Antigravity project (**Create New Project -> Add Folder**) so **Study Sources**, `manifest.json`, `course_config.json`, and `AGENTS.md` stay isolated per course.
+5. **Optional Master Notion Semester Hub & Personal Style Reference:**
+   Once their first course or cloud connectors are sorted, guide them through optional pieces cleanly:
+   - Ask if they would like to connect or turn on `/notion-hub` (`antigravity-plugins-partners/plugin/notion`) to build one Master Semester Hub across all courses while NotebookLM holds their active course readings.
    - Invite them to drop in a past assignment, rubric, or slide deck for `/build-course-style`, or let them know they can jump straight in using the built-in starter style backed by the 5-area Anti-AI Reference Pack.
-5. **If everything is already `Ready`:**
-   Confirm everything is connected and ready, remind them to open each course's `<COURSE_CODE>/` folder as its own Antigravity project so **Study Sources** stays isolated, and ask which course they want to sync first (or whether they want to update a saved preference such as `drive_folder_name`, `courses_root`, or `study_style`).
-6. **Optional Display Style Choice (Quick 1-Line Preference):**
+6. **If everything is already `Ready`:**
+   Confirm everything is connected and ready, remind them to open each course's `<COURSE_CODE>/` folder as its own Antigravity project (**Create New Project -> Add Folder**) so **Study Sources** stays isolated, and ask which course they want to sync first (or whether they want to update a saved preference such as `drive_folder_name`, `courses_root`, or `study_style`).
+7. **Optional Display Style Choice (Quick 1-Line Preference):**
    Offer the user a quick display style choice saved outside Git: **Default** (cat banner with colored status dots), **Compact** (no mascot and tighter output), or **Plain Mode** (ASCII-only `[OK]`/`[!]` markers with no mascot or emoji). When they choose one, persist it silently in the background via `python "<plugin>/scripts/course_sync.py" style preset <cat_compact|minimal|plain> --global` without printing raw CLI flags unless asked.
 
 ## Step D: Save Personal Defaults (When Updating Settings)

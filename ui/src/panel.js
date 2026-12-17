@@ -1739,15 +1739,21 @@ function setSourceViewMode(mode) {
 }
 
 async function openCourseFile(courseDir, localPath) {
+  if (isStandalone) {
+    await revealSourceFile(courseDir, "local", { local_path: localPath, open_file: true });
+    return;
+  }
   const uri = toFileUri(courseDir, localPath);
   try {
     const res = await app.request(
       { method: "com.google.antigravity/toggle-aux-pane", params: { tabType: "fileView", uri } },
       PASSTHROUGH_SCHEMA,
     );
-    if (res?.isError) showNotice(`Cannot open ${localPath} in side pane.`);
+    if (res?.isError) {
+      await revealSourceFile(courseDir, "local", { local_path: localPath, open_file: true });
+    }
   } catch (err) {
-    showNotice(err?.code === -32601 ? `Path: ${courseDir}/${localPath}` : `Unable to open file.`);
+    await revealSourceFile(courseDir, "local", { local_path: localPath, open_file: true });
   }
 }
 

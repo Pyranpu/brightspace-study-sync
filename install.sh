@@ -116,6 +116,16 @@ if [ -z "${PY_CMD}" ]; then
   exit 1
 fi
 
+HAS_PYTHON_DOCX=0
+if "${PY_CMD}" -c "import docx" >/dev/null 2>&1; then
+  HAS_PYTHON_DOCX=1
+else
+  echo "Installing python-docx for Markdown-to-DOCX compilation..."
+  if "${PY_CMD}" -m pip install --quiet python-docx >/dev/null 2>&1 && "${PY_CMD}" -c "import docx" >/dev/null 2>&1; then
+    HAS_PYTHON_DOCX=1
+  fi
+fi
+
 HAS_GIT=0
 if command -v git >/dev/null 2>&1; then
   HAS_GIT=1
@@ -378,7 +388,11 @@ echo ""
 printf "${C_CYAN}      .--------.     ${C_YELLOW}BRIGHTSPACE STUDY SYNC ${C_MAGENTA}v%s${C_RESET}\n" "${INSTALLED_VERSION}"
 printf "${C_CYAN}     / .------. \\    ${C_WHITE}Books synced. Deadlines tamed.${C_RESET}\n"
 printf "${C_CYAN}    / /  (oo)  \\ \\   ${C_GRAY}------------------------------------${C_RESET}\n"
-printf "${C_CYAN}    | |  (__)  | |   ${C_GREEN}[OK] ${C_WHITE}Python %s verified${C_RESET}\n" "${PY_VERSION}"
+if [ "${HAS_PYTHON_DOCX}" -eq 1 ]; then
+  printf "${C_CYAN}    | |  (__)  | |   ${C_GREEN}[OK] ${C_WHITE}Python %s + python-docx ready${C_RESET}\n" "${PY_VERSION}"
+else
+  printf "${C_CYAN}    | |  (__)  | |   ${C_GREEN}[OK] ${C_WHITE}Python %s verified${C_RESET}\n" "${PY_VERSION}"
+fi
 if [ "${TARGET}" = "antigravity" ] || [ "${TARGET}" = "both" ]; then
   printf "${C_CYAN}    | | /====\\ | |   ${C_GREEN}[OK] ${C_WHITE}Study Panel MCP ready${C_RESET}\n"
 else
@@ -387,11 +401,25 @@ fi
 printf "${C_CYAN}    \\_\\/______\\/_/   ${C_GREEN}[OK] ${C_WHITE}%s skills installed${C_RESET}\n" "${SKILL_COUNT}"
 printf "${C_CYAN}       |______|      ${C_GREEN}[OK] ${C_WHITE}Starter workspace ready${C_RESET}\n"
 echo ""
+if [ "${HAS_PYTHON_DOCX}" -ne 1 ]; then
+  printf "${C_YELLOW}[!] Optional DOCX compiler dependency 'python-docx' could not be installed automatically.${C_RESET}\n"
+  printf "${C_GRAY}    To enable Markdown-to-DOCX compilation, run: %s -m pip install python-docx${C_RESET}\n\n" "${PY_CMD}"
+fi
 if [ "${TARGET}" = "antigravity" ] || [ "${TARGET}" = "both" ]; then
+  HAS_ANTIGRAVITY=0
+  if [ -d "${HOME}/.gemini/antigravity" ] || [ -d "/Applications/Antigravity.app" ] || [ -d "${HOME}/Applications/Antigravity.app" ] || command -v agy >/dev/null 2>&1; then
+    HAS_ANTIGRAVITY=1
+  fi
+  if [ "${HAS_ANTIGRAVITY}" -ne 1 ]; then
+    printf "${C_YELLOW}[!] Google Antigravity App was not detected on this machine yet.${C_RESET}\n"
+    printf "${C_CYAN}    Download free Antigravity App: %s${C_RESET}\n" "https://antigravity.google/download/"
+    printf "${C_GRAY}    Sign in with Continue with Google (personal Gmail recommended).${C_RESET}\n\n"
+  fi
   printf "${C_YELLOW}Next in Antigravity:${C_RESET}\n"
-  printf "${C_WHITE}  1. Open Plugins (or Extensions) and enable 'Brightspace Study Sync'${C_RESET}\n"
-  printf "${C_WHITE}  2. Start a new chat and run /setup to check status${C_RESET}\n"
-  printf "${C_WHITE}  3. Pick your next step in plain English (display style or link a course)${C_RESET}\n"
+  printf "${C_WHITE}  1. Reload (or open) Antigravity App${C_RESET}\n"
+  printf "${C_WHITE}  2. Open Customizations / Plugins (Installed) and enable 'Brightspace Study Sync'${C_RESET}\n"
+  printf "${C_WHITE}  3. Open '%s' as a Project (Create New Project -> Add Folder)${C_RESET}\n" "${STARTER_DIR}"
+  printf "${C_WHITE}  4. Start a new chat and type /setup to import your first Brightspace ZIP${C_RESET}\n"
 fi
 if [ "${TARGET}" = "claude" ] || [ "${TARGET}" = "both" ]; then
   printf "${C_YELLOW}Next in Claude Code:${C_RESET}\n"

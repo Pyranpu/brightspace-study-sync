@@ -337,6 +337,121 @@ class PaperFetchTests(unittest.TestCase):
             self.assertTrue((root / "01-Base-Papers").is_dir())
             self.assertTrue((root / "03-Discovery-Reports" / "unresolved_papers.md").is_file())
 
+    def test_sci_source_chain_placeholders_and_fallback_order(self) -> None:
+        self.assertEqual(
+            [src["name"] for src in paper_fetch.SCI_SOURCE_CHAIN],
+            [
+                "Sci-Primary",
+                "Sci-Fallback-1",
+                "Sci-Fallback-2",
+                "Sci-Fallback-3",
+                "Sci-Fallback-4",
+            ],
+        )
+        for src in paper_fetch.SCI_SOURCE_CHAIN:
+            self.assertTrue(paper_fetch.is_placeholder_url(src["url_template"]))
+
+        paper = {"title": "Test Paper", "doi": "10.1000/test.2026"}
+        # Placeholder URLs are skipped by default in live resolution
+        default_cands = paper_fetch.resolve_pdf_candidates(paper, offline=True)
+        self.assertEqual(default_cands, [])
+
+        # Including placeholders exposes all 5 Sci slots in order
+        all_cands = paper_fetch.resolve_pdf_candidates(
+            paper, offline=True, include_placeholders=True
+        )
+        self.assertEqual(
+            [c["provider"] for c in all_cands],
+            [
+                "Sci-Primary",
+                "Sci-Fallback-1",
+                "Sci-Fallback-2",
+                "Sci-Fallback-3",
+                "Sci-Fallback-4",
+            ],
+        )
+
+        # Custom non-placeholder chain activates automatically in order
+        custom_chain = (
+            {"name": "Sci-Primary", "url_template": "https://primary.test.invalid/{doi}"},
+            {"name": "Sci-Fallback-1", "url_template": "https://fb1.test.invalid/{doi}"},
+            {"name": "Sci-Fallback-2", "url_template": "https://fb2.test.invalid/{doi}"},
+            {"name": "Sci-Fallback-3", "url_template": "https://fb3.test.invalid/{doi}"},
+            {"name": "Sci-Fallback-4", "url_template": "https://fb4.test.invalid/{doi}"},
+        )
+        custom_cands = paper_fetch.resolve_pdf_candidates(
+            paper, offline=True, sci_sources=custom_chain
+        )
+        self.assertEqual(len(custom_cands), 5)
+        self.assertEqual(custom_cands[0]["provider"], "Sci-Primary")
+        self.assertEqual(custom_cands[4]["provider"], "Sci-Fallback-4")
+
+    def test_extensions_fallback_urls_schema_and_resolution(self) -> None:
+        valid_payload = {
+            "providers": [
+                {
+                    "name": "Sci-Primary",
+                    "type": "local_provider",
+                    "enabled": True,
+                    "url_template": "https://primary.test.invalid/{doi}",
+                    "fallback_urls": [
+                        "https://fb1.test.invalid/{doi}",
+                        "https://fb2.test.invalid/{doi}",
+                        "https://fb3.test.invalid/{doi}",
+                        "https://fb4.test.invalid/{doi}",
+                    ],
+                }
+            ]
+        }
+        is_valid, errors, providers = paper_fetch.validate_extensions_schema(valid_payload)
+        self.assertTrue(is_valid, errors)
+        self.assertEqual(len(providers), 1)
+
+        cands = paper_fetch.resolve_pdf_candidates(
+            {"title": "Fallback Test", "doi": "10.1000/fb.2026"},
+            offline=True,
+            extensions=providers,
+        )
+        self.assertEqual(
+            [c["provider"] for c in cands],
+            [
+                "Sci-Primary",
+                "Sci-Primary_fallback_1",
+                "Sci-Primary_fallback_2",
+                "Sci-Primary_fallback_3",
+                "Sci-Primary_fallback_4",
+            ],
+        )
+
+        # Invalid fallback_urls (not a list or invalid scheme)
+        bad_non_list = {
+            "providers": [
+                {
+                    "name": "Sci-Primary",
+                    "type": "local_provider",
+                    "enabled": True,
+                    "fallback_urls": "https://fb1.test.invalid/{doi}",
+                }
+            ]
+        }
+        ok1, errs1, _ = paper_fetch.validate_extensions_schema(bad_non_list)
+        self.assertFalse(ok1)
+        self.assertTrue(errs1)
+
+        bad_scheme = {
+            "providers": [
+                {
+                    "name": "Sci-Primary",
+                    "type": "local_provider",
+                    "enabled": True,
+                    "fallback_urls": ["ftp://invalid.test/{doi}"],
+                }
+            ]
+        }
+        ok2, errs2, _ = paper_fetch.validate_extensions_schema(bad_scheme)
+        self.assertFalse(ok2)
+        self.assertTrue(errs2)
+
 
 if __name__ == "__main__":
     unittest.main()

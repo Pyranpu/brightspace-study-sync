@@ -1141,6 +1141,44 @@ class StudyPanelMcpTests(unittest.TestCase):
                 self.assertEqual(rev_drive["url"], "https://drive.google.com/drive/folders/1FolderAbCdEfGhIj")
                 mweb.assert_called_once()
 
+    def test_compile_verify_missing_python_docx_returns_concise_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            md_path = Path(tmp) / "PROJECT_RESOURCES.md"
+            md_path.write_text("# Notes\nHello\n", encoding="utf-8")
+            fake_stderr = (
+                "Traceback (most recent call last):\n"
+                '  File "compile_study_guide.py", line 826, in compile_to_docx\n'
+                "    import docx\n"
+                "ModuleNotFoundError: No module named 'docx'\n"
+                "RuntimeError: python-docx is required for DOCX compilation. Install with: pip install python-docx\n"
+            )
+            fake_proc = mock.Mock(returncode=1, stderr=fake_stderr, stdout="")
+            with mock.patch("study_panel_mcp.subprocess.run", return_value=fake_proc):
+                with self.assertRaises(RuntimeError) as ctx:
+                    spm._tool_app_compile_verify({"file_path": str(md_path)})
+            msg = str(ctx.exception)
+            self.assertIn("Missing dependency: python-docx", msg)
+            self.assertIn("-m pip install python-docx", msg)
+            self.assertNotIn("Traceback", msg)
+
+    def test_smart_compile_stem_preserves_upload_name_or_uses_heading(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tmp_upload = root / "bss_upload_abc123.md"
+            tmp_upload.write_text("# Permafrost Pipelines & Slopes\nBody text\n", encoding="utf-8")
+            self.assertEqual(
+                spm._smart_compile_stem(tmp_upload, "PROJECT_RESOURCES.md"),
+                "PROJECT_RESOURCES",
+            )
+            self.assertEqual(
+                spm._smart_compile_stem(tmp_upload, "untitled.md"),
+                "Permafrost_Pipelines_Slopes",
+            )
+            self.assertEqual(
+                spm._smart_compile_stem(tmp_upload, ""),
+                "Permafrost_Pipelines_Slopes",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

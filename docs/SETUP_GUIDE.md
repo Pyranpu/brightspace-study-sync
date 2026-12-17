@@ -10,13 +10,38 @@ This linear 15-minute tutorial takes you from zero to your first organized Brigh
 
 ---
 
-## Step 1: Choose Your Free Setup Path (No `pip` Required)
+## Step 0: Get Google Antigravity (Free, Zero Coding Required)
 
-Everything runs on Python 3.10+ (`winget install Python.Python.3.12` on Windows, `brew install python@3.12` on macOS, `sudo apt install python3` on Ubuntu/Debian, or [python.org](https://www.python.org/downloads/)) using the built-in standard library with zero external Python packages.
+If you already have **Google Antigravity App** installed, jump straight to Step 1.
 
-### Path 1: Browser-First Standalone (Zero Antigravity, Zero Student Plan)
-Best if you want to use free **Gemini Web** and **NotebookLM** with a private local dashboard (`http://127.0.0.1:9495`) where you can drop Brightspace ZIPs, toggle sources, copy Custom Instructions, compile `.md`/`.tex`/`.xlsx` files, and push Anki cards directly:
+1. Visit **[antigravity.google/download](https://antigravity.google/download/)** and download **Antigravity App** for Windows, macOS, or Linux (you do not need the standalone IDE, CLI, or SDK).
+2. Run the installer, launch **Antigravity App**, and click **Continue with Google**.
+3. Sign in with your **personal Gmail account** (avoid `.edu` or school Workspace accounts, which often block consumer apps and student promos).
+4. Make sure **Python 3.10+** is installed (`winget install Python.Python.3.12` on Windows, `brew install python@3.12` on macOS, `sudo apt install python3` on Ubuntu/Debian, or [python.org](https://www.python.org/downloads/)). Core scripts need zero external packages.
 
+---
+
+## Step 1: Install Brightspace Study Sync (10 Seconds)
+
+**Windows (PowerShell):** *(Press the Windows key, type `PowerShell`, press Enter, right-click to paste, and press Enter.)*
+```powershell
+irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex
+```
+
+**macOS / Linux (Terminal):**
+```bash
+curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash
+```
+
+<details>
+<summary>Other Install Paths (Command Prompt, Standalone Browser Mode without Antigravity, or Claude Code)</summary>
+
+**Windows Command Prompt (`cmd.exe`):**
+```cmd
+powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex"
+```
+
+**Browser-First Standalone (No Antigravity Needed - Local Dashboard at `127.0.0.1:9495`):**
 ```powershell
 # Windows (PowerShell)
 $env:BRIGHTSPACE_INSTALL_TARGET="standalone"; irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex
@@ -25,70 +50,50 @@ $env:BRIGHTSPACE_INSTALL_TARGET="standalone"; irm https://raw.githubusercontent.
 # macOS / Linux (Bash)
 curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash -s -- --target standalone
 ```
-Run the printed `start-study-panel` command (or add `-InstallAutostart` / `--install-autostart`) and open `http://127.0.0.1:9495`. Drop your Brightspace Table of Contents `.zip` onto **Import Brightspace ZIP** in Course Library to create your first course immediately, organize classes with **+ New Folder**, and switch between `Local (N)` and `Drive (N)` in the Source Directory.
+Run the printed `start-study-panel` command (or add `-InstallAutostart` / `--install-autostart`) and open `http://127.0.0.1:9495`. Drop your Brightspace Table of Contents `.zip` onto **Import Brightspace ZIP** in Course Library to create your first course immediately.
 
-### Path 2: Extended Free-Tier Setup (Antigravity / Claude Code Full Experience)
-Best if you want automated Drive/NotebookLM sync and in-IDE workflows on Antigravity's free-tier quota:
+**Claude Code:** Append `-s -- --target claude` on macOS/Linux, or run `$env:BRIGHTSPACE_INSTALL_TARGET="claude"; irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex` on Windows PowerShell. Use `both` for both.
 
-**Windows (PowerShell):**
-```powershell
-irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex
-```
+</details>
 
-**Windows (Command Prompt / `cmd.exe`):**
-```cmd
-powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex"
-```
-
-**macOS / Linux (Bash):**
-```bash
-curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash
-```
-*(Claude Code users: append `-s -- --target claude` on macOS/Linux, or run `$env:BRIGHTSPACE_INSTALL_TARGET="claude"; irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex` on Windows PowerShell. Use `both` for both.)*
-
-**After installing:** Reload Antigravity and enable **Brightspace Study Sync** under **Plugins / Extensions** before starting your first chat.
+**After installing (Antigravity App 2.x):**
+1. **Reload (or open) Antigravity App.**
+2. Open **Customizations / Plugins** in the left sidebar, switch to **Installed**, and enable **Brightspace Study Sync**.
+3. Open your starter folder (`Documents\Brightspace-Courses`) as a Project (**Create New Project -> Add Folder**).
 
 ---
 
-## Step 2: Menu-First `/setup` Check & Workspace Mode Choice
+## Step 2: Run `/setup` & Import Your First Course (Works Immediately, Zero Extra Sign-Ins)
 
-Open Antigravity (or Claude Code) and paste this prompt to run the menu-first setup check (it also checks Google Drive and NotebookLM and offers to install or connect any missing piece on your approval):
+Start a new chat inside your `Brightspace-Courses` project and type:
 
 ```text
 /setup
-Check my Brightspace Study Sync environment and walk me through any missing connections one step at a time.
 ```
 
-*(Optional companion tools such as Usage Monitor, Ponytail, agy-fast, AnkiConnect, or Zotero: run `/setupfull plugins` on Line 1 to toggle on and install only what you want.)*
-
-During setup, pick the workspace mode that fits your device:
-- **Local + Online (Hybrid)** *(Recommended)*: Antigravity organizes your Brightspace ZIP locally in seconds and syncs to Google Drive and NotebookLM.
-- **Local Only (Private PC)**: Keeps your course folder (`sources/`, `pages/`), Anki decks, Zotero citations, and slide figure extraction strictly offline on your PC.
-- **Online Only (Browser & Drive)**: Best for Chromebooks or locked-down lab PCs without local scripts (unzip your Brightspace ZIP locally first to avoid Drive's 10 MB limit).
-
-For the full speed, click-count, and quota breakdown across all three modes, see [Choose Your Workspace Mode](USER_GUIDE.md#choose-your-workspace-mode).
-
----
-
-## Step 3: Antigravity 1-Click Course Import
+`/setup` runs silent checks and gives you a plain-English menu starting with **Import your first Brightspace course**:
 
 1. Open your course in Brightspace, go to **Table of Contents**, and click **Download** once to save the full-course ZIP.
-2. In Antigravity, paste this prompt (keeping `/setupfull course` bare on Line 1) and point it to your downloaded ZIP and course folder:
+2. Tell `/setup` you want to import your first course and drop or paste the path to that ZIP.
+3. Antigravity unzips it locally in seconds, skips graded quizzes and external homework links, sorts your lecture PDFs and HTML pages cleanly into `sources/` and `pages/`, and builds your `COURSE_INDEX.md` and `notebooklm_custom_instructions.txt`.
 
-```text
-/setupfull course
-Screen my downloaded Brightspace Table of Contents ZIP, skip graded quizzes and LTI links, organize files into sources/ and pages/, and build COURSE_INDEX.md and notebooklm_custom_instructions.txt.
-```
-
-3. Antigravity extracts your ZIP locally, skips graded assessments (`excluded_assessment`), sorts lecture slides and HTML pages, and builds your `COURSE_INDEX.md` and `notebooklm_custom_instructions.txt` (`<= 9,500` characters).
-*(Claude Code users: run `/course-init <COURSE_CODE>` followed by `/course-ingest` inside your course folder.)*
+*(For full multi-course setup or choosing between **Local + Online (Hybrid)**, **Local Only (Private PC)**, and **Online Only (Browser & Drive)**, you can also run `/setupfull course` on Line 1. Claude Code users: run `/course-init <COURSE_CODE>` followed by `/course-ingest`.)*
 
 ---
 
-## Step 4: First NotebookLM + Study Panel Launch
+## Step 3: Optional 1-Click Upgrades (NotebookLM, Google Drive & Study Panel)
 
-1. **NotebookLM:** Create a course notebook, upload only primary files from `sources/` and `pages/` (never `COURSE_INDEX.md`, `DEADLINES.md`, or `03-Discovery-Reports/`), and paste `notebooklm_custom_instructions.txt` into **Configure Chat > Custom**.
-2. **Study Panel:** Ask Antigravity: `"Open the Study Sources panel"` to view your clickable Course Tile, verify your strictness level (`Level 1`, `Level 2`, or `Level 3`), and copy grounded context packets or Studio presets.
+Once your first course is organized locally, connect your cloud study tools whenever you are ready:
+
+1. **NotebookLM & Google Drive:** Ask `/setup` to connect **NotebookLM** or **Google Drive** one step at a time (it installs prerequisites and opens the single sign-in click for you). In NotebookLM, upload only primary files from `sources/` and `pages/` (never `COURSE_INDEX.md`, `DEADLINES.md`, or `03-Discovery-Reports/`) and paste `notebooklm_custom_instructions.txt` into **Configure Chat > Custom**.
+2. **Study Panel:** Ask Antigravity `"Open the Study Sources panel"` to view your clickable Course Tiles, check your strictness level (`Level 1`, `Level 2`, or `Level 3`), and copy grounded context packets or Studio presets.
+3. **Optional Companion Tools:** Run `/setupfull plugins` on Line 1 only if you later want AnkiConnect, Zotero, Notion, or the 24/7 Local Bridge.
+
+![Brightspace Study Sync Course Library](../assets/screenshots/01-course-library.png)
+
+Once synced to NotebookLM, clicking any citation chip highlights the exact verbatim passage in your primary Brightspace source. To preview finished Studio outputs (Flashcards, Mind Maps, Infographics, and Reports) before setting up your own course, open the **[Live Demo Notebook](../README.md#try-it-first-no-install-needed)**.
+
+![NotebookLM Source-Matched Citation Highlighting](../assets/screenshots/13-notebooklm-source-match.png)
 
 ---
 

@@ -130,6 +130,29 @@ if (-not $pyInfo) {
 $pyCmd = $pyInfo.Posix
 $pyVersion = $pyInfo.Version
 
+function Ensure-PythonDocx([string]$PythonExe) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $PythonExe -c "import docx" 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            return $true
+        }
+        Write-Host "Installing python-docx for Markdown-to-DOCX compilation..." -ForegroundColor Cyan
+        & $PythonExe -m pip install --quiet python-docx 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            & $PythonExe -c "import docx" 2>$null | Out-Null
+            return ($LASTEXITCODE -eq 0)
+        }
+        return $false
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+$hasPythonDocx = Ensure-PythonDocx -PythonExe $pyInfo.Exe
+
 $hasGit = $false
 if (Get-Command git -ErrorAction SilentlyContinue) {
     $hasGit = $true
@@ -460,7 +483,11 @@ Write-Host "    / /  (oo)  \ \   " -ForegroundColor Cyan -NoNewline
 Write-Host "------------------------------------" -ForegroundColor DarkGray
 Write-Host "    | |  (__)  | |   " -ForegroundColor Cyan -NoNewline
 Write-Host "[OK] " -ForegroundColor Green -NoNewline
-Write-Host "Python $pyVersion verified" -ForegroundColor White
+if ($hasPythonDocx) {
+    Write-Host "Python $pyVersion + python-docx ready" -ForegroundColor White
+} else {
+    Write-Host "Python $pyVersion verified" -ForegroundColor White
+}
 Write-Host "    | | /====\ | |   " -ForegroundColor Cyan -NoNewline
 Write-Host "[OK] " -ForegroundColor Green -NoNewline
 Write-Host "Study Panel MCP ready" -ForegroundColor White
@@ -471,11 +498,29 @@ Write-Host "       |______|      " -ForegroundColor Cyan -NoNewline
 Write-Host "[OK] " -ForegroundColor Green -NoNewline
 Write-Host "Starter workspace ready" -ForegroundColor White
 Write-Host ""
+if (-not $hasPythonDocx) {
+    Write-Host "[!] Optional DOCX compiler dependency 'python-docx' could not be installed automatically." -ForegroundColor Yellow
+    Write-Host "    To enable Markdown-to-DOCX compilation, run: `"$($pyInfo.Exe)`" -m pip install python-docx" -ForegroundColor Gray
+    Write-Host ""
+}
 if ($resolvedTarget -in @("antigravity", "both")) {
+    $hasAntigravity = (
+        (Test-Path -LiteralPath (Join-Path $HOME ".gemini\antigravity")) -or
+        (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA "Programs\Antigravity")) -or
+        (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA "Programs\Antigravity IDE")) -or
+        (Get-Command agy -ErrorAction SilentlyContinue)
+    )
+    if (-not $hasAntigravity) {
+        Write-Host "[!] Google Antigravity App was not detected on this PC yet." -ForegroundColor Yellow
+        Write-Host "    Download free Antigravity App: https://antigravity.google/download/" -ForegroundColor Cyan
+        Write-Host "    Sign in with Continue with Google (personal Gmail recommended)." -ForegroundColor Gray
+        Write-Host ""
+    }
     Write-Host "Next in Antigravity:" -ForegroundColor Yellow
-    Write-Host "  1. Open Plugins (or Extensions) and enable 'Brightspace Study Sync'" -ForegroundColor White
-    Write-Host "  2. Start a new chat and run /setup to check status" -ForegroundColor White
-    Write-Host "  3. Pick your next step in plain English (display style or link a course)" -ForegroundColor White
+    Write-Host "  1. Reload (or open) Antigravity App" -ForegroundColor White
+    Write-Host "  2. Open Customizations / Plugins (Installed) and enable 'Brightspace Study Sync'" -ForegroundColor White
+    Write-Host "  3. Open '$StarterDir' as a Project (Create New Project -> Add Folder)" -ForegroundColor White
+    Write-Host "  4. Start a new chat and type /setup to import your first Brightspace ZIP" -ForegroundColor White
 }
 if ($resolvedTarget -in @("claude", "both")) {
     Write-Host "3-Step Liftoff (Claude Code):" -ForegroundColor Yellow

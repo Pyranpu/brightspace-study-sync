@@ -262,7 +262,7 @@ def format_hard_stop_brick(
     else:
         unlock_lines = [
             "How to unlock:",
-            "1. Retrieve verified full-text PDFs (via Omni, Scopus, IEEE Xplore, OpenAlex OA, or Interlibrary Loan; never shadow libraries).",
+            "1. Retrieve verified full-text PDFs (via Omni, Scopus, IEEE Xplore, OpenAlex OA, or Interlibrary Loan).",
             "2. Save them into sources/01-Base-Papers/ and sources/02-Secondary-Sources/ and run course_sync.py ingest (or sync via Study Sources).",
             "3. Ensure the required primary/secondary sources are checked active before re-running your deliverable request.",
         ]

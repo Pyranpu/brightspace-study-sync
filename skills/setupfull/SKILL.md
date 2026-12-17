@@ -43,7 +43,7 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
      1. *(Recommended)* `"Give me more details on the plugins, and how I can use them before I choose?"`
      2. `"I already know which ones I want, let me pick from the list."`
      3. `"Skip optional plugins for now."`
-   - If the user picks the recommended option, give a concise, plain-English overview of what each optional tool does and how a student uses it (`Usage Monitor` for tracking AI quota and speed, `Ponytail` for keeping code/script fixes minimal, `agy-fast` for faster workspace file search and edits, `Anki + AnkiConnect` for sending flashcards straight to Anki, `Zotero + zotero-mcp` for managing course/research PDFs and citations, `NotebookLM MCP` for syncing course sources into NotebookLM, `Notion` for building a semester/course hub, and `FxckMcp Local Bridge` for remote access to local study files), then present the toggle list and offer to install any selected missing ones immediately. Never force-install opted-out tools.
+   - If the user picks the recommended option, give a concise, plain-English overview of what each optional tool does and how a student uses it (`Usage Monitor` for tracking AI quota and speed, `Ponytail` for keeping code/script fixes minimal, `nonhuman` as an opt-in execution mode for minimal-diff code/fix steps after `/plan` or `/ponytail`, `agy-fast` for faster workspace file search and edits, `Anki + AnkiConnect` for sending flashcards straight to Anki, `Zotero + zotero-mcp` for managing course/research PDFs and citations, `NotebookLM MCP` for syncing course sources into NotebookLM, `Notion` for building a semester/course hub, and `FxckMcp Local Bridge` for remote access to local study files), then present the toggle list and offer to install any selected missing ones immediately. Never force-install opted-out tools.
 
 2. **Core CLI Prerequisites (Python, Node.js, Git, `uv`):**
    - Check `python --version` (or `py -3 --version` / `python3 --version`), `node --version`, `git --version`, and `uv --version` (when Zotero or NotebookLM MCP is toggled on).
@@ -56,6 +56,7 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
 | :--- | :--- | :--- |
 | **`agy-fast`** | `~/.gemini/config/plugins/agy-fast` | `git clone https://github.com/INK-Q/agy-fast.git "$HOME/.gemini/config/plugins/agy-fast"`; if `hooks/hooks.json` conflicts with local policy, back up `hooks.json -> hooks.json.bak`, then reload Antigravity and enable `agy-fast` in Plugins Manager. |
 | **`Ponytail`** | `~/.gemini/config/plugins/ponytail` | `git clone https://github.com/DietrichGebert/ponytail.git "$HOME/.gemini/config/plugins/ponytail"` |
+| **`nonhuman`** (Opt-in) | `~/.gemini/config/plugins/nonhuman` | `agy plugin install https://github.com/nagisanzenin/nonhuman` |
 | **`Usage Monitor`** | `~/.gemini/config/plugins/usage-monitor` | Install/enable **Usage & Speed Monitor** in Antigravity Plugins Manager. |
 | **`Anki` + Add-ons** | `%APPDATA%\Anki2\addons21\` (Win) / `~/Library/Application Support/Anki2/addons21/` (macOS) or `127.0.0.1:8765` | Auto-install desktop (`winget install Anki.Anki` / `brew install --cask anki`), then guide one UI step: `Tools -> Add-ons -> Get Add-ons...` with codes `1011095603` (Onigiri) and `2055492159` (AnkiConnect). |
 | **`Zotero` + MCP** | Desktop app + `127.0.0.1:23119` + `zotero-mcp` in MCP config | Auto-install desktop (`winget install DigitalScholar.Zotero` / `brew install --cask zotero`) and `uv tool install git+https://github.com/54yyyu/zotero-mcp.git` (plus Better BibTeX / Linter `.xpi` if opted in), then wire `zotero-mcp` into `mcp_config.json`. |
@@ -77,7 +78,7 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
    ```
 
 4. **Local Paper-Retrieval Extensions (`.brightspace-sync/extensions.json`) & `.gitignore` Check:**
-   - Validate local paper-retrieval providers (`open_access`, `unpaywall`, `institutional_library`) and `.gitignore` hygiene by running:
+   - Validate local paper-retrieval providers (`open_access`, `unpaywall`, `institutional_library`, plus optional per-provider `fallback_urls` lists), the `Sci-Primary` -> `Sci-Fallback-1`..`Sci-Fallback-4` placeholder source chain, and `.gitignore` hygiene by running:
      `python "<plugin>/scripts/paper_fetch.py" --check-extensions`
 
 5. **5-Server Workspace MCP Tier 0/1/2 Selector:**
@@ -137,7 +138,7 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
      `.sync_staging/gemini_handoff/screened_papers.json`
 
 4. **Stage 3: Gate 2 Validation & Full-Text PDF Retrieval (`paper_fetch.py`):**
-   - Run `python "<plugin>/scripts/paper_fetch.py"` against `.sync_staging/gemini_handoff/screened_papers.json` to perform **Gate 2 validation** and retrieve verified open-access or institutional full-text PDFs into `sources/` (never shadow libraries).
+   - Run `python "<plugin>/scripts/paper_fetch.py"` against `.sync_staging/gemini_handoff/screened_papers.json` to perform **Gate 2 validation** and retrieve verified full-text PDFs into `sources/` across Open Access / DOI, configured `.brightspace-sync/extensions.json` providers (with optional `fallback_urls`), and the configurable `Sci-Primary` -> `Sci-Fallback-1`..`Sci-Fallback-4` fallback chain (placeholder links until replaced).
 
 5. **Stage 4: Google Drive & NotebookLM Upload:**
    - Upload verified primary full-text PDFs from `sources/` to **Google Drive** and **NotebookLM** Sources.
