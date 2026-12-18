@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import subprocess
 import sys
 import unicodedata
 import urllib.error
@@ -102,23 +104,23 @@ SCI_PLACEHOLDER_HOST_SUFFIX = ".placeholder.example"
 SCI_SOURCE_CHAIN: tuple[dict[str, str], ...] = (
     {
         "name": "Sci-Primary",
-        "url_template": "https://sci-primary.placeholder.example/{doi}",
+        "url_template": "https://sci-hub.red/{doi}",
     },
     {
         "name": "Sci-Fallback-1",
-        "url_template": "https://sci-fallback-1.placeholder.example/{doi}",
+        "url_template": "https://sci-hub.box/{doi}",
     },
     {
         "name": "Sci-Fallback-2",
-        "url_template": "https://sci-fallback-2.placeholder.example/{doi}",
+        "url_template": "https://sci-hub.su/{doi}",
     },
     {
         "name": "Sci-Fallback-3",
-        "url_template": "https://sci-fallback-3.placeholder.example/{doi}",
+        "url_template": "https://sci-hub.st/{doi}",
     },
     {
         "name": "Sci-Fallback-4",
-        "url_template": "https://sci-fallback-4.placeholder.example/{doi}",
+        "url_template": "https://sci-hub.ru/{doi}",
     },
 )
 
@@ -130,8 +132,107 @@ def is_placeholder_url(url: str) -> bool:
     return host == "placeholder.example" or host.endswith(SCI_PLACEHOLDER_HOST_SUFFIX)
 
 
+DEFAULT_POLITE_POOL_EMAIL = (
+    "brightspace-study-sync-polite-pool@users.noreply.github.com"
+)
+
+
+def _read_email_from_json_config(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    for key in ("polite_pool_email", "unpaywall_email", "openalex_email", "email"):
+        val = str(data.get(key) or "").strip()
+        if val and "@" in val:
+            return val
+    user_block = data.get("user")
+    if isinstance(user_block, dict):
+        val = str(user_block.get("email") or "").strip()
+        if val and "@" in val:
+            return val
+    return None
+
+
+def _read_git_user_email() -> str | None:
+    try:
+        proc = subprocess.run(
+            ["git", "config", "user.email"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        candidate = (proc.stdout or "").strip()
+        if proc.returncode == 0 and candidate and "@" in candidate:
+            return candidate
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    gitconfig = Path.home() / ".gitconfig"
+    if gitconfig.is_file():
+        try:
+            in_user = False
+            for raw_line in gitconfig.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith(("#", ";")):
+                    continue
+                if line.startswith("[") and line.endswith("]"):
+                    in_user = line[1:-1].strip().lower() == "user"
+                    continue
+                if in_user and "=" in line:
+                    k, v = line.split("=", 1)
+                    if k.strip().lower() == "email":
+                        val = v.strip().strip('"').strip("'")
+                        if val and "@" in val:
+                            return val
+        except OSError:
+            pass
+    return None
+
+
+def resolve_polite_pool_email(
+    explicit_email: str | None = None,
+    *,
+    config_paths: list[Path] | tuple[Path, ...] | None = None,
+) -> str:
+    """Resolve polite-pool email in priority order: CLI > env > local config/git > shared default."""
+    explicit = (explicit_email or "").strip()
+    if explicit:
+        return explicit
+
+    for env_var in ("UNPAYWALL_EMAIL", "OPENALEX_EMAIL"):
+        env_val = os.environ.get(env_var, "").strip()
+        if env_val:
+            return env_val
+
+    paths_to_check = (
+        list(config_paths)
+        if config_paths is not None
+        else [
+            Path.home() / ".gemini" / "config" / "plugins" / "brightspace-study-sync" / "config.json",
+            Path.home() / ".brightspace-sync" / "profile.json",
+            Path.home() / ".gemini" / "config" / "profile.json",
+        ]
+    )
+    for cfg_path in paths_to_check:
+        found = _read_email_from_json_config(Path(cfg_path))
+        if found:
+            return found
+
+    git_email = _read_git_user_email()
+    if git_email:
+        return git_email
+
+    return DEFAULT_POLITE_POOL_EMAIL
+
+
 def _user_agent(email: str | None = None) -> str:
-    contact = (email or "student@example.edu").strip() or "student@example.edu"
+    contact = resolve_polite_pool_email(email)
     return f"BrightspaceStudySync/0.6.1 (mailto:{contact})"
 
 
@@ -568,6 +669,7 @@ def resolve_pdf_candidates(
 
     active_sci_sources = SCI_SOURCE_CHAIN if sci_sources is None else sci_sources
 
+    active_email = resolve_polite_pool_email(email)
     if offline:
         for src in active_sci_sources:
             src_name = str(src.get("name") or "Sci-Source")
@@ -601,13 +703,13 @@ def resolve_pdf_candidates(
         ):
             pass
 
-    if doi and email:
+    if doi and active_email:
         try:
             uw_url = (
                 f"https://api.unpaywall.org/v2/{urllib.parse.quote(doi)}"
-                f"?email={urllib.parse.quote(email.strip())}"
+                f"?email={urllib.parse.quote(active_email)}"
             )
-            uw_data = _http_get_json(uw_url, timeout=timeout, email=email)
+            uw_data = _http_get_json(uw_url, timeout=timeout, email=active_email)
             best = uw_data.get("best_oa_location") or {}
             uw_pdf = str(best.get("url_for_pdf") or best.get("url") or "").strip()
             if uw_pdf:
@@ -745,6 +847,7 @@ def fetch_papers(
     """Scaffold workspace, check extensions, fetch/validate PDFs, and emit fallback list."""
     out_root = Path(output_dir)
     folders = scaffold_workspace(out_root)
+    resolved_email = resolve_polite_pool_email(email)
 
     ext_path = extensions_path or (out_root / ".brightspace-sync" / "extensions.json")
     gi_path = gitignore_path or (out_root / ".gitignore")
@@ -778,7 +881,7 @@ def fetch_papers(
 
         candidates = resolve_pdf_candidates(
             paper,
-            email=email,
+            email=resolved_email,
             offline=offline,
             extensions=active_extensions,
             timeout=timeout,
@@ -806,7 +909,7 @@ def fetch_papers(
                 cand["url"],
                 dest_path,
                 timeout=timeout,
-                email=email,
+                email=resolved_email,
             )
             if ok:
                 downloaded = True
@@ -904,7 +1007,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--email",
         type=str,
         default=None,
-        help="Polite-pool email for OpenAlex/Unpaywall requests.",
+        help="Optional polite-pool email for OpenAlex/Unpaywall (auto-resolved if omitted).",
     )
     parser.add_argument(
         "--fallback-out",

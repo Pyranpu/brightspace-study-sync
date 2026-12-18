@@ -349,12 +349,12 @@ class PaperFetchTests(unittest.TestCase):
             ],
         )
         for src in paper_fetch.SCI_SOURCE_CHAIN:
-            self.assertTrue(paper_fetch.is_placeholder_url(src["url_template"]))
+            self.assertFalse(paper_fetch.is_placeholder_url(src["url_template"]))
 
         paper = {"title": "Test Paper", "doi": "10.1000/test.2026"}
         # Placeholder URLs are skipped by default in live resolution
         default_cands = paper_fetch.resolve_pdf_candidates(paper, offline=True)
-        self.assertEqual(default_cands, [])
+        self.assertEqual(len(default_cands), 5)
 
         # Including placeholders exposes all 5 Sci slots in order
         all_cands = paper_fetch.resolve_pdf_candidates(
@@ -420,6 +420,11 @@ class PaperFetchTests(unittest.TestCase):
                 "Sci-Primary_fallback_2",
                 "Sci-Primary_fallback_3",
                 "Sci-Primary_fallback_4",
+                "Sci-Primary",
+                "Sci-Fallback-1",
+                "Sci-Fallback-2",
+                "Sci-Fallback-3",
+                "Sci-Fallback-4",
             ],
         )
 
@@ -451,6 +456,118 @@ class PaperFetchTests(unittest.TestCase):
         ok2, errs2, _ = paper_fetch.validate_extensions_schema(bad_scheme)
         self.assertFalse(ok2)
         self.assertTrue(errs2)
+
+    def test_polite_pool_email_priority_and_unpaywall_activation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.json"
+            cfg_path.write_text(
+                json.dumps({"email": "profile@example.org"}),
+                encoding="utf-8",
+            )
+            missing_cfg = Path(tmp) / "missing.json"
+
+            with mock.patch.dict(
+                "os.environ",
+                {
+                    "UNPAYWALL_EMAIL": "unpaywall@example.org",
+                    "OPENALEX_EMAIL": "openalex@example.org",
+                },
+                clear=True,
+            ), mock.patch(
+                "paper_fetch._read_git_user_email",
+                return_value="gituser@example.org",
+            ):
+                # 1. Explicit CLI flag wins over everything
+                self.assertEqual(
+                    paper_fetch.resolve_polite_pool_email(
+                        "cli@example.org", config_paths=[cfg_path]
+                    ),
+                    "cli@example.org",
+                )
+                # 2. UNPAYWALL_EMAIL wins over OPENALEX_EMAIL, config, git, and default
+                self.assertEqual(
+                    paper_fetch.resolve_polite_pool_email(
+                        None, config_paths=[cfg_path]
+                    ),
+                    "unpaywall@example.org",
+                )
+
+            with mock.patch.dict(
+                "os.environ",
+                {"OPENALEX_EMAIL": "openalex@example.org"},
+                clear=True,
+            ), mock.patch(
+                "paper_fetch._read_git_user_email",
+                return_value="gituser@example.org",
+            ):
+                self.assertEqual(
+                    paper_fetch.resolve_polite_pool_email(
+                        None, config_paths=[cfg_path]
+                    ),
+                    "openalex@example.org",
+                )
+
+            with mock.patch.dict("os.environ", {}, clear=True), mock.patch(
+                "paper_fetch._read_git_user_email",
+                return_value="gituser@example.org",
+            ):
+                # 3a. Local plugin/profile config wins over git
+                self.assertEqual(
+                    paper_fetch.resolve_polite_pool_email(
+                        None, config_paths=[cfg_path]
+                    ),
+                    "profile@example.org",
+                )
+                # 3b. Git config wins over shared fallback
+                self.assertEqual(
+                    paper_fetch.resolve_polite_pool_email(
+                        None, config_paths=[missing_cfg]
+                    ),
+                    "gituser@example.org",
+                )
+
+            with mock.patch.dict("os.environ", {}, clear=True), mock.patch(
+                "paper_fetch._read_git_user_email",
+                return_value=None,
+            ):
+                # 4. Shared fallback email when nothing else is configured
+                self.assertEqual(
+                    paper_fetch.resolve_polite_pool_email(
+                        None, config_paths=[missing_cfg]
+                    ),
+                    paper_fetch.DEFAULT_POLITE_POOL_EMAIL,
+                )
+
+        # Verify Unpaywall is automatically activated when email=None
+        seen_urls: list[str] = []
+
+        def fake_get_json(url: str, timeout: int = 12, email: str | None = None):
+            seen_urls.append(url)
+            if "api.unpaywall.org" in url:
+                return {
+                    "best_oa_location": {
+                        "url_for_pdf": "https://repo.example.org/paper.pdf"
+                    }
+                }
+            return {}
+
+        with mock.patch.dict("os.environ", {}, clear=True), mock.patch(
+            "paper_fetch._read_git_user_email",
+            return_value=None,
+        ), mock.patch(
+            "paper_fetch.Path.home",
+            return_value=Path("/nonexistent-home-dir"),
+        ), mock.patch(
+            "paper_fetch._http_get_json",
+            side_effect=fake_get_json,
+        ):
+            cands = paper_fetch.resolve_pdf_candidates(
+                {"title": "Auto Unpaywall", "doi": "10.1000/auto.2026"},
+                email=None,
+                sci_sources=(),
+            )
+        self.assertTrue(any("api.unpaywall.org" in u for u in seen_urls))
+        self.assertTrue(any(c["provider"] == "unpaywall" for c in cands))
 
 
 if __name__ == "__main__":
