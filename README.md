@@ -38,9 +38,17 @@ Most students ask an AI chat window to summarize slides or solve practice proble
 
 Tested across Canadian Brightspace campuses including uOttawa, Carleton, Waterloo LEARN, and Western OWL, it is built for engineering problem sets and expands naturally into memorization-heavy degrees like medicine and biology.
 
+### Why I Built It
+
+I built this for my own engineering and graduate courses because every semester started the same way: downloading a massive Brightspace export, sorting through dozens of duplicate slides and broken quiz links, and fighting AI chat windows that guessed page numbers or invented references. I wanted one place where my course files stayed organized, my study notes pointed back to real pages in my professor's slides, and my daily studying could stay on free tools like NotebookLM and Gemini Web instead of burning through paid limits.
+
+In practice, it cut my start-of-term setup down to a minute, let me pack full 2-page exam cheat sheets by tagging what was already on the official formula sheet (`(FS Pg. X)`) versus what I actually had to memorize (`[MEM]`), turned dense engineering spreadsheets into step-by-step Excel walkthroughs, and kept my graduate literature reviews locked to verified full-text PDFs and live Zotero citations.
+
 ---
 
 ## Get Started (Free, ~3 Minutes, Zero Coding)
+
+*Prefer to skip Antigravity? You can also run **Standalone Browser Mode** (a local dashboard at `127.0.0.1:9495` paired with free Gemini Web and NotebookLM) using the one-line command under **Alternative Install Options** below.*
 
 **Prerequisites:**
 1. **Google Antigravity App (Free):** If you do not have it yet, download **Antigravity App** from **[antigravity.google/download](https://antigravity.google/download/)**. Launch it and click **Continue with Google** using a **personal Gmail account** (avoid `.edu` / school Workspace accounts, which often block consumer apps and student promos).
@@ -100,7 +108,7 @@ curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7
 **Optional companion tools (copy-ready prompt inside Antigravity):**
 ```text
 /setupfull plugins
-Check my environment and offer to toggle on and install only the optional companion tools I choose (such as AnkiConnect, Zotero, NotebookLM MCP, Notion, or the optional 24/7 Local Bridge).
+Check my environment and offer to toggle on and install only the optional companion tools I choose (such as AnkiConnect, Zotero, NotebookLM MCP, Notion, tokrim (no-hook), or the optional 24/7 Local Bridge).
 ```
 
 </details>
@@ -127,11 +135,12 @@ Open the public read-only demo notebook to see how a synced, source-locked works
 
 | Module | What It Does |
 | :--- | :--- |
-| **1-Click Course Library** | Downloads and organizes your Brightspace Table of Contents into clean local and Google Drive folders while skipping graded quizzes and external homework portals. |
+| **1-Click Course Library** | Organizes your Brightspace Table of Contents ZIP into clean 2-level semester/project folders locally and in Google Drive, skips graded quizzes and external homework portals, and lets you customize visible modules. |
 | **Page-Indexed Exam Cheat Sheets** | Cross-references your professor's official formula sheet by exact page number (`(FS Pg. 3)`) and tags formulas to memorize (`[MEM]`) so you never waste space duplicating equations. |
+| **Word Study Guide Compilation** | Drop `.md` study notes straight into the dashboard to compile cleanly named `.docx` study guides automatically (using your document heading or filename, with `python-docx` handled during setup). |
 | **Cheat-Learn Active Practice** | Pairs your synced lecture PDFs with Google Drive's Ask Gemini side panel so you solve novel practice problems using only your cheat sheet, then patch weak spots. |
 | **Anki Flashcards & Image Occlusion** | Turns lecture slides, anatomical diagrams, and key definitions into ready-to-review Anki decks with image occlusion support. |
-| **Research & Zotero Pipeline** | Tracks primary and secondary literature, keeps Zotero citations intact, and prevents unverified or fabricated references from entering your drafts. |
+| **Research & Zotero Pipeline** | Tracks primary and secondary literature, runs automatic OpenAlex/Unpaywall lookups (with optional university library or publisher adapters in local `extensions.json`), keeps Zotero citations intact, and blocks unverified references. |
 | **Interactive Excel Walkthroughs** | Builds step-by-step engineering calculation sheets with live recalculation checks and clear visual cues for learning multi-stage problems. |
 | **Academic Integrity Built In** | Enforces three study strictness levels in the Study Panel and automatically logs AI usage and design decisions to keep your coursework transparent. |
 
@@ -176,20 +185,49 @@ Every uploaded Brightspace slide and page stays cleanly isolated as a primary so
 
 ```mermaid
 flowchart LR
-    BS["Brightspace 1-Click TOC ZIP"] --> BSS["Brightspace Study Sync"]
-    BSS --> LOCAL["Jailed Local Course Folder"]
-    BSS --> DRV["Google Drive"]
-    DRV --> NLM["NotebookLM (Sources)"]
-    DRV --> GEM["Gemini Web"]
-    LOCAL <-->|"Optional 24/7 Local Bridge"| GEM
-    BSS --> ANKI["Desktop Anki"]
-    BSS --> ZOT["Word & Zotero"]
+    BS["Brightspace Course Download (.zip)"] --> AG["Antigravity (Local Setup & Sync)"]
+    AG --> NLM["NotebookLM (Source-Locked Study)"]
+    AG --> GEM["Gemini Web (Drafting & Practice)"]
+    AG -.->|"Advanced"| OPT["Optional Plugins (24/7 Bridge, Anki, Zotero, tokrim)"]
+    OPT -.-> NLM
+    OPT -.-> GEM
+```
+
+<details>
+<summary>Full Study & Output Flow (Detailed Architecture)</summary>
+
+```mermaid
+flowchart LR
+    BS["Brightspace Course Download (.zip)"] --> BSS["Antigravity (Brightspace Study Sync)"]
+    BSS --> LOCAL["Local Course Folder"]
+    BSS --> DRV["Google Drive (Optional)"]
+    LOCAL --> NLM["NotebookLM (Source-Locked Study)"]
+    DRV --> NLM
+    DRV --> GEM["Gemini Web (Drafting & Practice)"]
+    LOCAL <-->|"Optional Bridge / Task-Folders"| GEM
+    NLM --> ANKI["Desktop Anki (Flashcards)"]
+    LOCAL --> ANKI
+    GEM --> OUT["Cheat Sheets, Word, Excel & Zotero"]
+    LOCAL --> OUT
     BSS --> LOG["AI Disclosure Log"]
 ```
 
-Compare all three workspace modes (**Local + Online Hybrid**, **Local Only**, and **Online Only**) in [Choose Your Workspace Mode](docs/USER_GUIDE.md#choose-your-workspace-mode). For local PC access from Gemini Web:
-- **[Optional 24/7 FxckMcp Local Bridge](docs/FXCKMCP_BRIDGE.md):** Works across **all Gemini Web chats** (standard + Task), stays pinned to one jailed study/project folder, and adds dedicated Git tools, Rust-accelerated search, and background REPLs with zero Antigravity quota.
-- **Gemini Task-Folders (Task chats only):** Connects any local folder(s) on demand and adds native PC <-> Google Drive binary uploads/downloads and Google Workspace exports (`.docx`, `.xlsx`, `.pptx`, `.pdf`) without base64 workarounds. See the full side-by-side table in [docs/FXCKMCP_BRIDGE.md](docs/FXCKMCP_BRIDGE.md#fxckmcp-vs-gemini-task-folders).
+</details>
+
+Compare all three workspace modes (**Local + Online Hybrid**, **Local Only**, and **Online Only**) in [Choose Your Workspace Mode](docs/USER_GUIDE.md#choose-your-workspace-mode). For local PC access from Gemini Web, see the side-by-side comparison of **[Optional 24/7 FxckMcp Local Bridge](docs/FXCKMCP_BRIDGE.md)** (all Gemini Web chats) and **[Gemini Task-Folders](https://support.google.com/gemini/answer/17208717?hl=en)** (Task chats only) in [docs/FXCKMCP_BRIDGE.md](docs/FXCKMCP_BRIDGE.md#fxckmcp-vs-gemini-task-folders).
+
+---
+
+## Optional Companion Tools (`/setupfull plugins`)
+
+None of these add-ons are required to organize courses or study with NotebookLM. Toggle on only what you want anytime via `/setupfull plugins`:
+
+| Optional Add-On | What It Adds |
+| :--- | :--- |
+| **[24/7 Local Bridge (`FxckMcp`)](docs/FXCKMCP_BRIDGE.md)** | Lets standard Gemini Web chats read and organize a jailed local study/project folder directly alongside Google Drive. |
+| **[Terminal Output Trimmer (`tokrim` Fork)](https://github.com/Pyranpu/tokrim.git)** | Optional, no-hook tool that trims noisy terminal, test, and git output locally (saving 67% to 97% in Brightspace Study Sync benchmarks) so AI coding quotas last longer. |
+| **AnkiConnect & Onigiri** | Pushes verified flashcard decks and image occlusion cards straight into Desktop Anki without resetting your FSRS review history. |
+| **Zotero MCP & Notion Hub** | Connects your local Zotero library for strict citation checks and builds an optional relational Notion semester hub. |
 
 ---
 
@@ -198,5 +236,6 @@ Compare all three workspace modes (**Local + Online Hybrid**, **Local Only**, an
 - **[Setup Guide](docs/SETUP_GUIDE.md):** First-15-minute tutorial: 10-second install, menu-first `/setup`, 3-mode workspace choice, and your first NotebookLM + Study Panel launch.
 - **[User Guide](docs/USER_GUIDE.md):** Complete 9-module reference, Ask Gemini Cheat-Learn playbook, daily Send-to-Antigravity workflow, Quota & Privacy Survival Box, and optional Two-Way Drive Sync.
 - **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md):** Connect standard Gemini Web chats directly to a jailed local PC course folder alongside Google Drive.
-- **[Claude Code Guide](extensions/claude-code/CLAUDE.md):** Using Brightspace Study Sync inside Claude Code.
-- **[Release Notes](CHANGELOG.md):** Full version history and v0.7.2 highlights (standalone browser mode with `--background` / `--stop`, 2-level Course Library folders, Customize Modules, Local/Drive counts + context bar, 3-mode host clarity, default starter figure & whitespace QA rules, and Task-chat vs. FxckMcp guidance).
+- **[Optional Terminal Output Trimmer (`tokrim` Fork)](https://github.com/Pyranpu/tokrim.git):** Plain-English overview, live Brightspace Study Sync benchmark stats, and technical guide.
+- **[Claude Code Guide](extensions/claude-code/CLAUDE.md):** Quick overview of what works (and doesn't) with the limited Claude Code adapter, plus install commands.
+- **[Release Notes](CHANGELOG.md):** Full version history and release highlights across every version.
