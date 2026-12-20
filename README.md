@@ -206,6 +206,35 @@ flowchart LR
 
 </details>
 
+<details>
+<summary>Option B: Standalone Browser Mode (No Antigravity)</summary>
+
+```mermaid
+flowchart LR
+    BS["Brightspace Course Download (.zip)"] --> DASH["Local Browser Dashboard (127.0.0.1:9495)"]
+    DASH --> LOCAL["Local Course Folder"]
+    DASH --> COMP["Compile & Verify (Word, Cheat Sheets, Excel)"]
+    LOCAL --> NLM["NotebookLM (Source-Locked Study)"]
+    LOCAL --> GEM["Gemini Web (Drafting & Practice)"]
+    LOCAL <-->|"Optional Bridge / Task-Folders"| GEM
+    LOCAL --> ANKI["Desktop Anki (Optional)"]
+```
+
+</details>
+
+<details>
+<summary>Claude Code Mode (Limited Terminal Only)</summary>
+
+```mermaid
+flowchart LR
+    BS["Brightspace Course Download (.zip)"] --> CC["Claude Code Terminal + Safety Hooks"]
+    CC --> LOCAL["Local Course Folder (Sorted Sources)"]
+    CC --> CLI["Local CLI Outputs (Cheat Sheets, Anki, AI Log)"]
+    CC -.->|"Manual MCP Setup (Optional)"| MCP["NotebookLM / Google Drive / Zotero MCP"]
+```
+
+</details>
+
 Compare all three workspace modes (**Local + Online Hybrid**, **Local Only**, and **Online Only**) in [Choose Your Workspace Mode](docs/USER_GUIDE.md#choose-your-workspace-mode). For local PC access from Gemini Web, see the side-by-side comparison of **[Optional 24/7 FxckMcp Local Bridge](docs/FXCKMCP_BRIDGE.md)** (all Gemini Web chats) and **[Gemini Task-Folders](https://support.google.com/gemini/answer/17208717?hl=en)** (Task chats only) in [docs/FXCKMCP_BRIDGE.md](docs/FXCKMCP_BRIDGE.md#fxckmcp-vs-gemini-task-folders).
 
 ---
