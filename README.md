@@ -46,74 +46,66 @@ In practice, it cut my start-of-term setup down to a minute, let me pack full 2-
 
 ---
 
-## Get Started (Free, ~3 Minutes, Zero Coding)
+## Get Started (100% Free, ~3 Minutes, Zero Coding)
 
-*Prefer to skip Antigravity? You can also run **Standalone Browser Mode** (a local dashboard at `127.0.0.1:9495` paired with free Gemini Web and NotebookLM) using the one-line command under **Alternative Install Options** below.*
+Everything here works with **free accounts and free apps** (Google Antigravity, NotebookLM, Gemini Web, and Python). *(Optional note: if you ever want higher Gemini or Drive limits, Google's discounted ~$6/month student plan is available as a bonus, but nothing here requires paying.)*
 
-**Prerequisites:**
-1. **Google Antigravity App (Free):** If you do not have it yet, download **Antigravity App** from **[antigravity.google/download](https://antigravity.google/download/)**. Launch it and click **Continue with Google** using a **personal Gmail account** (avoid `.edu` / school Workspace accounts, which often block consumer apps and student promos).
-2. **Python 3.10+:** Install once via `winget install Python.Python.3.12` (Windows), `brew install python@3.12` (macOS), `sudo apt install python3` (Ubuntu/Debian), or [python.org](https://www.python.org/downloads/). Core scripts need zero external packages (the installer also attempts an optional `python-docx` setup for Word exports).
+Pick one of the two ways to run it:
 
-### Step 1: Install Brightspace Study Sync (10 Seconds)
+| Option | Best For | What You Need |
+| :--- | :--- | :--- |
+| **Option A: Google Antigravity (Recommended)** | Full automation: drop a Brightspace ZIP into chat and let Antigravity sort files, build cheat sheets, and sync to Drive/NotebookLM. | Free [Google Antigravity App](https://antigravity.google/download/) + Python 3.10+ |
+| **Option B: Standalone Browser Mode (No Antigravity)** | Skipping Antigravity completely: runs a local browser dashboard (`http://127.0.0.1:9495`) alongside free Gemini Web and NotebookLM. | Python 3.10+ only |
 
-**Windows (PowerShell):** *(Press the Windows key, type `PowerShell`, press Enter, right-click to paste, and press Enter.)*
-```powershell
-irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex
-```
+### Option A: Google Antigravity (Recommended)
 
-**macOS / Linux (Terminal):**
-```bash
-curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash
-```
+1. **Install the two free apps** (skip if you already have them):
+   - **[Google Antigravity App](https://antigravity.google/download/)** (sign in with a **personal Gmail**, not a `.edu` school account).
+   - **Python 3.10+** ([python.org](https://www.python.org/downloads/), or run `winget install Python.Python.3.12` on Windows / `brew install python@3.12` on macOS).
+2. **Run the 10-second installer:**
+   - **Windows (PowerShell):** *(Press Windows key -> type `PowerShell` -> Enter -> right-click to paste -> Enter)*
+     ```powershell
+     irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex
+     ```
+   - **macOS / Linux (Terminal):**
+     ```bash
+     curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash
+     ```
+3. **Turn it on and import your first course:**
+   - Reload **Antigravity App**, open **Customizations / Plugins** in the left sidebar, and enable **Brightspace Study Sync**.
+   - Open `Documents\Brightspace-Courses` as a project (**Create New Project -> Add Folder**), start a new chat, and type `/setup`.
+   - In Brightspace, open **Table of Contents -> Download**, then drop the `.zip` into chat.
 
-### Step 2: Enable & Import Your First Course (Zero Extra Sign-Ins)
-1. **Reload (or open) Antigravity App**, open **Customizations / Plugins** in the left sidebar, and enable **Brightspace Study Sync**.
-2. Open your starter folder (`Documents\Brightspace-Courses`) as a Project (**Create New Project -> Add Folder**).
-3. Start a new chat and type `/setup`.
-4. Pick **Import your first Brightspace course** right away (works locally with zero extra sign-ins): in Brightspace, open **Table of Contents**, click **Download** once, and drop the ZIP into chat. Once you see your organized course, `/setup` can connect **NotebookLM** and **Google Drive** in one click whenever you are ready.
+### Option B: Standalone Browser Mode (No Antigravity Needed)
+
+1. Make sure **Python 3.10+** is installed ([python.org](https://www.python.org/downloads/)).
+2. **Run the standalone installer:**
+   - **Windows (PowerShell):**
+     ```powershell
+     $env:BRIGHTSPACE_INSTALL_TARGET="standalone"; irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex
+     ```
+   - **macOS / Linux (Terminal):**
+     ```bash
+     curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash -s -- --target standalone
+     ```
+3. Open `http://127.0.0.1:9495` in your browser and drop your Brightspace `.zip` into **Course Library** (use with free **NotebookLM** and **Gemini Web**).
 
 <details>
-<summary>Alternative Install Options (Standalone Browser Mode without Antigravity, Command Prompt, Claude Code, Pinned v0.7.2 Update & Optional Plugins)</summary>
+<summary>Other Install Options (Windows Command Prompt, Pinned v0.7.2 Update, Claude Code & Styling)</summary>
 
-**Windows Command Prompt (`cmd.exe`):**
-```cmd
-powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex"
-```
-
-**Browser-First Standalone (No Antigravity Needed - Local Dashboard at `127.0.0.1:9495` + Free Gemini Web & NotebookLM):**
-```powershell
-# Windows (PowerShell)
-$env:BRIGHTSPACE_INSTALL_TARGET="standalone"; irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex
-```
-```bash
-# macOS / Linux (Bash)
-curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash -s -- --target standalone
-```
-*(Add `-InstallAutostart` / `--install-autostart` to start the dashboard silently on login, `-Open` / `--open` to launch `http://127.0.0.1:9495` right away, or run `python scripts/study_panel_mcp.py --serve --background` / `--stop`.)*
-
-**Claude Code:**
-- Windows PowerShell: `$env:BRIGHTSPACE_INSTALL_TARGET="claude"; irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex` (use `both` for Antigravity + Claude Code).
-- macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.sh | bash -s -- --target claude`
-
-**Update / Reinstall (`v0.7.2` pinned):**
-```powershell
-# Windows (PowerShell)
-irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.2/install.ps1 | iex
-```
-```bash
-# macOS / Linux (Bash)
-curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.2/install.sh | bash -s -- --ref v0.7.2
-```
-
-**Optional companion tools (copy-ready prompt inside Antigravity):**
-```text
-/setupfull plugins
-Check my environment and offer to toggle on and install only the optional companion tools I choose (such as AnkiConnect, Zotero, NotebookLM MCP, Notion, tokrim (no-hook), or the optional 24/7 Local Bridge).
-```
+- **Windows Command Prompt (`cmd.exe`):**
+  ```cmd
+  powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex"
+  ```
+- **Standalone autostart / background controls:** Add `-InstallAutostart` / `--install-autostart` to launch silently on login, `-Open` / `--open` to open immediately, or run `python scripts/study_panel_mcp.py --serve --background` / `--stop`.
+- **Update / Reinstall (`v0.7.2` pinned):**
+  - Windows: `irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.2/install.ps1 | iex`
+  - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.2/install.sh | bash -s -- --ref v0.7.2`
+- **Claude Code (limited terminal adapter):** See the [Claude Code Guide](extensions/claude-code/CLAUDE.md).
+- **Optional companion plugins:** Run `/setupfull plugins` inside Antigravity to toggle on AnkiConnect, Zotero, NotebookLM MCP, Notion, `tokrim` (no-hook), or the 24/7 Local Bridge.
+- **Custom CLI themes & mascots:** Uses neutral blue (`#1A73E8`) and `cat_compact` by default; see [Dual-Track Styling Defaults](docs/USER_GUIDE.md#7-dual-track-styling-defaults).
 
 </details>
-
-Out of the box, Brightspace Study Sync uses a neutral blue accent (`#1A73E8`), a compact 3-line ASCII cat banner (`cat_compact`), and clear text status labels. For custom CLI themes, accent colors, or mascots, see [Dual-Track Styling Defaults](docs/USER_GUIDE.md#7-dual-track-styling-defaults).
 
 ---
 
