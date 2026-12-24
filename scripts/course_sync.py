@@ -606,6 +606,8 @@ CLASSIFICATION_RULES: list[tuple[str, tuple[str, ...]]] = [
             r"\bsyllabus\b",
             r"\bcourse[\s_-]*outline\b",
             r"\bcourse[\s_-]*info(?:rmation)?\b",
+            r"\btable[\s_-]*of[\s_-]*contents\b",
+            r"\bcourse[\s_-]*calendar\b",
             r"\boffice[\s_-]*hours\b",
             r"\bgrading\b",
             r"\bschedule\b",
@@ -665,6 +667,15 @@ CLASSIFICATION_RULES: list[tuple[str, tuple[str, ...]]] = [
         (
             r"\blecture\b",
             r"\blesson[\s_-]*\d*\b",
+            r"\bchalkboard\b",
+            r"\bworkboard\b",
+            r"\bwhiteboard\b",
+            r"\bblackboard\b",
+            r"\bin[\s_-]*class\b",
+            r"\bclass[\s_-]*notes?\b",
+            r"\bworked[\s_-]*example\b",
+            r"\bsolved[\s_-]*example\b",
+            r"\bhandout\b",
             r"\bslides\b",
             r"\bslide[\s_-]*deck\b",
             r"\blec[\s_-]*\d*\b",
@@ -697,7 +708,41 @@ CLASSIFICATION_RULES: list[tuple[str, tuple[str, ...]]] = [
             r"\bclass[\s_-]*\d+\b",
         ),
     ),
+    (
+        "02-Tutorials-Labs",
+        (
+            r"\bprogramming\b",
+            r"\bvba\b",
+            r"\bscript\b",
+            r"\bdataset\b",
+            r"\bsimulation\b",
+            r"\bexercise\b",
+            r"\bexample[\s_-]*\d*\b",
+            r"\btemplate\b",
+            r"\bstarter\b",
+        ),
+    ),
 ]
+
+_EXTENSION_CATEGORY_FALLBACK: dict[str, str] = {
+    ".pptx": "01-Lectures",
+    ".ppt": "01-Lectures",
+    ".key": "01-Lectures",
+    ".bas": "02-Tutorials-Labs",
+    ".oxt": "02-Tutorials-Labs",
+    ".py": "02-Tutorials-Labs",
+    ".m": "02-Tutorials-Labs",
+    ".ipynb": "02-Tutorials-Labs",
+    ".gsz": "02-Tutorials-Labs",
+    ".dxf": "02-Tutorials-Labs",
+    ".dwg": "02-Tutorials-Labs",
+    ".csv": "02-Tutorials-Labs",
+    ".tsv": "02-Tutorials-Labs",
+    ".dat": "02-Tutorials-Labs",
+    ".mat": "02-Tutorials-Labs",
+    ".r": "02-Tutorials-Labs",
+    ".sql": "02-Tutorials-Labs",
+}
 
 
 def classify_material(
@@ -711,12 +756,18 @@ def classify_material(
     combined = " | ".join(
         part for part in (topic_title, extracted_doc_title, stem_words, module_title) if part
     ).lower()
-    combined = re.sub(r"[_-]+", " ", combined)
+    combined = re.sub(r"[._-]+", " ", combined)
     for category, patterns in CLASSIFICATION_RULES:
         for pat in patterns:
             if re.search(pat, combined):
                 return category
+    ext = Path(original_filename).suffix.lower() if original_filename else ""
+    if ext in _EXTENSION_CATEGORY_FALLBACK:
+        return _EXTENSION_CATEGORY_FALLBACK[ext]
     return "99-Unsorted"
+
+
+_ISO_DATE_RE = re.compile(r"\b((?:19|20)\d{2})[\s._-](0?[1-9]|1[0-2])[\s._-](0?[1-9]|[12]\d|3[01])\b")
 
 
 def _extract_sequence_number(
@@ -729,7 +780,7 @@ def _extract_sequence_number(
     """Extract a category-relevant number (e.g. Lecture 3 -> 3, Tutorial 5 -> 5)."""
     prefix = CATEGORY_PREFIX.get(category, "U")
     specific_patterns: dict[str, list[str]] = {
-        "L": [r"\b(?:lecture|lec|l|week|module|session)\s*0*(\d{1,3})\b"],
+        "L": [r"\b(?:lecture|lesson|lec|l|week|module|session)\s*0*(\d{1,3})\b"],
         "T": [r"\b(?:tutorial|tut|lab|t|workshop)\s*0*(\d{1,3})\b"],
         "A": [r"\b(?:assignment|homework|hw|pset|project|a)\s*0*(\d{1,3})\b"],
         "R": [r"\b(?:reading|chapter|ch|r)\s*0*(\d{1,3})\b"],
@@ -737,12 +788,16 @@ def _extract_sequence_number(
         "INFO": [r"\b(?:info)\s*0*(\d{1,3})\b"],
     }
     for candidate in (topic_title, original_filename, extracted_doc_title, module_title):
-        norm = re.sub(r"[_-]+", " ", candidate or "")
+        norm = re.sub(r"[._-]+", " ", candidate or "")
         for pat in specific_patterns.get(prefix, []):
             m = re.search(pat, norm, flags=re.IGNORECASE)
             if m:
                 return int(m.group(1))
-    m_num = re.search(r"\b0*(\d{1,2})\b", re.sub(r"[_-]+", " ", topic_title))
+    # Strip ISO dates, 4-digit years, and course codes before fallback number extraction
+    scrubbed = _ISO_DATE_RE.sub(" ", topic_title or "")
+    scrubbed = re.sub(r"\b[A-Za-z]{2,5}[\s._-]*\d{3,5}[A-Za-z]?\b", " ", scrubbed)
+    scrubbed = re.sub(r"\b(?:19|20)\d{2}\b", " ", scrubbed)
+    m_num = re.search(r"\b0*(\d{1,2})\b", re.sub(r"[._-]+", " ", scrubbed))
     if m_num:
         return int(m_num.group(1))
     return None
@@ -764,11 +819,27 @@ def build_clean_filename(
     )
 
     base_title = topic_title.strip() or extracted_doc_title.strip() or Path(original_filename).stem
+    # Detect ISO date (e.g. 2026-09-23) when no lecture/tutorial sequence number exists
+    iso_date_tag = ""
+    if num is None:
+        dm = _ISO_DATE_RE.search(base_title) or _ISO_DATE_RE.search(original_filename or "")
+        if dm:
+            iso_date_tag = f"{dm.group(1)}-{int(dm.group(2)):02d}-{int(dm.group(3)):02d}"
+            base_title = _ISO_DATE_RE.sub(" ", base_title)
+
+    # Strip redundant leading course code (e.g. "CVG5175.Chalkboard" -> "Chalkboard") when other words remain
+    no_code = re.sub(r"^[A-Za-z]{2,5}[\s._-]*\d{3,5}[A-Za-z]?[\s._-]+", "", base_title).strip()
+    if no_code:
+        base_title = no_code
+
+    # Replace internal dots with spaces so "CVG5175.Chalkboard.2026-09-23" becomes clean hyphenated words
+    base_title = re.sub(r"\.+", " ", base_title).strip()
+
     # Strip redundant leading category label + number without eating normal words like Activity or AI
     cleaned_title = re.sub(
-        r"^(?:(?:lecture|lec|tutorial|tut|lab|assignment|homework|hw|reading|review|week|module)\b"
-        r"|(?:l|t|a|r|rev)(?=\s*\d|\s*[:\-_.]))"
-        r"(?:\s*0*\d{1,3})?\s*[:\-_.\s]*",
+        r"^(?:(?:lecture|lesson|lec|tutorial|tut|lab|assignment|homework|hw|reading|review|week|module)(?=$|[\s._:\-\d])"
+        r"|(?:l|t|a|r|rev)(?=[\s._-]*\d|[\s._-]*[:\-_.]))"
+        r"(?:[\s._-]*0*\d{1,3})?[\s:.\-_]*",
         "",
         base_title,
         flags=re.IGNORECASE,
@@ -779,6 +850,8 @@ def build_clean_filename(
     stem_slug = sanitize_windows_segment(cleaned_title, fallback="material")
     if num is not None:
         tag = f"{prefix}{num:02d}"
+    elif iso_date_tag:
+        tag = f"{prefix}_{iso_date_tag}"
     else:
         tag = prefix
     return sanitize_windows_filename(f"{tag}_{stem_slug}{ext}")

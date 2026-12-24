@@ -98,6 +98,8 @@ async function getConfig() {
     pairToken: "",
     port: DEFAULT_PORT,
     autoSortEnabled: false,
+    cleanupExplicitSync: true,
+    cleanupNativeDownload: false,
     customOrigins: [],
     syncHistory: [],
   });
@@ -106,9 +108,31 @@ async function getConfig() {
     pairToken: String(data.pairToken || "").trim(),
     port: Number.isInteger(portNum) && portNum >= 1024 && portNum <= 65535 ? portNum : DEFAULT_PORT,
     autoSortEnabled: Boolean(data.autoSortEnabled),
+    cleanupExplicitSync: data.cleanupExplicitSync !== false,
+    cleanupNativeDownload: Boolean(data.cleanupNativeDownload),
     customOrigins: Array.isArray(data.customOrigins) ? data.customOrigins : [],
     syncHistory: Array.isArray(data.syncHistory) ? data.syncHistory : [],
   };
+}
+
+async function cleanupSyncedDownload(downloadId) {
+  let removed = false;
+  try {
+    if (chrome.downloads && typeof chrome.downloads.removeFile === "function") {
+      await chrome.downloads.removeFile(downloadId);
+      removed = true;
+    }
+  } catch {
+    // File may already be removed or locked; keep going safely.
+  }
+  try {
+    if (chrome.downloads && typeof chrome.downloads.erase === "function") {
+      await chrome.downloads.erase({ id: downloadId });
+    }
+  } catch {
+    // Ignore Chrome download history erase errors.
+  }
+  return removed;
 }
 
 async function appendHistory(entry) {
@@ -260,15 +284,23 @@ async function syncCompletedDownload(downloadId, meta) {
     }
 
     const shortName = item.filename.split(/[\\/]/).pop() || item.filename;
+    const isExplicit = Boolean(meta && meta.explicit);
+    const shouldCleanup = isExplicit ? cfg.cleanupExplicitSync : cfg.cleanupNativeDownload;
+    let cleaned = false;
+    if (shouldCleanup) {
+      cleaned = await cleanupSyncedDownload(downloadId);
+    }
+    const cleanSuffix = cleaned ? " (removed from Downloads)" : "";
+
     if (data.status === "duplicate_skipped") {
-      const msg = `Already synced (SHA-256 duplicate): ${shortName}`;
+      const msg = `Already synced (SHA-256 duplicate): ${shortName}${cleanSuffix}`;
       await setBadge("DUP", "#6B7280");
       await notifyUser("BSS Duplicate Skipped", msg);
       await sendTabToast(meta.tabId, msg, "ok");
       await appendHistory({ status: "duplicate_skipped", filename: shortName, course: data.course_code || "", message: msg });
     } else {
       const dest = data.category ? `${data.course_code || "course"}/${data.category}` : (data.course_code || "Study Panel");
-      const msg = `Synced ${shortName} to ${dest}.`;
+      const msg = `Synced ${shortName} to ${dest}.${cleanSuffix}`;
       await setBadge("OK", "#22C55E");
       await notifyUser("Synced to BSS", msg);
       await sendTabToast(meta.tabId, msg, "ok");

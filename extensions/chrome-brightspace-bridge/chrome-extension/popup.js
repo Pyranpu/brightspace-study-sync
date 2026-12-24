@@ -8,11 +8,25 @@ const tokenInput = document.getElementById("token-input");
 const portInput = document.getElementById("port-input");
 const saveTestBtn = document.getElementById("save-test-btn");
 const autoSortToggle = document.getElementById("auto-sort-toggle");
+const cleanupExplicitToggle = document.getElementById("cleanup-explicit-toggle");
+const cleanupNativeToggle = document.getElementById("cleanup-native-toggle");
 const enableDomainBtn = document.getElementById("enable-domain-btn");
 const domainMsg = document.getElementById("domain-msg");
 const historyList = document.getElementById("history-list");
+const welcomeGuide = document.getElementById("welcome-guide");
+const guideToggleBtn = document.getElementById("guide-toggle-btn");
+const dismissGuideBtn = document.getElementById("dismiss-guide-btn");
 
 let activeTabOrigin = "";
+
+function setGuideVisible(visible) {
+  if (!welcomeGuide || !guideToggleBtn) {
+    return;
+  }
+  welcomeGuide.classList.toggle("hidden", !visible);
+  guideToggleBtn.setAttribute("aria-expanded", visible ? "true" : "false");
+  guideToggleBtn.textContent = visible ? "Hide" : "Guide";
+}
 
 function setStatus(label, tone, detail) {
   statusPill.textContent = label;
@@ -63,11 +77,21 @@ async function init() {
     pairToken: "",
     port: DEFAULT_PORT,
     autoSortEnabled: false,
+    cleanupExplicitSync: true,
+    cleanupNativeDownload: false,
+    welcomeDismissed: false,
     syncHistory: [],
   });
   tokenInput.value = data.pairToken || "";
   portInput.value = String(data.port || DEFAULT_PORT);
   autoSortToggle.checked = Boolean(data.autoSortEnabled);
+  if (cleanupExplicitToggle) {
+    cleanupExplicitToggle.checked = data.cleanupExplicitSync !== false;
+  }
+  if (cleanupNativeToggle) {
+    cleanupNativeToggle.checked = Boolean(data.cleanupNativeDownload);
+  }
+  setGuideVisible(!data.welcomeDismissed);
   renderHistory(data.syncHistory);
 
   // Pre-compute active tab origin so click handler can invoke chrome.permissions.request synchronously.
@@ -90,6 +114,20 @@ async function init() {
   }
 }
 
+if (guideToggleBtn) {
+  guideToggleBtn.addEventListener("click", () => {
+    const isHidden = welcomeGuide && welcomeGuide.classList.contains("hidden");
+    setGuideVisible(Boolean(isHidden));
+  });
+}
+
+if (dismissGuideBtn) {
+  dismissGuideBtn.addEventListener("click", async () => {
+    setGuideVisible(false);
+    await chrome.storage.local.set({ welcomeDismissed: true });
+  });
+}
+
 saveTestBtn.addEventListener("click", async () => {
   const pairToken = tokenInput.value.trim();
   const parsedPort = Number(portInput.value);
@@ -106,6 +144,18 @@ saveTestBtn.addEventListener("click", async () => {
 autoSortToggle.addEventListener("change", async () => {
   await chrome.storage.local.set({ autoSortEnabled: Boolean(autoSortToggle.checked) });
 });
+
+if (cleanupExplicitToggle) {
+  cleanupExplicitToggle.addEventListener("change", async () => {
+    await chrome.storage.local.set({ cleanupExplicitSync: Boolean(cleanupExplicitToggle.checked) });
+  });
+}
+
+if (cleanupNativeToggle) {
+  cleanupNativeToggle.addEventListener("change", async () => {
+    await chrome.storage.local.set({ cleanupNativeDownload: Boolean(cleanupNativeToggle.checked) });
+  });
+}
 
 enableDomainBtn.addEventListener("click", () => {
   if (!activeTabOrigin || !activeTabOrigin.startsWith("https://")) {

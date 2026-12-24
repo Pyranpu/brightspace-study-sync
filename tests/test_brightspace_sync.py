@@ -786,6 +786,52 @@ class CourseSyncTests(unittest.TestCase):
             "INFO_Mid-Term-Guidelines-Instructions.docx",
         )
 
+    def test_smart_classification_and_dated_board_renaming(self) -> None:
+        self.assertEqual(
+            course_sync.classify_material("", "CVG5175.Chalkboard.2026-09-23", "", "CVG5175.Chalkboard.2026-09-23.pdf"),
+            "01-Lectures",
+        )
+        self.assertEqual(
+            course_sync.classify_material("", "CVG5175.Workboard.2026-10-14", "", "CVG5175.Workboard.2026-10-14.xlsm"),
+            "01-Lectures",
+        )
+        self.assertEqual(
+            course_sync.classify_material("", "Table of Contents", "", "Table of Contents.html"),
+            "00-Course-Info",
+        )
+        self.assertEqual(
+            course_sync.classify_material("", "sand_dam", "", "sand_dam.csv"),
+            "02-Tutorials-Labs",
+        )
+        self.assertEqual(
+            course_sync.classify_material("", "Sand_Dam", "", "Sand_Dam.gsz"),
+            "02-Tutorials-Labs",
+        )
+        self.assertEqual(
+            course_sync.classify_material("", "VBA_IteratingSpreadsheet", "", "VBA_IteratingSpreadsheet.bas"),
+            "02-Tutorials-Labs",
+        )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "01-Lectures",
+                "CVG5175.Chalkboard.2026-09-23",
+                "",
+                "CVG5175.Chalkboard.2026-09-23.pdf",
+                "",
+            ),
+            "L_2026-09-23_Chalkboard.pdf",
+        )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "01-Lectures",
+                "Lesson_04_FDM.2025",
+                "",
+                "Lesson_04_FDM.2025.pdf",
+                "",
+            ),
+            "L04_FDM-2025.pdf",
+        )
+
     def test_v030_contentservice_bundle_preservation_drive_guard_and_two_way_nlm(self) -> None:
         course_dir = self._init_course("NLM300")
         cfg_path = course_dir / "course_config.json"
