@@ -923,7 +923,7 @@ class StudyPanelMcpTests(unittest.TestCase):
                         health = json.loads(resp.read().decode("utf-8"))
                     self.assertTrue(health["ok"])
                     self.assertEqual(health["mode"], "standalone")
-                    self.assertEqual(health["version"], "0.7.2")
+                    self.assertEqual(health["version"], "0.7.3")
 
                     # Reject missing token
                     req_no_tok = urllib.request.Request(
@@ -1178,6 +1178,47 @@ class StudyPanelMcpTests(unittest.TestCase):
                 spm._smart_compile_stem(tmp_upload, ""),
                 "Permafrost_Pipelines_Slopes",
             )
+
+
+    def test_extensions_state_toggle_and_dynamic_tool_call(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cdir = root / "EXT101"
+            cdir.mkdir()
+            (cdir / "course_config.json").write_text(
+                json.dumps({"course_code": "EXT101", "course_title": "Extensions Test"}),
+                encoding="utf-8",
+            )
+            (cdir / "manifest.json").write_text(json.dumps({"items": {}}), encoding="utf-8")
+            state = spm.build_state(course_dir=str(cdir), courses_root=str(root))
+            ids = {e["id"] for e in state["extensions"]}
+            self.assertTrue({"anki", "claude-code", "dev-pipeline", "notion-hub", "research", "study-compilers", "style-linter"}.issubset(ids))
+
+            listed = spm.handle_request({
+                "jsonrpc": "2.0",
+                "id": 901,
+                "method": "tools/call",
+                "params": {"name": "app_list_extensions", "arguments": {"course_dir": str(cdir)}},
+            })["result"]["structuredContent"]
+            self.assertTrue(listed["ok"])
+
+            toggled = spm.handle_request({
+                "jsonrpc": "2.0",
+                "id": 902,
+                "method": "tools/call",
+                "params": {"name": "app_toggle_extension", "arguments": {"ext_id": "anki", "enabled": False, "course_dir": str(cdir)}},
+            })["result"]["structuredContent"]
+            anki_entry = next(e for e in toggled["extensions"] if e["id"] == "anki")
+            self.assertFalse(anki_entry["enabled"])
+
+            lint_res = spm.handle_request({
+                "jsonrpc": "2.0",
+                "id": 903,
+                "method": "tools/call",
+                "params": {"name": "ext_style_lint", "arguments": {"text": "We must delve into this topic."}},
+            })["result"]["structuredContent"]
+            self.assertIn("style_score", lint_res)
+            self.assertGreaterEqual(lint_res["findings_count"], 1)
 
 
 if __name__ == "__main__":

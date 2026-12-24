@@ -749,3 +749,46 @@ export function buildStudioCommandPreview({
   const url = notebookUrl || "(create or configure notebook first)";
   return `Run notebook-studio for ${code}${dir ? ` at "${dir}"` : ""} using notebook ${url} with options: ${extras}. Save outputs under notes/study-sets/ and refresh Study Sources so I can view them in the sidebar.`;
 }
+
+export function formatExtensionTierLabel(tier) {
+  const key = String(tier || "").trim().toLowerCase();
+  if (key === "first_party") return "Official";
+  if (key === "dev_optional") return "Dev";
+  return "Community";
+}
+
+export function collectEnabledExtensionCards(extensions, slot = null) {
+  if (!Array.isArray(extensions)) return [];
+  const wantedSlot = slot ? String(slot).trim().toLowerCase() : null;
+  const out = [];
+  for (const ext of extensions) {
+    if (!ext || !ext.enabled || ext.valid === false) continue;
+    const cards = Array.isArray(ext.panel_cards) ? ext.panel_cards : [];
+    for (const card of cards) {
+      if (!card || typeof card !== "object" || !card.title) continue;
+      const cardSlot = String(card.slot || "launcher").trim().toLowerCase();
+      if (wantedSlot && cardSlot !== wantedSlot) continue;
+      out.push({
+        ...card,
+        slot: cardSlot,
+        extension_id: String(ext.id || ""),
+        extension_name: String(ext.name || ext.id || ""),
+        tier: String(ext.tier || "community"),
+      });
+    }
+  }
+  return out;
+}
+
+export function formatStyleFindingPreview(findings, limit = 6) {
+  if (!Array.isArray(findings) || !findings.length) return [];
+  const maxItems = Math.max(1, Math.min(25, Number(limit) || 6));
+  return findings.slice(0, maxItems).map((item) => {
+    const lineNum = Number(item?.line || 0);
+    const loc = lineNum > 0 ? `L${lineNum}` : "Doc";
+    const rule = String(item?.rule || "style_flag").trim();
+    const suggestion = String(item?.suggestion || "").trim();
+    const quote = String(item?.quote || "").trim().slice(0, 120);
+    return { loc, rule, suggestion, quote };
+  });
+}

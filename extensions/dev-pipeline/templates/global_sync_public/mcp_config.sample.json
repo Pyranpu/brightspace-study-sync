@@ -1,0 +1,46 @@
+{
+  "mcpServers": {
+    "gws-drive": {
+      "serverUrl": "https://www.googleapis.com/mcp/v1/drive",
+      "oauth": {
+        "clientId": "YOUR_GOOGLE_CLIENT_ID",
+        "clientSecret": "YOUR_GOOGLE_CLIENT_SECRET"
+      },
+      "disabledTools": [
+        "create_file",
+        "upload_file_revision",
+        "trash_file"
+      ]
+    },
+    "gws-docs": {
+      "serverUrl": "https://www.googleapis.com/mcp/v1/docs",
+      "oauth": {
+        "clientId": "YOUR_GOOGLE_CLIENT_ID",
+        "clientSecret": "YOUR_GOOGLE_CLIENT_SECRET"
+      }
+    },
+    "gws-sheets": {
+      "serverUrl": "https://www.googleapis.com/mcp/v1/sheets",
+      "oauth": {
+        "clientId": "YOUR_GOOGLE_CLIENT_ID",
+        "clientSecret": "YOUR_GOOGLE_CLIENT_SECRET"
+      }
+    },
+    "gws-slides": {
+      "serverUrl": "https://www.googleapis.com/mcp/v1/slides",
+      "oauth": {
+        "clientId": "YOUR_GOOGLE_CLIENT_ID",
+        "clientSecret": "YOUR_GOOGLE_CLIENT_SECRET"
+      },
+      "disabled": true
+    },
+    "gws-calendar": {
+      "serverUrl": "https://www.googleapis.com/mcp/v1/calendar",
+      "oauth": {
+        "clientId": "YOUR_GOOGLE_CLIENT_ID",
+        "clientSecret": "YOUR_GOOGLE_CLIENT_SECRET"
+      },
+      "disabled": true
+    }
+  }
+}

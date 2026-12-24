@@ -67,6 +67,7 @@ from strictness import (  # noqa: E402
     set_strictness_level,
     validate_brick_response,
 )
+import extension_registry  # noqa: E402
 import ui_style  # noqa: E402
 
 
@@ -3629,6 +3630,32 @@ def cmd_setup_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_extensions(args: argparse.Namespace) -> int:
+    sub_argv = [args.ext_cmd]
+    if args.ext_cmd == "list":
+        if args.course_dir:
+            sub_argv.extend(["--course-dir", args.course_dir])
+        if getattr(args, "json", False):
+            sub_argv.append("--json")
+    elif args.ext_cmd == "validate":
+        sub_argv.append(args.path)
+        if getattr(args, "json", False):
+            sub_argv.append("--json")
+    elif args.ext_cmd == "validate-all":
+        if getattr(args, "json", False):
+            sub_argv.append("--json")
+    elif args.ext_cmd in ("enable", "disable"):
+        sub_argv.append(args.ext_id)
+        if args.course_dir:
+            sub_argv.extend(["--course-dir", args.course_dir])
+    elif args.ext_cmd == "run":
+        sub_argv.extend([args.ext_id, args.cmd_name])
+        fwd = list(args.args or [])
+        if fwd:
+            sub_argv.extend(["--", *fwd])
+    return extension_registry.main(sub_argv)
+
+
 def build_parser() -> argparse.ArgumentParser:
     style_parent = argparse.ArgumentParser(add_help=False)
     style_parent.add_argument("--style", default=argparse.SUPPRESS, choices=sorted(ui_style.PRESETS), help="Style preset override.")
@@ -3853,6 +3880,27 @@ def build_parser() -> argparse.ArgumentParser:
     sp_preset.add_argument("--workspace", action="store_true", help="Target workspace .brightspace-sync/style.json.")
     sp_preset.add_argument("--workspace-dir", default="", help="Optional workspace directory.")
 
+    p_ext = sub.add_parser("extensions", help="Manage declarative BSS extensions.")
+    ext_sub = p_ext.add_subparsers(dest="ext_cmd", required=True)
+    p_elist = ext_sub.add_parser("list", help="List discovered extensions.")
+    p_elist.add_argument("--course-dir", default="", help="Optional course directory for overrides.")
+    p_elist.add_argument("--json", action="store_true", help="Emit JSON output.")
+    p_eval = ext_sub.add_parser("validate", help="Validate an extension directory.")
+    p_eval.add_argument("path", help="Path to extension directory.")
+    p_eval.add_argument("--json", action="store_true", help="Emit JSON output.")
+    p_evall = ext_sub.add_parser("validate-all", help="Validate all discovered extensions.")
+    p_evall.add_argument("--json", action="store_true", help="Emit JSON output.")
+    p_een = ext_sub.add_parser("enable", help="Enable an extension by id.")
+    p_een.add_argument("ext_id", help="Extension id.")
+    p_een.add_argument("--course-dir", default="", help="Optional course directory override.")
+    p_edis = ext_sub.add_parser("disable", help="Disable an extension by id.")
+    p_edis.add_argument("ext_id", help="Extension id.")
+    p_edis.add_argument("--course-dir", default="", help="Optional course directory override.")
+    p_erun = ext_sub.add_parser("run", help="Run a CLI command declared by an enabled extension.")
+    p_erun.add_argument("ext_id", help="Extension id.")
+    p_erun.add_argument("cmd_name", help="Declared CLI command name.")
+    p_erun.add_argument("args", nargs=argparse.REMAINDER, help="Arguments forwarded after --.")
+
     return parser
 
 
@@ -3886,6 +3934,7 @@ def main(argv: list[str] | None = None) -> int:
         "sync": cmd_sync,
         "setup-check": cmd_setup_check,
         "style": cmd_style,
+        "extensions": cmd_extensions,
     }
     handler = handlers.get(args.command)
     return handler(args) if handler else 1

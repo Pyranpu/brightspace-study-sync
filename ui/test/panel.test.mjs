@@ -15,6 +15,7 @@ import {
   applyPanelStyle,
   buildStudioCommandPreview,
   buildStudioPresetPrompt,
+  collectEnabledExtensionCards,
   contrastRatio,
   countSourcesByLocation,
   deriveAccessibleAccentTokens,
@@ -25,7 +26,9 @@ import {
   evaluateAf3TrustBar,
   evaluateStyleMatch,
   extractCourseSemester,
+  formatExtensionTierLabel,
   formatPinContext,
+  formatStyleFindingPreview,
   isEligiblePrimary,
   itemCategory,
   matchesLocationMode,
@@ -482,5 +485,51 @@ test("BSS-039 location counts, Customize Modules, host mode clarity, and Course 
     "ws-chevron",
   ]) {
     assert.ok(raw.includes(id), `Missing BSS-039 UI hook in dist/panel.html: ${id}`);
+  }
+});
+
+test("v0.7.3 extension helpers, findings preview, and dist HTML hooks", () => {
+  assert.equal(formatExtensionTierLabel("first_party"), "Official");
+  assert.equal(formatExtensionTierLabel("dev_optional"), "Dev");
+  assert.equal(formatExtensionTierLabel("community"), "Community");
+
+  const cards = collectEnabledExtensionCards([
+    {
+      id: "alpha",
+      name: "Alpha",
+      tier: "first_party",
+      enabled: true,
+      valid: true,
+      panel_cards: [{ id: "c1", title: "Alpha Card", slot: "launcher", actions: [] }],
+    },
+    {
+      id: "beta",
+      name: "Beta",
+      tier: "community",
+      enabled: false,
+      valid: true,
+      panel_cards: [{ id: "c2", title: "Hidden Card", slot: "launcher", actions: [] }],
+    },
+  ], "launcher");
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].extension_id, "alpha");
+  assert.equal(cards[0].title, "Alpha Card");
+
+  const preview = formatStyleFindingPreview([
+    { line: 4, rule: "banned_phrase", suggestion: "Simplify wording.", quote: "Let us delve into this." },
+  ]);
+  assert.equal(preview[0].loc, "L4");
+  assert.equal(preview[0].rule, "banned_phrase");
+
+  const raw = fs.readFileSync(distHtmlPath, "utf8");
+  for (const id of [
+    "extensions-manager",
+    "extensions-list",
+    "extension-cards-wrap",
+    "extension-cards-grid",
+    "style-findings-details",
+    "style-findings-list",
+  ]) {
+    assert.ok(raw.includes(id), `Missing v0.7.3 UI hook in dist/panel.html: ${id}`);
   }
 });

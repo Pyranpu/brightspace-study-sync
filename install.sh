@@ -275,6 +275,7 @@ fi
 if [ "${TARGET}" = "claude" ] || [ "${TARGET}" = "both" ]; then
   install_repo_to_dir "${CLAUDE_PLUGIN_DIR}"
   "${PY_CMD}" - "${CLAUDE_PLUGIN_DIR}" "${HOME}/.claude" "${PY_CMD}" <<'EOF'
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -286,7 +287,27 @@ plugin_posix = plugin_dir.as_posix()
 
 skills_dst = claude_user_dir / "skills"
 skills_dst.mkdir(parents=True, exist_ok=True)
-for skill_root in (plugin_dir / "skills", plugin_dir / "extensions" / "claude-code" / "skills"):
+skill_roots = [plugin_dir / "skills"]
+ext_root = plugin_dir / "extensions"
+if ext_root.is_dir():
+    for ext_dir in sorted(ext_root.iterdir()):
+        if not ext_dir.is_dir() or ext_dir.name.startswith("_"):
+            continue
+        ext_skills = ext_dir / "skills"
+        if not ext_skills.is_dir():
+            continue
+        include_ext = True
+        ext_manifest = ext_dir / "extension.json"
+        if ext_manifest.is_file():
+            try:
+                m = json.loads(ext_manifest.read_text(encoding="utf-8"))
+                if m.get("default_enabled") is False:
+                    include_ext = False
+            except (OSError, ValueError):
+                pass
+        if include_ext:
+            skill_roots.append(ext_skills)
+for skill_root in skill_roots:
     if not skill_root.is_dir():
         continue
     for skill_dir in skill_root.iterdir():

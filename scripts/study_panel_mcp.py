@@ -51,23 +51,50 @@ from course_sync import (  # noqa: E402
     utc_now_iso,
     write_custom_instructions_file,
 )
-from gemini_refine import (  # noqa: E402
-    VALID_SESSION_MODES,
-    default_gemini_state,
+from workspace_detect import (  # noqa: E402
     detect_companion_plugins,
     detect_workspace_scope,
-    list_refinement_history,
-    load_gemini_state,
-    normalize_bare_triggers,
-    save_gemini_state,
 )
-import style_linter  # noqa: E402
+try:
+    from gemini_refine import (  # noqa: E402
+        VALID_SESSION_MODES,
+        default_gemini_state,
+        list_refinement_history,
+        load_gemini_state,
+        normalize_bare_triggers,
+        save_gemini_state,
+    )
+    _HAS_GEMINI_REFINE = True
+except ImportError:
+    _HAS_GEMINI_REFINE = False
+    VALID_SESSION_MODES = {"continue", "new"}
+
+    def default_gemini_state(ponytail_installed: bool | None = None) -> dict[str, Any]:
+        return {"status": "idle", "session_mode": "continue", "thread_url": "", "default_triggers": [], "last_prompt": "", "status_message": ""}
+
+    def list_refinement_history(target_dir: Path, limit: int = 5) -> list[dict[str, Any]]:
+        return []
+
+    def load_gemini_state(target_dir: Path, ponytail_installed: bool | None = None) -> dict[str, Any]:
+        return default_gemini_state(ponytail_installed=ponytail_installed)
+
+    def normalize_bare_triggers(triggers: list[str]) -> list[str]:
+        return list(triggers)
+
+    def save_gemini_state(target_dir: Path, updates: dict[str, Any]) -> dict[str, Any]:
+        return updates
+
+try:
+    import style_linter  # noqa: E402
+except ImportError:
+    style_linter = None  # type: ignore[assignment]
+import extension_registry  # noqa: E402
 import ui_style  # noqa: E402
 
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
 PANEL_HTML_PATH = SCRIPTS_DIR.parent / "ui" / "dist" / "panel.html"
 VALID_LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
-def _load_plugin_version(default: str = "0.7.2") -> str:
+def _load_plugin_version(default: str = "0.7.3") -> str:
     manifest_path = SCRIPTS_DIR.parent / "plugin.json"
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -386,6 +413,31 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "course_dir": {"type": "string"},
                 "target_folder": {"type": "string"},
                 "courses_root": {"type": "string"},
+            },
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_list_extensions",
+        "description": "List discovered bundled and community BSS extensions and their enabled state.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "course_dir": {"type": "string"},
+            },
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_toggle_extension",
+        "description": "Enable or disable a BSS extension globally or for a single course.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["ext_id", "enabled"],
+            "properties": {
+                "ext_id": {"type": "string"},
+                "enabled": {"type": "boolean"},
+                "course_dir": {"type": "string"},
             },
         },
         "_meta": {"ui": {"visibility": ["app"]}},
@@ -712,6 +764,41 @@ def discover_course_folders(
     return sorted(folders, key=lambda s: s.lower())
 
 
+def _compact_extensions_list(course_dir: Path | None = None) -> list[dict[str, Any]]:
+    try:
+        exts = extension_registry.discover_extensions(
+            repo_root=SCRIPTS_DIR.parent,
+            course_dir=course_dir,
+        )
+    except Exception:
+        return []
+    return [
+        {
+            "id": e["id"],
+            "name": e["name"],
+            "version": e["version"],
+            "description": e["description"],
+            "category": e["category"],
+            "tier": e["tier"],
+            "enabled": bool(e["enabled"]),
+            "valid": bool(e["valid"]),
+            "source_tier": e["source_tier"],
+            "panel_cards": e.get("panel_cards") or [],
+            "cli_commands": [
+                {"name": c.get("name", ""), "description": c.get("description", "")}
+                for c in (e.get("cli_commands") or [])
+                if isinstance(c, dict)
+            ],
+            "mcp_tools": [
+                {"name": t.get("name", ""), "description": t.get("description", "")}
+                for t in (e.get("mcp_tools") or [])
+                if isinstance(t, dict)
+            ],
+        }
+        for e in exts
+    ]
+
+
 def _panel_style_payload(resolved_style: dict[str, Any]) -> dict[str, Any]:
     panel_cfg = resolved_style.get("panel") or {}
     payload: dict[str, Any] = {
@@ -804,6 +891,7 @@ def build_state(
                 "density": resolved_style["density"],
                 "panel": _panel_style_payload(resolved_style),
             },
+            "extensions": _compact_extensions_list(None),
         }
 
     _persist_last_course_dir(selected)
@@ -867,7 +955,12 @@ def build_state(
             "density": resolved_style["density"],
             "panel": _panel_style_payload(resolved_style),
         },
-        "voice_card": style_linter.voice_card_summary(course_dir=selected),
+        "voice_card": (
+            style_linter.voice_card_summary(course_dir=selected)
+            if style_linter is not None
+            else {"active": False, "scope": "default", "summary": "Style linter extension disabled", "custom_banned_count": 0}
+        ),
+        "extensions": _compact_extensions_list(selected),
     }
 
 
@@ -1565,7 +1658,11 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
                 pass
         total_lines = max(1, skipped + flagged)
         af3_score = round(((total_lines - below) / total_lines) * 100) if flagged else 100
-        style_report = style_linter.lint_file(file_path, course_dir=course_dir)
+        style_report = (
+            style_linter.lint_file(file_path, course_dir=course_dir)
+            if style_linter is not None
+            else {"style_score": 100, "style_status": "ok", "findings_count": 0, "findings": [], "voice_card_active": False, "voice_card_scope": "default", "style_fix_prompt": ""}
+        )
         return _ok_result({
             "ok": True,
             "file_type": "md",
@@ -1594,7 +1691,11 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
         except ValueError:
             lint_data = {"compliant": lint_proc.returncode == 0, "violations": []}
         compliant = bool(lint_data.get("compliant", False))
-        style_report = style_linter.lint_file(file_path, course_dir=course_dir)
+        style_report = (
+            style_linter.lint_file(file_path, course_dir=course_dir)
+            if style_linter is not None
+            else {"style_score": 100, "style_status": "ok", "findings_count": 0, "findings": [], "voice_card_active": False, "voice_card_scope": "default", "style_fix_prompt": ""}
+        )
         return _ok_result({
             "ok": True,
             "file_type": "tex",
@@ -1633,39 +1734,38 @@ def _tool_app_anki_push(args: dict[str, Any]) -> dict[str, Any]:
     if not course_dir.is_dir():
         raise FileNotFoundError(f"Course directory not found: {course_dir}")
 
-    cards_raw = str(args.get("cards_path") or "").strip()
-    cards_path = Path(cards_raw).expanduser().resolve() if cards_raw else None
-    if cards_path is None:
-        study_sets_dir = course_dir / "notes" / "study-sets"
-        candidates = sorted(study_sets_dir.glob("*flashcard*.json")) + sorted(study_sets_dir.glob("*anki*.json"))
-        if not candidates:
-            candidates = sorted(study_sets_dir.glob("*.json"))
-        if not candidates:
-            raise FileNotFoundError("No flashcard JSON found under notes/study-sets/.")
-        cards_path = candidates[0]
+    try:
+        res = extension_registry.invoke_mcp_tool(
+            "ext_anki_push",
+            args,
+            repo_root=SCRIPTS_DIR.parent,
+            course_dir=course_dir,
+        )
+    except LookupError as exc:
+        raise ValueError(f"Anki extension is unavailable or disabled: {exc}") from exc
+    if isinstance(res, dict) and not res.get("ok", True):
+        err_type = res.get("error_type", "")
+        err_msg = str(res.get("error") or "Anki push failed.")
+        if err_type == "missing_cards":
+            raise FileNotFoundError(err_msg)
+        raise RuntimeError(err_msg)
+    return _ok_result(res if isinstance(res, dict) else {"ok": True, "result": res})
 
-    deck = str(args.get("deck") or course_dir.name or "Default").strip()
-    course_sync_py = SCRIPTS_DIR / "course_sync.py"
-    proc = subprocess.run(
-        [
-            sys.executable,
-            str(course_sync_py),
-            "anki",
-            "push",
-            "--course-dir",
-            str(course_dir),
-            "-i",
-            str(cards_path),
-            "--deck",
-            deck,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(proc.stderr.strip() or proc.stdout.strip() or "Anki push failed (is AnkiConnect running on 8765?)")
-    return _ok_result({"ok": True, "deck": deck, "cards_path": str(cards_path), "output": proc.stdout.strip()})
+
+def _tool_app_list_extensions(args: dict[str, Any]) -> dict[str, Any]:
+    cdir_raw = str(args.get("course_dir") or "").strip()
+    cdir = Path(cdir_raw).expanduser() if cdir_raw else None
+    return _ok_result({"ok": True, "extensions": _compact_extensions_list(cdir)})
+
+
+def _tool_app_toggle_extension(args: dict[str, Any]) -> dict[str, Any]:
+    ext_id = str(args.get("ext_id") or "").strip()
+    if not ext_id:
+        raise ValueError("ext_id is required.")
+    enabled = bool(args.get("enabled", False))
+    cdir_raw = str(args.get("course_dir") or "").strip() or None
+    extension_registry.set_extension_enabled(ext_id, enabled, course_dir=cdir_raw)
+    return _ok_result(build_state(course_dir=cdir_raw))
 
 
 def _tool_app_save_appearance(args: dict[str, Any]) -> dict[str, Any]:
@@ -1776,6 +1876,8 @@ TOOL_HANDLERS = {
     "app_save_appearance": _tool_app_save_appearance,
     "app_create_course_folder": _tool_app_create_course_folder,
     "app_move_course_folder": _tool_app_move_course_folder,
+    "app_list_extensions": _tool_app_list_extensions,
+    "app_toggle_extension": _tool_app_toggle_extension,
 }
 
 
@@ -1825,20 +1927,48 @@ def handle_request(msg: dict[str, Any]) -> dict[str, Any] | None:
         return _jsonrpc_result(req_id, {})
 
     if method == "tools/list":
-        return _jsonrpc_result(req_id, {"tools": TOOL_DEFINITIONS})
+        ext_tools = [
+            {
+                "name": t["name"],
+                "description": t.get("description", ""),
+                "inputSchema": t.get("inputSchema") or {"type": "object"},
+                "_meta": {"ui": {"visibility": ["app"]}},
+            }
+            for t in extension_registry.get_enabled_mcp_tools(repo_root=SCRIPTS_DIR.parent)
+            if t.get("name") and t["name"] not in TOOL_HANDLERS
+        ]
+        return _jsonrpc_result(req_id, {"tools": [*TOOL_DEFINITIONS, *ext_tools]})
 
     if method == "tools/call":
         name = params.get("name")
         args = params.get("arguments") or {}
-        handler = TOOL_HANDLERS.get(name)
-        if handler is None:
-            return _jsonrpc_error(req_id, -32602, f"Unknown tool: {name}")
         if not isinstance(args, dict):
             return _jsonrpc_error(req_id, -32602, "Tool arguments must be an object.")
+        handler = TOOL_HANDLERS.get(name)
+        if handler is None:
+            try:
+                ext_res = extension_registry.invoke_mcp_tool(
+                    str(name or ""),
+                    args,
+                    repo_root=SCRIPTS_DIR.parent,
+                    course_dir=args.get("course_dir") or None,
+                )
+                return _jsonrpc_result(req_id, _ok_result(ext_res if isinstance(ext_res, dict) else {"ok": True, "result": ext_res}))
+            except LookupError:
+                return _jsonrpc_error(req_id, -32602, f"Unknown tool: {name}")
+            except (ValueError, FileNotFoundError, OSError, RuntimeError) as exc:
+                return _jsonrpc_result(
+                    req_id,
+                    {
+                        "content": [{"type": "text", "text": str(exc)}],
+                        "structuredContent": {"error": str(exc)},
+                        "isError": True,
+                    },
+                )
         try:
             res = handler(args)
             return _jsonrpc_result(req_id, res)
-        except (ValueError, FileNotFoundError, OSError) as exc:
+        except (ValueError, FileNotFoundError, OSError, RuntimeError) as exc:
             return _jsonrpc_result(
                 req_id,
                 {
