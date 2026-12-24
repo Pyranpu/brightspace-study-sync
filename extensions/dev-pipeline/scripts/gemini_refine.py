@@ -46,7 +46,6 @@ try:
         utc_now_iso,
     )
     from workspace_detect import (  # noqa: E402
-        COMPANION_PLUGIN_DIRS,
         detect_companion_plugins,
         detect_workspace_scope,
     )
@@ -57,6 +56,8 @@ except ImportError as exc:
     ) from exc
 
 from pipeline_sync import (  # noqa: E402
+    WorkspaceBoundaryError,
+    check_workspace_boundary,
     load_pipeline_binding,
     load_pipeline_state,
 )
@@ -485,14 +486,33 @@ def try_copy_to_clipboard(text: str) -> bool:
     return False
 
 
-def _read_text_arg(text_arg: str | None, file_arg: str | None) -> str:
+def _guard_workspace(args: argparse.Namespace) -> Path:
+    return check_workspace_boundary(
+        Path(args.workspace),
+        active_root=Path.cwd(),
+        allow_outside=bool(getattr(args, "allow_outside_workspace", False)),
+    )
+
+
+def _read_text_arg(
+    text_arg: str | None,
+    file_arg: str | None,
+    *,
+    active_root: Path | None = None,
+    allow_outside: bool = False,
+) -> str:
     if file_arg:
-        return Path(file_arg).expanduser().read_text(encoding="utf-8", errors="replace")
+        target = check_workspace_boundary(
+            Path(file_arg),
+            active_root=active_root or Path.cwd(),
+            allow_outside=allow_outside,
+        )
+        return target.read_text(encoding="utf-8", errors="replace")
     return text_arg or ""
 
 
 def cmd_package(args: argparse.Namespace) -> int:
-    wdir = Path(args.workspace).expanduser().resolve()
+    wdir = _guard_workspace(args)
     state = load_gemini_state(wdir)
     mode_map = {"reuse": "continue", "fresh": "new"}
     raw_mode = mode_map.get(args.mode, args.mode) if args.mode else None
@@ -501,7 +521,12 @@ def cmd_package(args: argparse.Namespace) -> int:
         mode = "continue"
     active_thread = "" if mode == "new" else str(state.get("thread_url") or "")
 
-    agy_output = _read_text_arg(args.output_text, args.input_file)
+    agy_output = _read_text_arg(
+        args.output_text,
+        args.input_file,
+        active_root=wdir,
+        allow_outside=bool(getattr(args, "allow_outside_workspace", False)),
+    )
     triggers = args.triggers if args.triggers is not None else state.get("default_triggers")
     built = build_handoff_packet(
         comments=args.comments,
@@ -567,8 +592,13 @@ def cmd_package(args: argparse.Namespace) -> int:
 
 
 def cmd_record_response(args: argparse.Namespace) -> int:
-    wdir = Path(args.workspace).expanduser().resolve()
-    raw_resp = _read_text_arg(args.response_text, args.response_file)
+    wdir = _guard_workspace(args)
+    raw_resp = _read_text_arg(
+        args.response_text,
+        args.response_file,
+        active_root=wdir,
+        allow_outside=bool(getattr(args, "allow_outside_workspace", False)),
+    )
     if not raw_resp.strip():
         raise ValueError("Response text is empty.")
 
@@ -624,7 +654,7 @@ def cmd_record_response(args: argparse.Namespace) -> int:
 
 
 def cmd_set_status(args: argparse.Namespace) -> int:
-    wdir = Path(args.workspace).expanduser().resolve()
+    wdir = _guard_workspace(args)
     if args.status not in VALID_STATUSES:
         raise ValueError(f"Invalid status: {args.status!r}")
     updates: dict[str, Any] = {
@@ -644,7 +674,7 @@ def cmd_set_status(args: argparse.Namespace) -> int:
 
 
 def cmd_state(args: argparse.Namespace) -> int:
-    wdir = Path(args.workspace).expanduser().resolve()
+    wdir = _guard_workspace(args)
     state = load_gemini_state(wdir)
     history = list_refinement_history(wdir, limit=args.limit)
     print(json.dumps({"state": state, "history": history}, indent=2))
@@ -717,7 +747,7 @@ def build_gemini_sync_handoff(
 
 
 def cmd_gemini_sync(args: argparse.Namespace) -> int:
-    wdir = Path(args.workspace).expanduser().resolve()
+    wdir = _guard_workspace(args)
     result = build_gemini_sync_handoff(
         wdir,
         note=str(getattr(args, "note", "") or ""),
@@ -727,6 +757,15 @@ def cmd_gemini_sync(args: argparse.Namespace) -> int:
     out["copied_to_clipboard"] = copied
     print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0
+
+
+def _add_boundary_flag(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--allow-outside-workspace",
+        action="store_true",
+        default=False,
+        help="Allow targeting a workspace or file outside the current working directory.",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -746,6 +785,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pkg.add_argument("--context-label", default="", help="Optional label for snippet source")
     p_pkg.add_argument("--claude-fallback", action="store_true", help="Mark local fallback mode")
     p_pkg.add_argument("--copy", action="store_true", help="Best-effort copy packet to clipboard")
+    _add_boundary_flag(p_pkg)
     p_pkg.set_defaults(func=cmd_package)
 
     p_rec = sub.add_parser("record-response", help="Sanitize and save Gemini's returned prompt")
@@ -755,6 +795,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rec.add_argument("--response-file", default="", help="Optional file with raw response")
     p_rec.add_argument("--thread-url", default="", help="Active Gemini conversation URL")
     p_rec.add_argument("--status", default="prompt_ready", choices=sorted(VALID_STATUSES))
+    _add_boundary_flag(p_rec)
     p_rec.set_defaults(func=cmd_record_response)
 
     p_st = sub.add_parser("set-status", help="Update Gemini bridge status in workspace state")
@@ -763,17 +804,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--message", default="", help="Short status text")
     p_st.add_argument("--thread-url", default=None, help="Optional Gemini thread URL")
     p_st.add_argument("--mode", default=None, choices=sorted(set(VALID_SESSION_MODES) | {"reuse", "fresh"}))
+    _add_boundary_flag(p_st)
     p_st.set_defaults(func=cmd_set_status)
 
     p_get = sub.add_parser("state", help="Print current Gemini bridge state and history")
     p_get.add_argument("--workspace", "--workspace-dir", dest="workspace", default=".", help="Course or project workspace directory")
     p_get.add_argument("--limit", type=int, default=5)
+    _add_boundary_flag(p_get)
     p_get.set_defaults(func=cmd_state)
 
     p_gsync = sub.add_parser("gemini-sync", help="Write a Gemini sync handoff packet and latest_handoff.json")
     p_gsync.add_argument("--workspace", "--workspace-dir", dest="workspace", default=".", help="Course or project workspace directory")
     p_gsync.add_argument("--note", default="", help="Optional note for the handoff packet")
     p_gsync.add_argument("--copy", action="store_true", help="Best-effort copy handoff prompt to clipboard")
+    _add_boundary_flag(p_gsync)
     p_gsync.set_defaults(func=cmd_gemini_sync)
 
     return parser
@@ -782,7 +826,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except WorkspaceBoundaryError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

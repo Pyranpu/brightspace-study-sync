@@ -228,7 +228,7 @@ def resolve_polite_pool_email(
 
 def _user_agent(email: str | None = None) -> str:
     contact = resolve_polite_pool_email(email)
-    return f"BrightspaceStudySync/0.6.1 (mailto:{contact})"
+    return f"BrightspaceStudySync/0.7.5 (mailto:{contact})"
 
 
 def _http_get_json(
@@ -470,8 +470,7 @@ def validate_extensions_schema(
             if not isinstance(entry["path"], str) or not entry["path"].strip():
                 errors.append(f"{prefix}.path must be a non-empty string")
 
-        if not errors:
-            valid_providers.append(entry)
+        valid_providers.append(entry)
 
     return len(errors) == 0, errors, valid_providers if not errors else []
 
@@ -803,6 +802,7 @@ def resolve_pdf_candidates(
     sci_sources: list[dict[str, str]] | tuple[dict[str, str], ...] | None = None,
     include_placeholders: bool = False,
     timeout: int = 12,
+    failure_reasons: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Collect ordered candidate PDF URLs from OA, arXiv, local extensions, and the Sci source chain."""
     candidates: list[dict[str, Any]] = []
@@ -912,8 +912,9 @@ def resolve_pdf_candidates(
             OSError,
             json.JSONDecodeError,
             ValueError,
-        ):
-            pass
+        ) as exc:
+            if failure_reasons is not None:
+                failure_reasons.append(f"openalex_oa: {exc}")
 
     if doi and active_email:
         try:
@@ -932,8 +933,9 @@ def resolve_pdf_candidates(
             OSError,
             json.JSONDecodeError,
             ValueError,
-        ):
-            pass
+        ) as exc:
+            if failure_reasons is not None:
+                failure_reasons.append(f"unpaywall: {exc}")
 
     for src in active_sci_sources:
         src_name = str(src.get("name") or "Sci-Source")
@@ -1116,12 +1118,14 @@ def fetch_papers(
                 )
                 continue
 
+        failure_reasons: list[str] = []
         candidates = resolve_pdf_candidates(
             paper,
             email=resolved_email,
             offline=offline,
             extensions=active_extensions,
             timeout=timeout,
+            failure_reasons=failure_reasons,
         )
 
         if offline:
@@ -1156,7 +1160,6 @@ def fetch_papers(
             continue
 
         downloaded = False
-        failure_reasons: list[str] = []
         for cand in candidates:
             extra_headers, skip_reason = _resolve_provider_headers(cand)
             if skip_reason is not None:

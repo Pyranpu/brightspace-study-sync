@@ -46,9 +46,28 @@ def _slug(text: str, fallback: str = "report") -> str:
 
 
 def _http_get_json(url: str, *, timeout: int = 12) -> dict[str, Any]:
+    contact = "student@example.edu"
+    try:
+        from paper_fetch import resolve_polite_pool_email  # type: ignore[import-not-found]
+
+        resolved = resolve_polite_pool_email()
+        if resolved:
+            contact = resolved
+    except Exception:
+        try:
+            ext_scripts = Path(__file__).resolve().parent
+            if str(ext_scripts) not in sys.path:
+                sys.path.insert(0, str(ext_scripts))
+            import paper_fetch  # type: ignore[import-not-found]
+
+            resolved = paper_fetch.resolve_polite_pool_email()
+            if resolved:
+                contact = resolved
+        except Exception:
+            pass
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "BrightspaceStudySync/0.6.1 (mailto:student@example.edu)"},
+        headers={"User-Agent": f"BrightspaceStudySync/0.7.5 (mailto:{contact})"},
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))

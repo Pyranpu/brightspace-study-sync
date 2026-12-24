@@ -1853,6 +1853,18 @@ body.standalone-mode #pin-context-btn {
   word-break: break-word;
 }
 
+.extension-bridge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  margin-top: 6px;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+}
+
 .extensions-manager {
   display: flex;
   flex-direction: column;

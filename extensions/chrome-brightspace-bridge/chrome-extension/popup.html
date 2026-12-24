@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Brightspace Study Sync Bridge</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --accent: #1a73e8;
+      --ok: #15803d;
+      --warn: #b45309;
+      --err: #b91c1c;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111318;
+        --surface: #181b22;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --border: #2c3340;
+        --accent: #60a5fa;
+        --ok: #4ade80;
+        --warn: #fbbf24;
+        --err: #f87171;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 12px;
+      width: 320px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      font-size: 12px;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: var(--surface);
+    }
+    .pill.ok { color: var(--ok); border-color: var(--ok); }
+    .pill.warn { color: var(--warn); border-color: var(--warn); }
+    .pill.err { color: var(--err); border-color: var(--err); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 8px;
+    }
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    input[type="password"], input[type="number"] {
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12px;
+      margin-bottom: 8px;
+    }
+    .row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 0;
+      cursor: pointer;
+      color: var(--text);
+      font-weight: 500;
+    }
+    button {
+      cursor: pointer;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    button.full { width: 100%; }
+    .msg {
+      margin-top: 6px;
+      font-size: 11px;
+      color: var(--muted);
+      min-height: 14px;
+    }
+    .history-list {
+      margin: 6px 0 0;
+      padding: 0;
+      list-style: none;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+    .history-item {
+      padding: 4px 0;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .history-item strong { color: var(--text); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>BSS Brightspace Bridge</h1>
+    <span id="status-pill" class="pill">Checking...</span>
+  </header>
+
+  <section class="card">
+    <label for="token-input">Pair Token (from Settings -> Copy Pair Code)</label>
+    <input id="token-input" type="password" placeholder="Paste pair code here" autocomplete="off">
+    <label for="port-input">Loopback Port</label>
+    <input id="port-input" type="number" min="1024" max="65535" value="9495">
+    <div class="row">
+      <button id="save-test-btn" class="primary" type="button">Save &amp; Test</button>
+    </div>
+    <div id="status-msg" class="msg"></div>
+  </section>
+
+  <section class="card">
+    <label class="toggle-row" for="auto-sort-toggle">
+      <span>Auto-Sort Brightspace Downloads</span>
+      <input id="auto-sort-toggle" type="checkbox">
+    </label>
+  </section>
+
+  <section class="card">
+    <button id="enable-domain-btn" class="full" type="button">Enable on this Brightspace domain</button>
+    <div id="domain-msg" class="msg"></div>
+  </section>
+
+  <section class="card">
+    <label>Recent Sync History</label>
+    <ul id="history-list" class="history-list">
+      <li class="history-item">No synced files yet.</li>
+    </ul>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>

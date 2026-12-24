@@ -7,7 +7,6 @@ import argparse
 from difflib import SequenceMatcher
 import html
 from pathlib import Path
-import sys
 from typing import Any
 import xml.etree.ElementTree as ET
 import zipfile
@@ -21,10 +20,13 @@ def extract_docx_paragraphs(path: Path) -> list[str]:
     docx_path = Path(path)
     if not docx_path.exists():
         raise FileNotFoundError(f"File not found: {docx_path}")
-    with zipfile.ZipFile(docx_path, "r") as zf:
-        if "word/document.xml" not in zf.namelist():
-            raise ValueError(f"Invalid .docx (missing word/document.xml): {docx_path}")
-        root = ET.fromstring(zf.read("word/document.xml"))
+    try:
+        with zipfile.ZipFile(docx_path, "r") as zf:
+            if "word/document.xml" not in zf.namelist():
+                raise ValueError(f"Invalid .docx (missing word/document.xml): {docx_path}")
+            root = ET.fromstring(zf.read("word/document.xml"))
+    except (zipfile.BadZipFile, ET.ParseError) as exc:
+        raise ValueError(f"Corrupt or invalid .docx file '{docx_path}': {exc}") from exc
     paragraphs: list[str] = []
     for p_el in root.findall(".//w:body//w:p", WORD_NS):
         txt = "".join(t.text or "" for t in p_el.findall(".//w:t", WORD_NS))

@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -162,7 +163,17 @@ def save_json_atomic(path: Path, data: dict[str, Any]) -> None:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             json.dump(data, fh, indent=2, ensure_ascii=False)
             fh.write("\n")
-        os.replace(tmp_path, target)
+        last_err: PermissionError | None = None
+        for attempt in range(5):
+            try:
+                os.replace(tmp_path, target)
+                last_err = None
+                break
+            except PermissionError as exc:
+                last_err = exc
+                time.sleep(0.01 * (attempt + 1))
+        if last_err is not None:
+            raise last_err
     except Exception:
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
@@ -3403,6 +3414,8 @@ def cmd_sync(args: argparse.Namespace) -> int:
             parts = [p for p in raw_name.split("/") if p]
             if raw_name.startswith("/") or ".." in parts or (parts and ":" in parts[0]):
                 raise ValueError(f"Unsafe zip entry path: {member.filename}")
+            if stat.S_ISLNK((member.external_attr >> 16) & 0o170000):
+                raise ValueError(f"Unsafe zip symlink entry: {member.filename}")
             target = (extract_root / raw_name).resolve()
             if not target.is_relative_to(extract_root):
                 raise ValueError(f"Zip entry escapes extract_dir: {member.filename}")

@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -60,6 +61,12 @@ _LATEX_SKIP_ENVS: frozenset[str] = frozenset(
         "equation*",
         "align",
         "align*",
+        "gather",
+        "gather*",
+        "multline",
+        "multline*",
+        "eqnarray",
+        "eqnarray*",
         "verbatim",
         "lstlisting",
         "tikzpicture",
@@ -73,13 +80,14 @@ _LATEX_BEGIN_ENV_RE = re.compile(
 _LATEX_REF_CMD_RE = re.compile(
     r"\\(?:cite[pt]?|eqref|pageref|ref|label)(?:\s*\[[^\]]*\]){0,2}\s*\{[^{}]*\}"
 )
+_LATEX_VERB_RE = re.compile(r"\\verb\*?(.)(?:(?!\1).)*\1")
 _TEX_INLINE_FORMAT_CMDS: tuple[str, ...] = ("textbf", "textit", "emph", "underline")
 _TEX_INLINE_CMD_RE = re.compile(
     r"\\(?:" + "|".join(_TEX_INLINE_FORMAT_CMDS) + r")\s*\{"
 )
 
-_DISPLAY_MATH_RE = re.compile(r"\$\$.*?\$\$", re.DOTALL)
-_INLINE_MATH_RE = re.compile(r"\$[^$\n]+\$")
+_DISPLAY_MATH_RE = re.compile(r"(?<!\\)\$\$.*?(?<!\\)\$\$", re.DOTALL)
+_INLINE_MATH_RE = re.compile(r"(?<!\\)\$(?:\\.|[^$\\\n])+(?<!\\)\$")
 _INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 _LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 _NUMERIC_EN_DASH_RE = re.compile(rf"(?<=\d)\s*{EN_DASH}\s*(?=\d)")
@@ -207,6 +215,7 @@ def _sanitize_lines(text: str) -> list[tuple[int, str]]:
         tex_clean, skip_tex_env = _strip_tex_environments_from_line(raw_line, skip_tex_env)
         if not tex_clean.strip():
             continue
+        tex_clean = _LATEX_VERB_RE.sub(" ", tex_clean)
         tex_clean = _LATEX_REF_CMD_RE.sub(" ", tex_clean)
         tex_clean = _unwrap_tex_inline_commands(tex_clean)
         cleaned_lines.append((lineno, tex_clean))
@@ -571,6 +580,18 @@ def lint_file(
     )
 
 
+def _resolve_allowed_lint_roots(course_dir: str | Path | None = None) -> list[Path]:
+    """Return resolved safe root directories permitted for mcp_lint_style(file_path=...)."""
+    roots: list[Path] = []
+    if course_dir:
+        roots.append(Path(course_dir).expanduser().resolve())
+    env_courses = os.environ.get("BRIGHTSPACE_COURSES_ROOT", "").strip()
+    if env_courses:
+        roots.append(Path(env_courses).expanduser().resolve())
+    roots.append(Path.cwd().resolve())
+    return roots
+
+
 def mcp_lint_style(args: dict[str, Any]) -> dict[str, Any]:
     """MCP extension tool handler supporting inline text or file_path."""
     if not isinstance(args, dict):
@@ -581,6 +602,11 @@ def mcp_lint_style(args: dict[str, Any]) -> dict[str, Any]:
 
     if file_raw:
         target = Path(file_raw).expanduser().resolve()
+        allowed_roots = _resolve_allowed_lint_roots(course_dir)
+        if not any(target.is_relative_to(root) for root in allowed_roots):
+            raise PermissionError(
+                f"file_path '{target}' is outside allowed safe roots."
+            )
         if not target.is_file():
             raise FileNotFoundError(f"File not found: {target}")
         return lint_file(target, course_dir=course_dir, voice_card_path=voice_card_path)

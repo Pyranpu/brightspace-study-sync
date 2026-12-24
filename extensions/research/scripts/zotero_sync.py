@@ -106,7 +106,7 @@ def fetch_zotero_items(
     encoded = urllib.parse.urlencode(query_params)
     clean_col = collection_key.strip()
     if clean_col:
-        path = f"/users/0/collections/{urllib.parse.quote(clean_col)}/items"
+        path = f"/users/0/collections/{urllib.parse.quote(clean_col, safe='')}/items"
     else:
         path = "/users/0/items"
     url = f"{base}{path}?{encoded}"
@@ -215,7 +215,10 @@ def load_csl_json(
 ) -> list[dict[str, Any]]:
     """Load and optionally filter items from a local CSL-JSON drop file."""
     path = Path(csl_json_path)
-    raw = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Failed to read CSL-JSON file '{path}': {exc}") from exc
     if isinstance(raw, dict):
         raw_items = raw.get("items") or []
     elif isinstance(raw, list):
@@ -262,7 +265,18 @@ def query_items_with_fallback(
         if csl_json_path is not None:
             fallback_path = Path(csl_json_path)
             if fallback_path.exists():
-                items = load_csl_json(fallback_path, query=query)
+                try:
+                    items = load_csl_json(fallback_path, query=query)
+                except ValueError as fb_exc:
+                    return {
+                        "source": "offline_unavailable",
+                        "offline": True,
+                        "endpoint": validated_endpoint,
+                        "fallback_path": str(fallback_path),
+                        "error": f"{err_msg}; fallback error: {fb_exc}",
+                        "count": 0,
+                        "items": [],
+                    }
                 return {
                     "source": "csl_json_fallback",
                     "offline": True,

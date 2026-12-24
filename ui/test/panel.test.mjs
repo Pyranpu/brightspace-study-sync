@@ -379,10 +379,10 @@ test("v0.7.2 standalone browser mode adapter, ZIP import, theme toggle, and SEP-
 });
 
 test("BSS-038 WCAG AA accent contrast, density layout, ribbon customization, and appearance hooks", () => {
-  const darkTokens = deriveAccessibleAccentTokens("#8F001A", "dark");
+  const darkTokens = deriveAccessibleAccentTokens("#8B1E3F", "dark");
   assert.ok(
     contrastRatio(darkTokens.fgHex, "#16181D") >= 4.5,
-    `Expected dark-mode fg contrast >= 4.5 for #8F001A, got ${contrastRatio(darkTokens.fgHex, "#16181D")}`,
+    `Expected dark-mode fg contrast >= 4.5 for #8B1E3F, got ${contrastRatio(darkTokens.fgHex, "#16181D")}`,
   );
   const lightTokens = deriveAccessibleAccentTokens("#38BDF8", "light");
   assert.ok(

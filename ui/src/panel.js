@@ -204,6 +204,10 @@ const els = {
   styleFindingsSummary: $("style-findings-summary"),
   styleFindingsList: $("style-findings-list"),
   copyStyleFixBtn: $("copy-style-fix-btn"),
+  extensionBridgeRow: $("extension-bridge-row"),
+  extensionBridgeStatus: $("extension-bridge-status"),
+  extensionBridgeHint: $("extension-bridge-hint"),
+  copyPairCodeBtn: $("copy-pair-code-btn"),
   extensionsManager: $("extensions-manager"),
   extensionsCount: $("extensions-count"),
   extensionsList: $("extensions-list"),
@@ -1313,6 +1317,24 @@ function renderStyleMatchBar(report = null) {
   }
 }
 
+function renderExtensionBridge(state) {
+  const bridge = state?.extension_bridge;
+  if (!els.extensionBridgeRow) return;
+  if (!bridge || typeof bridge !== "object") {
+    els.extensionBridgeRow.classList.add("hidden");
+    return;
+  }
+  els.extensionBridgeRow.classList.remove("hidden");
+  const port = Number(bridge.port) || 9495;
+  const hint = bridge.paired_token_hint ? ` (${bridge.paired_token_hint})` : "";
+  if (els.extensionBridgeStatus) {
+    els.extensionBridgeStatus.textContent = `Ready :${port}`;
+  }
+  if (els.extensionBridgeHint) {
+    els.extensionBridgeHint.textContent = `Token${hint} on 127.0.0.1:${port}`;
+  }
+}
+
 function renderExtensions(state) {
   const extensions = Array.isArray(state?.extensions) ? state.extensions : [];
   if (els.extensionsCount) {
@@ -1684,6 +1706,7 @@ function renderState(state) {
   renderSources(state);
   renderStudioOutputs(state);
   renderWorkspaceModules(state);
+  renderExtensionBridge(state);
   renderExtensions(state);
   updateStudioStatusAndCapacity(state);
   updateStudioPreview();
@@ -2591,6 +2614,22 @@ els.copyInstructionsBtn.addEventListener("click", async () => {
     showNotice("Select all and copy from the box.");
   }
 });
+if (els.copyPairCodeBtn) {
+  els.copyPairCodeBtn.addEventListener("click", async () => {
+    try {
+      const res = await callAppTool("app_get_extension_pair_code", {});
+      const token = String(res?.token || "").trim();
+      if (!token) {
+        showNotice("Unable to retrieve extension pair code.");
+        return;
+      }
+      await navigator.clipboard.writeText(token);
+      showNotice("Copied Chrome Extension pair code.");
+    } catch {
+      showNotice("Unable to copy extension pair code.");
+    }
+  });
+}
 els.viewerCloseBtn.addEventListener("click", () => setActiveView("sources"));
 els.viewerCopyBtn.addEventListener("click", async () => {
   try {
@@ -2613,7 +2652,7 @@ els.customChatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) sendCustomNotebookPrompt();
 });
 
-const app = new App({ name: "Notebook Hub", version: "0.7.2" }, {});
+const app = new App({ name: "Notebook Hub", version: "0.7.5" }, {});
 
 function initStandaloneTheme() {
   let saved = "";

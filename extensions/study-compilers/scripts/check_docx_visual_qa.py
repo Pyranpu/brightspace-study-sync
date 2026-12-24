@@ -23,7 +23,13 @@ def _require_pymupdf() -> Any:
 
 def export_docx_to_pdf(docx_path: str, pdf_path: str) -> None:
     """Export a DOCX to PDF via Word COM without updating fields or saving."""
-    import win32com.client  # lazy import so PDF-only runs do not require Word COM
+    try:
+        import win32com.client  # lazy import so PDF-only runs do not require Word COM
+    except ImportError as exc:
+        raise RuntimeError(
+            "Word COM export requires Windows and pywin32 (win32com.client). "
+            "Export the .docx to PDF first and pass the pre-exported .pdf to this script."
+        ) from exc
 
     word = None
     doc = None

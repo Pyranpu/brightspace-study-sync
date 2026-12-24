@@ -1,0 +1,500 @@
+"use strict";
+
+const DEFAULT_PORT = 9495;
+const MENU_ID = "bss-sync-link";
+const MAX_HISTORY = 15;
+const STATUS_TIMEOUT_MS = 5000;
+const IMPORT_TIMEOUT_MS = 120000;
+
+function pendingUrlKey(urlStr) {
+  let hash = 2166136261;
+  const s = String(urlStr || "");
+  for (let i = 0; i < s.length; i += 1) {
+    hash ^= s.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `pending_url_${(hash >>> 0).toString(16)}`;
+}
+
+function isValidHttpsOrigin(originStr) {
+  try {
+    const raw = String(originStr || "").trim();
+    const u = new URL(raw);
+    return u.protocol === "https:" && u.origin === raw && !u.username && !u.password && Boolean(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+const BLOCKED_PATH_PATTERNS = [
+  /\/d2l\/lms\/quizzing\//i,
+  /\/d2l\/lms\/survey\//i,
+  /\/d2l\/lms\/dropbox\//i,
+  /[?&]type=(?:quiz|survey|exam)\b/i,
+];
+
+const BLOCKED_DOMAINS = [
+  "gradescope.com",
+  "crowdmark.com",
+  "mobius.cloud",
+  "digitaled.com",
+  "webwork",
+  "pearson.com",
+  "mheducation.com",
+  "wiley.com",
+];
+
+const ASSESSMENT_KEYWORDS = /\b(?:quiz|quizzes|midterm|final\s+exam|exam\b|survey|graded\s+lti|assessment|submission\s+box|dropbox)\b/i;
+const LECTURE_MEDIA_KEYWORDS = /\b(?:kaltura|mediaspace|panopto|echo360|lecture\s+recording|video)\b/i;
+
+function isBlockedAssessment(urlStr, titleStr) {
+  const raw = String(urlStr || "").trim();
+  const low = raw.toLowerCase();
+  const title = String(titleStr || "").toLowerCase();
+  if (BLOCKED_PATH_PATTERNS.some((re) => re.test(raw))) {
+    return true;
+  }
+  if (BLOCKED_DOMAINS.some((dom) => low.includes(dom))) {
+    return true;
+  }
+  if (low.includes("/lti/")) {
+    const combined = `${low} ${title}`;
+    if (!LECTURE_MEDIA_KEYWORDS.test(combined)) {
+      return true;
+    }
+  }
+  if (ASSESSMENT_KEYWORDS.test(title) && (low.includes("/d2l/lms/") || low.includes("/lti/"))) {
+    return true;
+  }
+  return false;
+}
+
+function isBrightspaceHost(urlStr, customOrigins) {
+  try {
+    const u = new URL(urlStr);
+    const host = u.hostname.toLowerCase();
+    if (host.endsWith(".brightspace.com") || host.endsWith(".d2l.com") || host === "brightspace.com" || host === "d2l.com") {
+      return true;
+    }
+    if (Array.isArray(customOrigins)) {
+      return customOrigins.some((origin) => {
+        try {
+          return new URL(origin).origin === u.origin;
+        } catch {
+          return false;
+        }
+      });
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function getConfig() {
+  const data = await chrome.storage.local.get({
+    pairToken: "",
+    port: DEFAULT_PORT,
+    autoSortEnabled: false,
+    customOrigins: [],
+    syncHistory: [],
+  });
+  const portNum = Number(data.port);
+  return {
+    pairToken: String(data.pairToken || "").trim(),
+    port: Number.isInteger(portNum) && portNum >= 1024 && portNum <= 65535 ? portNum : DEFAULT_PORT,
+    autoSortEnabled: Boolean(data.autoSortEnabled),
+    customOrigins: Array.isArray(data.customOrigins) ? data.customOrigins : [],
+    syncHistory: Array.isArray(data.syncHistory) ? data.syncHistory : [],
+  };
+}
+
+async function appendHistory(entry) {
+  const cfg = await getConfig();
+  const next = [{ ...entry, timestamp: new Date().toISOString() }, ...cfg.syncHistory].slice(0, MAX_HISTORY);
+  await chrome.storage.local.set({ syncHistory: next });
+}
+
+async function notifyUser(title, message) {
+  try {
+    await chrome.notifications.create({
+      type: "basic",
+      iconUrl: "icons/icon-128.png",
+      title,
+      message,
+    });
+  } catch {
+    // Notifications may be disabled by OS policy.
+  }
+}
+
+async function sendTabToast(tabId, message, tone) {
+  if (!Number.isInteger(tabId) || tabId < 0) {
+    return;
+  }
+  try {
+    await chrome.tabs.sendMessage(tabId, { type: "BSS_TOAST", message, tone });
+  } catch {
+    // Tab may not have content script loaded.
+  }
+}
+
+async function setBadge(text, color) {
+  try {
+    await chrome.action.setBadgeText({ text });
+    if (color) {
+      await chrome.action.setBadgeBackgroundColor({ color });
+    }
+  } catch {
+    // Ignore badge errors.
+  }
+}
+
+async function queueSyncDownload(payload, tabId) {
+  const url = String(payload && (payload.url || payload.source_url) || "").trim();
+  if (!url || !/^https?:\/\//i.test(url)) {
+    return { ok: false, error: "Invalid download URL." };
+  }
+  const titleHint = `${payload.module_title || ""} ${payload.topic_title || ""}`.trim();
+  if (isBlockedAssessment(url, titleHint)) {
+    return { ok: false, error: "Blocked: quizzes, exams, surveys, and graded LTI links are excluded." };
+  }
+
+  const pendingMeta = {
+    explicit: true,
+    tabId: Number.isInteger(tabId) ? tabId : -1,
+    source_url: url,
+    page_url: String(payload.page_url || ""),
+    org_unit_id: String(payload.org_unit_id || ""),
+    course_code: String(payload.course_code || ""),
+    course_title: String(payload.course_title || ""),
+    module_title: String(payload.module_title || ""),
+    topic_title: String(payload.topic_title || ""),
+  };
+  const urlGuardKey = pendingUrlKey(url);
+  await chrome.storage.session.set({ [urlGuardKey]: pendingMeta });
+
+  let downloadId;
+  try {
+    downloadId = await chrome.downloads.download({
+      url,
+      conflictAction: "uniquify",
+      saveAs: false,
+    });
+  } catch (err) {
+    await chrome.storage.session.remove(urlGuardKey);
+    return { ok: false, error: `Download failed: ${err && err.message ? err.message : String(err)}` };
+  }
+
+  const key = `pending_dl_${downloadId}`;
+  await chrome.storage.session.set({ [key]: pendingMeta });
+  await chrome.storage.session.remove(urlGuardKey);
+
+  await setBadge("...", "#1A73E8");
+  return { ok: true, downloadId, message: "Download queued. Will sync to BSS on completion." };
+}
+
+async function syncCompletedDownload(downloadId, meta) {
+  const cfg = await getConfig();
+  if (!cfg.pairToken) {
+    const msg = "Pair your extension token in Settings -> Chrome Extension Bridge first.";
+    await setBadge("!", "#F59E0B");
+    await notifyUser("BSS Pairing Needed", msg);
+    await sendTabToast(meta.tabId, msg, "warn");
+    await appendHistory({ status: "unpaired", filename: "", message: msg });
+    return;
+  }
+
+  let results = [];
+  try {
+    results = await chrome.downloads.search({ id: downloadId });
+  } catch {
+    return;
+  }
+  const item = results && results[0];
+  if (!item || !item.filename || (item.state && item.state !== "complete")) {
+    return;
+  }
+
+  const body = {
+    file_path: item.filename,
+    source_url: meta.source_url || item.finalUrl || item.url || "",
+    org_unit_id: meta.org_unit_id || "",
+    course_code: meta.course_code || "",
+    course_title: meta.course_title || "",
+    module_title: meta.module_title || "",
+    topic_title: meta.topic_title || "",
+  };
+
+  if (isBlockedAssessment(body.source_url, `${body.module_title} ${body.topic_title} ${item.filename}`)) {
+    const msg = "Skipped excluded assessment download.";
+    await sendTabToast(meta.tabId, msg, "warn");
+    await appendHistory({ status: "blocked", filename: item.filename, message: msg });
+    return;
+  }
+
+  const endpoint = `http://127.0.0.1:${cfg.port}/api/extension/import`;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), IMPORT_TIMEOUT_MS);
+  try {
+    const resp = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BSS-Extension-Token": cfg.pairToken,
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const errMsg = data.error || `Study Panel rejected import (HTTP ${resp.status}).`;
+      await setBadge("!", "#EF4444");
+      await notifyUser("BSS Sync Rejected", errMsg);
+      await sendTabToast(meta.tabId, errMsg, "err");
+      await appendHistory({ status: "error", filename: item.filename, message: errMsg });
+      return;
+    }
+
+    const shortName = item.filename.split(/[\\/]/).pop() || item.filename;
+    if (data.status === "duplicate_skipped") {
+      const msg = `Already synced (SHA-256 duplicate): ${shortName}`;
+      await setBadge("DUP", "#6B7280");
+      await notifyUser("BSS Duplicate Skipped", msg);
+      await sendTabToast(meta.tabId, msg, "ok");
+      await appendHistory({ status: "duplicate_skipped", filename: shortName, course: data.course_code || "", message: msg });
+    } else {
+      const dest = data.category ? `${data.course_code || "course"}/${data.category}` : (data.course_code || "Study Panel");
+      const msg = `Synced ${shortName} to ${dest}.`;
+      await setBadge("OK", "#22C55E");
+      await notifyUser("Synced to BSS", msg);
+      await sendTabToast(meta.tabId, msg, "ok");
+      await appendHistory({ status: "imported", filename: shortName, course: data.course_code || "", message: msg });
+    }
+  } catch {
+    const msg = `Study Panel offline on 127.0.0.1:${cfg.port}. Open the Study Panel and try again.`;
+    await setBadge("OFF", "#6B7280");
+    await notifyUser("BSS Study Panel Offline", msg);
+    await sendTabToast(meta.tabId, msg, "warn");
+    await appendHistory({ status: "offline", filename: item.filename, message: msg });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function testConnection() {
+  const cfg = await getConfig();
+  if (!cfg.pairToken) {
+    return { ok: false, error: "No pair token saved yet." };
+  }
+  const url = `http://127.0.0.1:${cfg.port}/api/extension/status`;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), STATUS_TIMEOUT_MS);
+  try {
+    const resp = await fetch(url, {
+      method: "GET",
+      headers: { "X-BSS-Extension-Token": cfg.pairToken },
+      signal: controller.signal,
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, error: data.error || `HTTP ${resp.status}` };
+    }
+    return { ok: true, data };
+  } catch {
+    return { ok: false, error: `Panel offline on 127.0.0.1:${cfg.port}` };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: MENU_ID,
+      title: "Sync link to Brightspace Study Sync",
+      contexts: ["link"],
+    });
+  });
+});
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId !== MENU_ID || !info.linkUrl) {
+    return;
+  }
+  const tabId = tab && Number.isInteger(tab.id) ? tab.id : -1;
+  const ctxKey = `tab_ctx_${tabId}`;
+  const stored = tabId >= 0 ? await chrome.storage.session.get(ctxKey) : {};
+  const ctx = (stored && stored[ctxKey]) || {};
+
+  const res = await queueSyncDownload(
+    {
+      url: info.linkUrl,
+      source_url: info.linkUrl,
+      page_url: info.pageUrl || ctx.url || "",
+      org_unit_id: ctx.org_unit_id || "",
+      course_code: ctx.course_code || "",
+      course_title: ctx.course_title || "",
+      module_title: ctx.module_title || "",
+      topic_title: info.selectionText || ctx.topic_title || "",
+    },
+    tabId
+  );
+  if (res.ok) {
+    await notifyUser("BSS Sync Queued", res.message);
+    await sendTabToast(tabId, res.message, "ok");
+  } else {
+    await notifyUser("BSS Sync Blocked", res.error);
+    await sendTabToast(tabId, res.error, "warn");
+  }
+});
+
+chrome.downloads.onCreated.addListener(async (item) => {
+  const cfg = await getConfig();
+  if (!cfg.autoSortEnabled) {
+    return;
+  }
+  const key = `pending_dl_${item.id}`;
+  const srcUrl = item.finalUrl || item.url || "";
+  const urlGuardKey = pendingUrlKey(srcUrl);
+  const existing = await chrome.storage.session.get([key, urlGuardKey]);
+  if (existing && (existing[key] || existing[urlGuardKey])) {
+    if (!existing[key] && existing[urlGuardKey]) {
+      await chrome.storage.session.set({ [key]: existing[urlGuardKey] });
+    }
+    return;
+  }
+  const refUrl = item.referrer || "";
+  if (!isBrightspaceHost(srcUrl, cfg.customOrigins) && !isBrightspaceHost(refUrl, cfg.customOrigins)) {
+    return;
+  }
+  if (isBlockedAssessment(srcUrl, item.filename || "")) {
+    return;
+  }
+
+  let matchedCtx = {};
+  let matchedTabId = -1;
+  try {
+    const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (activeTab && Number.isInteger(activeTab.id)) {
+      matchedTabId = activeTab.id;
+      const ctxKey = `tab_ctx_${activeTab.id}`;
+      const stored = await chrome.storage.session.get(ctxKey);
+      if (stored && stored[ctxKey]) {
+        matchedCtx = stored[ctxKey];
+      }
+    }
+  } catch {
+    // Ignore tab query errors.
+  }
+
+  await chrome.storage.session.set({
+    [key]: {
+      tabId: matchedTabId,
+      source_url: srcUrl,
+      page_url: refUrl || matchedCtx.url || "",
+      org_unit_id: matchedCtx.org_unit_id || "",
+      course_code: matchedCtx.course_code || "",
+      course_title: matchedCtx.course_title || "",
+      module_title: matchedCtx.module_title || "",
+      topic_title: matchedCtx.topic_title || "",
+    },
+  });
+});
+
+chrome.downloads.onChanged.addListener(async (delta) => {
+  if (!delta || !delta.state || !delta.state.current) {
+    return;
+  }
+  const key = `pending_dl_${delta.id}`;
+  if (delta.state.current === "interrupted") {
+    await chrome.storage.session.remove(key);
+    return;
+  }
+  if (delta.state.current !== "complete") {
+    return;
+  }
+  const stored = await chrome.storage.session.get(key);
+  const meta = stored && stored[key];
+  if (!meta) {
+    return;
+  }
+  await chrome.storage.session.remove(key);
+  await syncCompletedDownload(delta.id, meta);
+});
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || typeof msg !== "object") {
+    return false;
+  }
+  if (sender && sender.id && sender.id !== chrome.runtime.id) {
+    return false;
+  }
+
+  if (msg.type === "BSS_TAB_CONTEXT") {
+    const tabId = sender && sender.tab && Number.isInteger(sender.tab.id) ? sender.tab.id : -1;
+    if (tabId >= 0 && msg.context && typeof msg.context === "object") {
+      chrome.storage.session.set({ [`tab_ctx_${tabId}`]: msg.context }).then(() => {
+        sendResponse({ ok: true });
+      });
+      return true;
+    }
+    sendResponse({ ok: false });
+    return false;
+  }
+
+  if (msg.type === "BSS_SYNC_DOWNLOAD") {
+    const tabId = sender && sender.tab && Number.isInteger(sender.tab.id) ? sender.tab.id : -1;
+    queueSyncDownload(msg.payload || {}, tabId).then(sendResponse);
+    return true;
+  }
+
+  if (msg.type === "BSS_TEST_CONNECTION") {
+    if (sender && sender.tab) {
+      sendResponse({ ok: false, error: "Forbidden sender context." });
+      return false;
+    }
+    testConnection().then(sendResponse);
+    return true;
+  }
+
+  if (msg.type === "BSS_REGISTER_ORIGIN") {
+    if (sender && sender.tab) {
+      sendResponse({ ok: false, error: "Forbidden sender context." });
+      return false;
+    }
+    (async () => {
+      const origin = String(msg.origin || "").trim();
+      if (!isValidHttpsOrigin(origin)) {
+        sendResponse({ ok: false, error: "Invalid HTTPS origin." });
+        return;
+      }
+      const matchPattern = `${origin}/*`;
+      const scriptId = `bss-custom-${origin.replace(/[^a-z0-9]/gi, "-").toLowerCase().slice(0, 40)}`;
+      try {
+        const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [scriptId] });
+        if (!existing || existing.length === 0) {
+          await chrome.scripting.registerContentScripts([
+            {
+              id: scriptId,
+              matches: [matchPattern],
+              js: ["content.js"],
+              runAt: "document_idle",
+              persistAcrossSessions: true,
+            },
+          ]);
+        }
+        const cfg = await getConfig();
+        const origins = Array.from(new Set([...cfg.customOrigins, origin]));
+        await chrome.storage.local.set({ customOrigins: origins });
+        sendResponse({ ok: true, origin });
+      } catch (err) {
+        sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
+      }
+    })();
+    return true;
+  }
+
+  return false;
+});

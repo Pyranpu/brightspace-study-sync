@@ -137,6 +137,16 @@
         <input id="nlm-url" type="url" placeholder="https://notebooklm.google.com/notebook/..." aria-label="NotebookLM URL">
         <button id="save-settings-btn" class="btn btn-secondary btn-sm" type="button">Save</button>
       </div>
+      <div id="extension-bridge-row" class="extension-bridge-row hidden">
+        <div class="extension-row-meta">
+          <div class="extension-row-title-line">
+            <span class="extension-row-name">Chrome Extension Bridge</span>
+            <span id="extension-bridge-status" class="sync-tag ok">Ready</span>
+          </div>
+          <span id="extension-bridge-hint" class="extension-row-desc">Pair on 127.0.0.1:9495</span>
+        </div>
+        <button id="copy-pair-code-btn" class="btn btn-secondary btn-sm" type="button">Copy Pair Code</button>
+      </div>
       <div id="extensions-manager" class="extensions-manager">
         <div class="section-head">
           <span class="field-label">Extensions</span>

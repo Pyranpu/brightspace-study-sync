@@ -14,6 +14,7 @@ import secrets
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -34,9 +35,12 @@ from course_sync import (  # noqa: E402
     NOTEBOOKLM_FORBIDDEN_PATHS,
     STRICTNESS_LEVELS,
     VALID_LENGTH_MODES,
+    _is_excluded_assessment,
     build_custom_instructions,
     build_custom_instructions_bundle,
+    classify_material,
     compute_lock_status,
+    compute_sha256_file,
     is_discovery_quarantined,
     is_item_nlm_supported,
     load_course_state,
@@ -48,6 +52,7 @@ from course_sync import (  # noqa: E402
     save_json_atomic,
     save_user_profile,
     set_strictness_level,
+    sniff_document_title,
     utc_now_iso,
     write_custom_instructions_file,
 )
@@ -94,7 +99,7 @@ import ui_style  # noqa: E402
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
 PANEL_HTML_PATH = SCRIPTS_DIR.parent / "ui" / "dist" / "panel.html"
 VALID_LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
-def _load_plugin_version(default: str = "0.7.3") -> str:
+def _load_plugin_version(default: str = "0.7.5") -> str:
     manifest_path = SCRIPTS_DIR.parent / "plugin.json"
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -111,7 +116,129 @@ CSP_META = {"connectDomains": [], "resourceDomains": []}
 
 _DRIVE_SYNC_LOCK = threading.Lock()
 _STATE_IO_LOCK = threading.RLock()
+_COURSE_INIT_LOCK = threading.Lock()
+_COURSE_IMPORT_LOCKS: dict[str, threading.Lock] = {}
+_ACTIVE_HTTP_PORT = 9495
 _DRIVE_SYNC_STATUS: dict[str, dict[str, Any]] = {}
+
+_CHROME_EXT_ORIGIN_RE = re.compile(r"^chrome-extension://[a-p]{32}$")
+MAX_EXTENSION_JSON_BYTES = 64 * 1024
+ALLOWED_EXTENSION_IMPORT_EXTS = {
+    ".pdf",
+    ".pptx",
+    ".ppt",
+    ".docx",
+    ".doc",
+    ".xlsx",
+    ".xls",
+    ".csv",
+    ".txt",
+    ".md",
+    ".html",
+    ".htm",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".rtf",
+    ".odt",
+}
+
+
+def _get_course_import_lock(course_dir: Path) -> threading.Lock:
+    key = str(Path(course_dir).expanduser().resolve()).lower()
+    with _STATE_IO_LOCK:
+        lock = _COURSE_IMPORT_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _COURSE_IMPORT_LOCKS[key] = lock
+        return lock
+
+
+def _extension_token_path() -> Path:
+    override = os.environ.get("BSS_EXTENSION_TOKEN_PATH", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / ".brightspace-study-sync" / "extension_token.json"
+
+
+def _load_or_create_extension_token() -> str:
+    token_path = _extension_token_path()
+    with _STATE_IO_LOCK:
+        if token_path.is_file():
+            try:
+                data = json.loads(token_path.read_text(encoding="utf-8"))
+                existing = str(data.get("token") or "").strip() if isinstance(data, dict) else ""
+                if len(existing) >= 16:
+                    return existing
+            except (OSError, json.JSONDecodeError):
+                pass
+        new_token = secrets.token_urlsafe(32)
+        token_path.parent.mkdir(parents=True, exist_ok=True)
+        save_json_atomic(
+            token_path,
+            {"token": new_token, "created_at": utc_now_iso()},
+        )
+        try:
+            os.chmod(token_path, 0o600)
+        except OSError:
+            pass
+        return new_token
+
+
+def _extension_bridge_meta(port: int | None = None) -> dict[str, Any]:
+    token = _load_or_create_extension_token()
+    hint = f"...{token[-6:]}" if len(token) >= 6 else "***"
+    effective_port = int(port) if port is not None else int(_ACTIVE_HTTP_PORT)
+    return {
+        "paired_token_hint": hint,
+        "port": effective_port,
+        "token_path": str(_extension_token_path()),
+    }
+
+
+_EXT_BLOCKED_PATH_RE = re.compile(
+    r"(?i)(?:/d2l/lms/quizzing/|/d2l/lms/survey/|/d2l/lms/dropbox/|[?&]type=(?:quiz|survey|exam)\b)"
+)
+_EXT_BLOCKED_DOMAINS = (
+    "gradescope.com",
+    "crowdmark.com",
+    "mobius.cloud",
+    "digitaled.com",
+    "webwork",
+    "pearson.com",
+    "mheducation.com",
+    "wiley.com",
+)
+_EXT_ASSESSMENT_KW_RE = re.compile(
+    r"(?i)\b(?:quiz|quizzes|midterm|final\s+exam|exam|survey|graded\s+lti|assessment|submission\s+box|dropbox)\b"
+)
+_EXT_LECTURE_MEDIA_RE = re.compile(
+    r"(?i)\b(?:kaltura|mediaspace|panopto|echo360|lecture\s+recording|video)\b"
+)
+
+
+def _is_excluded_extension_download(
+    source_url: str,
+    filename: str = "",
+    module_title: str = "",
+    topic_title: str = "",
+) -> bool:
+    """Enforce client/server parity for excluded assessments and graded LTI links."""
+    raw_url = str(source_url or "").strip()
+    low_url = raw_url.lower()
+    combined_title = " | ".join(part for part in (filename, module_title, topic_title) if part)
+    if _is_excluded_assessment("", raw_url, title=combined_title):
+        return True
+    if _EXT_BLOCKED_PATH_RE.search(raw_url):
+        return True
+    if any(dom in low_url for dom in _EXT_BLOCKED_DOMAINS):
+        return True
+    if "/lti/" in low_url and not _EXT_LECTURE_MEDIA_RE.search(f"{low_url} {combined_title}"):
+        return True
+    if _EXT_ASSESSMENT_KW_RE.search(combined_title) and ("/d2l/lms/" in low_url or "/lti/" in low_url):
+        return True
+    return False
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
 _INJECTION_HINT_RE = re.compile(
@@ -442,6 +569,15 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         },
         "_meta": {"ui": {"visibility": ["app"]}},
     },
+    {
+        "name": "app_get_extension_pair_code",
+        "description": "Return the persistent Chrome Extension Bridge pairing token for Settings 1-click Copy.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
 ]
 
 RESOURCE_DEFINITION: dict[str, Any] = {
@@ -495,11 +631,12 @@ def _can_enable_item(item: dict[str, Any]) -> tuple[bool, str]:
 
 def _persist_last_course_dir(course_path: Path) -> None:
     try:
-        profile = load_user_profile()
-        target = str(course_path)
-        if profile.get("last_course_dir") != target:
-            profile["last_course_dir"] = target
-            save_user_profile(profile)
+        with _STATE_IO_LOCK:
+            profile = load_user_profile()
+            target = str(course_path)
+            if profile.get("last_course_dir") != target:
+                profile["last_course_dir"] = target
+                save_user_profile(profile)
     except OSError:
         pass
 
@@ -883,6 +1020,7 @@ def build_state(
             "studio_outputs": [],
             "companions": companions,
             "local_bridge": local_bridge,
+            "extension_bridge": _extension_bridge_meta(),
             "workspace_scope": workspace_scope,
             "gemini": gemini_state,
             "gemini_history": gemini_history,
@@ -947,6 +1085,7 @@ def build_state(
         "studio_outputs": list_studio_outputs(selected),
         "companions": companions,
         "local_bridge": local_bridge,
+        "extension_bridge": _extension_bridge_meta(),
         "workspace_scope": workspace_scope,
         "gemini": gemini_state,
         "gemini_history": gemini_history,
@@ -1542,49 +1681,63 @@ def _tool_app_import_brightspace_zip(args: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Invalid course_code path.")
 
     course_sync_py = SCRIPTS_DIR / "course_sync.py"
-    if not (course_dir / "course_config.json").is_file():
-        init_proc = subprocess.run(
-            [sys.executable, str(course_sync_py), "init", "--course", course_code, "--root", str(dest_root)],
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        if init_proc.returncode != 0:
-            raise RuntimeError(init_proc.stderr.strip() or init_proc.stdout.strip() or "course_sync init failed")
+    with _get_course_import_lock(course_dir):
+        if not (course_dir / "course_config.json").is_file():
+            init_proc = subprocess.run(
+                [sys.executable, str(course_sync_py), "init", "--course", course_code, "--root", str(dest_root)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if init_proc.returncode != 0:
+                raise RuntimeError(init_proc.stderr.strip() or init_proc.stdout.strip() or "course_sync init failed")
 
-    sync_proc = subprocess.run(
-        [sys.executable, str(course_sync_py), "sync", "--course-dir", str(course_dir), "--toc-zip-handoff", str(zip_path)],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    if sync_proc.returncode != 0:
-        raise RuntimeError(sync_proc.stderr.strip() or sync_proc.stdout.strip() or "course_sync sync failed")
-
-    try:
-        sync_summary = json.loads(sync_proc.stdout)
-    except ValueError:
-        sync_summary = {"raw_output": sync_proc.stdout.strip()}
-
-    extract_dir = Path(sync_summary.get("extract_dir") or (course_dir / ".sync_staging" / "toc_unzipped"))
-    toc_candidates = [p for p in extract_dir.rglob("toc.json")] if extract_dir.is_dir() else []
-    if toc_candidates:
-        subprocess.run(
-            [
-                sys.executable,
-                str(course_sync_py),
-                "ingest",
-                "--course-dir",
-                str(course_dir),
-                "--toc",
-                str(toc_candidates[0]),
-                "--downloads-dir",
-                str(extract_dir),
-            ],
+        sync_proc = subprocess.run(
+            [sys.executable, str(course_sync_py), "sync", "--course-dir", str(course_dir), "--toc-zip-handoff", str(zip_path)],
             capture_output=True,
             text=True,
             timeout=120,
         )
+        if sync_proc.returncode != 0:
+            err_msg = sync_proc.stderr.strip() or sync_proc.stdout.strip() or "course_sync sync failed"
+            if any(
+                marker in err_msg
+                for marker in (
+                    "BadZipFile",
+                    "File is not a zip file",
+                    "Unsafe zip",
+                    "escapes extract_dir",
+                    "not a valid zip",
+                    "Bad CRC",
+                )
+            ):
+                raise ValueError(f"Invalid or unsafe ZIP archive: {err_msg}")
+            raise RuntimeError(err_msg)
+
+        try:
+            sync_summary = json.loads(sync_proc.stdout)
+        except ValueError:
+            sync_summary = {"raw_output": sync_proc.stdout.strip()}
+
+        extract_dir = Path(sync_summary.get("extract_dir") or (course_dir / ".sync_staging" / "toc_unzipped"))
+        toc_candidates = [p for p in extract_dir.rglob("toc.json")] if extract_dir.is_dir() else []
+        if toc_candidates:
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(course_sync_py),
+                    "ingest",
+                    "--course-dir",
+                    str(course_dir),
+                    "--toc",
+                    str(toc_candidates[0]),
+                    "--downloads-dir",
+                    str(extract_dir),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
 
     _persist_last_course_dir(course_dir)
     state = build_state(str(course_dir), str(courses_root))
@@ -1595,6 +1748,234 @@ def _tool_app_import_brightspace_zip(args: dict[str, Any]) -> dict[str, Any]:
         "oversized_files": sync_summary.get("oversized_files", []),
     }
     return _ok_result(state)
+
+
+def _allowed_downloads_roots() -> list[Path]:
+    roots: list[Path] = [Path.home() / "Downloads"]
+    for env_key in ("BSS_DOWNLOADS_DIR", "BRIGHTSPACE_DOWNLOADS_DIR"):
+        raw = os.environ.get(env_key, "").strip()
+        if raw:
+            roots.append(Path(raw).expanduser())
+    profile = load_user_profile()
+    prof_dl = str(profile.get("downloads_dir") or "").strip() if isinstance(profile, dict) else ""
+    if prof_dl:
+        roots.append(Path(prof_dl).expanduser())
+    legacy_prof = Path.home() / ".brightspace-study-sync" / "user_profile.json"
+    if legacy_prof.is_file():
+        try:
+            ldata = json.loads(legacy_prof.read_text(encoding="utf-8"))
+            ldl = str(ldata.get("downloads_dir") or "").strip() if isinstance(ldata, dict) else ""
+            if ldl:
+                roots.append(Path(ldl).expanduser())
+        except (OSError, json.JSONDecodeError):
+            pass
+    resolved_roots: list[Path] = []
+    seen: set[str] = set()
+    for r in roots:
+        rr = r.resolve(strict=False)
+        key = str(rr).lower()
+        if key not in seen:
+            seen.add(key)
+            resolved_roots.append(rr)
+    return resolved_roots
+
+
+def _validate_download_file_path(file_raw: str) -> Path:
+    raw = str(file_raw or "").strip()
+    if not raw or "\x00" in raw:
+        raise ValueError("file_path is required.")
+    candidate = Path(raw).expanduser()
+    if not candidate.is_absolute():
+        raise PermissionError("file_path must be an absolute path inside Downloads.")
+    if ".." in candidate.parts:
+        raise PermissionError("file_path must not contain '..' traversal segments.")
+    # Reject NTFS alternate data streams (any colon outside a leading drive prefix).
+    tail = raw[2:] if re.match(r"^[A-Za-z]:[\\/]", raw) else raw
+    if ":" in tail:
+        raise PermissionError("file_path contains forbidden stream separator.")
+    resolved = candidate.resolve(strict=False)
+    allowed_roots = _allowed_downloads_roots()
+    if not any(resolved.is_relative_to(root) for root in allowed_roots):
+        raise PermissionError(
+            f"file_path '{resolved}' is outside allowed Downloads directories."
+        )
+    if resolved.is_symlink() or not resolved.exists():
+        raise FileNotFoundError(f"Downloaded file not found: {resolved}")
+    if not stat.S_ISREG(resolved.lstat().st_mode):
+        raise PermissionError(f"file_path is not a regular file: {resolved}")
+    return resolved
+
+
+def _resolve_or_init_extension_course(
+    courses_root: Path,
+    org_unit_id: str,
+    course_code: str,
+    course_title: str,
+    fallback_name: str,
+) -> tuple[Path, str]:
+    with _COURSE_INIT_LOCK:
+        courses_root.mkdir(parents=True, exist_ok=True)
+        existing = discover_courses(courses_root)
+        clean_ou = str(org_unit_id or "").strip()
+        clean_code = re.sub(r"[^A-Za-z0-9._-]+", "-", str(course_code or "").strip()).strip("._-").upper()
+
+        # 1. Match by org_unit_id in course_config.json
+        if clean_ou:
+            for entry in existing:
+                cdir = Path(entry["course_dir"])
+                try:
+                    cfg, _ = load_course_state(cdir)
+                except (OSError, ValueError, json.JSONDecodeError):
+                    continue
+                saved_ou = str(cfg.get("org_unit_id") or cfg.get("brightspace_org_unit_id") or "").strip()
+                if saved_ou and saved_ou == clean_ou:
+                    return cdir.resolve(), str(cfg.get("course_code") or cdir.name)
+
+        # 2. Match by course_code
+        if clean_code:
+            for entry in existing:
+                cdir = Path(entry["course_dir"])
+                try:
+                    cfg, _ = load_course_state(cdir)
+                except (OSError, ValueError, json.JSONDecodeError):
+                    continue
+                saved_code = str(cfg.get("course_code") or cdir.name).strip().upper()
+                if saved_code == clean_code:
+                    return cdir.resolve(), str(cfg.get("course_code") or clean_code)
+
+        # 3. Initialize new course workspace
+        derived_code = clean_code or (f"OU-{clean_ou}" if clean_ou else _derive_course_code_from_zip(Path(fallback_name), ""))
+        course_dir = (courses_root / derived_code).resolve()
+        if not course_dir.is_relative_to(courses_root.resolve()):
+            raise ValueError("Invalid course folder path.")
+
+        if not (course_dir / "course_config.json").is_file():
+            course_sync_py = SCRIPTS_DIR / "course_sync.py"
+            init_cmd = [
+                sys.executable,
+                str(course_sync_py),
+                "init",
+                "--course",
+                derived_code,
+                "--root",
+                str(courses_root),
+            ]
+            if course_title:
+                init_cmd.extend(["--title", course_title[:120]])
+            init_proc = subprocess.run(init_cmd, capture_output=True, text=True, timeout=60)
+            if init_proc.returncode != 0:
+                raise RuntimeError(init_proc.stderr.strip() or init_proc.stdout.strip() or "course_sync init failed")
+
+        return course_dir, derived_code
+
+
+def _tool_app_import_brightspace_file(args: dict[str, Any]) -> dict[str, Any]:
+    src_path = _validate_download_file_path(str(args.get("file_path") or ""))
+    ext = src_path.suffix.lower()
+    if ext not in ALLOWED_EXTENSION_IMPORT_EXTS:
+        raise ValueError(f"Unsupported file extension for extension import: {ext or '(none)'}")
+
+    source_url = str(args.get("source_url") or "").strip()
+    module_title = str(args.get("module_title") or "").strip()
+    topic_title = str(args.get("topic_title") or "").strip()
+    org_unit_id = str(args.get("org_unit_id") or "").strip()
+    course_code_arg = str(args.get("course_code") or "").strip()
+    course_title_arg = str(args.get("course_title") or "").strip()
+
+    if _is_excluded_extension_download(source_url, src_path.name, module_title, topic_title):
+        raise PermissionError("Blocked excluded assessment or graded LTI file.")
+
+    courses_root = _resolve_effective_courses_root(args.get("courses_root")).resolve()
+    course_dir, course_code = _resolve_or_init_extension_course(
+        courses_root=courses_root,
+        org_unit_id=org_unit_id,
+        course_code=course_code_arg,
+        course_title=course_title_arg,
+        fallback_name=src_path.name,
+    )
+
+    with _get_course_import_lock(course_dir):
+        sha256 = compute_sha256_file(src_path)
+        with _STATE_IO_LOCK:
+            cfg, manifest = load_course_state(course_dir)
+            if org_unit_id and str(cfg.get("org_unit_id") or "").strip() != org_unit_id:
+                cfg["org_unit_id"] = org_unit_id
+                save_json_atomic(course_dir / "course_config.json", cfg)
+
+            items = manifest.setdefault("items", {})
+            for existing in items.values():
+                if isinstance(existing, dict) and str(existing.get("sha256") or "") == sha256:
+                    return {
+                        "status": "duplicate_skipped",
+                        "duplicate_skipped": True,
+                        "course_code": course_code,
+                        "course_dir": str(course_dir),
+                        "filename": src_path.name,
+                        "local_path": str(existing.get("local_path") or ""),
+                        "category": str(existing.get("category") or ""),
+                        "sha256": sha256,
+                        "org_unit_id": org_unit_id,
+                    }
+
+        doc_title = sniff_document_title(src_path)
+        category = classify_material(module_title, topic_title, doc_title, src_path.name)
+        dest_dir = (course_dir / "sources" / category).resolve()
+        if not dest_dir.is_relative_to(course_dir.resolve()):
+            raise ValueError("Invalid target category directory.")
+        dest_dir.mkdir(parents=True, exist_ok=True)
+
+        dest_path = dest_dir / src_path.name
+        if dest_path.exists():
+            dest_path = dest_dir / f"{src_path.stem}_{sha256[:8]}{src_path.suffix}"
+
+        # COPY from Downloads so Chrome's Downloads history stays intact.
+        shutil.copy2(str(src_path), str(dest_path))
+        rel_posix = dest_path.relative_to(course_dir).as_posix()
+        topic_id = f"ext_{sha256[:12]}"
+
+        with _STATE_IO_LOCK:
+            _, latest_manifest = load_course_state(course_dir)
+            latest_items = latest_manifest.setdefault("items", {})
+            latest_items[topic_id] = {
+                "topic_id": topic_id,
+                "title": doc_title or topic_title or src_path.stem,
+                "original_filename": src_path.name,
+                "local_path": rel_posix,
+                "category": category,
+                "sha256": sha256,
+                "status": "synced",
+                "source_url": source_url,
+                "module_title": module_title,
+                "org_unit_id": org_unit_id,
+                "imported_at": utc_now_iso(),
+                "origin": "chrome_extension_bridge",
+            }
+            save_json_atomic(course_dir / "manifest.json", latest_manifest)
+
+    _persist_last_course_dir(course_dir)
+    return {
+        "status": "imported",
+        "duplicate_skipped": False,
+        "course_code": course_code,
+        "course_dir": str(course_dir),
+        "filename": dest_path.name,
+        "local_path": rel_posix,
+        "category": category,
+        "sha256": sha256,
+        "org_unit_id": org_unit_id,
+        "topic_id": topic_id,
+    }
+
+
+def _tool_app_get_extension_pair_code(_args: dict[str, Any]) -> dict[str, Any]:
+    token = _load_or_create_extension_token()
+    meta = _extension_bridge_meta()
+    return _ok_result({
+        "token": token,
+        "paired_token_hint": meta["paired_token_hint"],
+        "port": meta["port"],
+        "token_path": meta["token_path"],
+    })
 
 
 def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
@@ -1878,6 +2259,7 @@ TOOL_HANDLERS = {
     "app_move_course_folder": _tool_app_move_course_folder,
     "app_list_extensions": _tool_app_list_extensions,
     "app_toggle_extension": _tool_app_toggle_extension,
+    "app_get_extension_pair_code": _tool_app_get_extension_pair_code,
 }
 
 
@@ -2156,17 +2538,78 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return
 
-    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+    def _send_json(self, status: int, payload: dict[str, Any], cors_origin: str = "") -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if cors_origin:
+            self.send_header("Access-Control-Allow-Origin", cors_origin)
+            self.send_header("Vary", "Origin")
         self.end_headers()
         self.wfile.write(body)
 
+    def _reject_extension_if_unsafe(self, require_token: bool = True) -> tuple[bool, str]:
+        if (
+            self.headers.get("X-Forwarded-For")
+            or self.headers.get("Forwarded")
+            or self.headers.get("X-Real-IP")
+        ):
+            self._send_json(403, {"error": "Proxy headers are forbidden on loopback server."})
+            return True, ""
+        if not _is_valid_loopback_host_header(self.headers.get("Host", ""), self.server.bound_port):
+            self._send_json(403, {"error": "Invalid Host header."})
+            return True, ""
+        origin = (self.headers.get("Origin") or "").strip()
+        cors_origin = ""
+        if origin:
+            if not _CHROME_EXT_ORIGIN_RE.fullmatch(origin):
+                self._send_json(403, {"error": "Forbidden Origin for extension endpoint."})
+                return True, ""
+            cors_origin = origin
+        if require_token:
+            token = (self.headers.get("X-BSS-Extension-Token") or "").strip()
+            expected = _load_or_create_extension_token()
+            if not token or not hmac.compare_digest(token, expected):
+                self._send_json(403, {"error": "Missing or invalid X-BSS-Extension-Token."}, cors_origin=cors_origin)
+                return True, cors_origin
+        return False, cors_origin
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        path = urlparse(self.path).path
+        if not path.startswith("/api/extension/"):
+            self._send_json(404, {"error": f"Not found: {path}"})
+            return
+        if (
+            self.headers.get("X-Forwarded-For")
+            or self.headers.get("Forwarded")
+            or self.headers.get("X-Real-IP")
+        ):
+            self._send_json(403, {"error": "Proxy headers are forbidden on loopback server."})
+            return
+        if not _is_valid_loopback_host_header(self.headers.get("Host", ""), self.server.bound_port):
+            self._send_json(403, {"error": "Invalid Host header."})
+            return
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin or not _CHROME_EXT_ORIGIN_RE.fullmatch(origin):
+            self._send_json(403, {"error": "Forbidden CORS preflight Origin."})
+            return
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-BSS-Extension-Token")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Vary", "Origin")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def _reject_if_unsafe(self, require_token: bool = False) -> bool:
-        if self.headers.get("X-Forwarded-For") or self.headers.get("Forwarded"):
+        if (
+            self.headers.get("X-Forwarded-For")
+            or self.headers.get("Forwarded")
+            or self.headers.get("X-Real-IP")
+        ):
             self._send_json(403, {"error": "Proxy headers are forbidden on loopback server."})
             return True
         if not _is_valid_loopback_host_header(self.headers.get("Host", ""), self.server.bound_port):
@@ -2184,9 +2627,24 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self) -> None:  # noqa: N802
+        path = urlparse(self.path).path
+        if path == "/api/extension/status":
+            rejected, cors_origin = self._reject_extension_if_unsafe(require_token=True)
+            if rejected:
+                return
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "paired": True,
+                    "version": _load_plugin_version(),
+                    "port": self.server.bound_port,
+                },
+                cors_origin=cors_origin,
+            )
+            return
         if self._reject_if_unsafe(require_token=False):
             return
-        path = urlparse(self.path).path
         if path == "/api/health":
             self._send_json(
                 200,
@@ -2215,9 +2673,12 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
         self._send_json(404, {"error": f"Not found: {path}"})
 
     def do_POST(self) -> None:  # noqa: N802
+        path = urlparse(self.path).path
+        if path == "/api/extension/import":
+            self._handle_api_extension_import()
+            return
         if self._reject_if_unsafe(require_token=True):
             return
-        path = urlparse(self.path).path
         if path == "/api/tool":
             self._handle_api_tool()
             return
@@ -2225,6 +2686,70 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
             self._handle_api_upload()
             return
         self._send_json(404, {"error": f"Not found: {path}"})
+
+    def _handle_api_extension_import(self) -> None:
+        rejected, cors_origin = self._reject_extension_if_unsafe(require_token=True)
+        if rejected:
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            self._send_json(400, {"error": "Invalid Content-Length."}, cors_origin=cors_origin)
+            return
+        if length <= 0:
+            self._send_json(400, {"error": "Empty request body."}, cors_origin=cors_origin)
+            return
+        if length > MAX_EXTENSION_JSON_BYTES:
+            self._send_json(413, {"error": "JSON body exceeds 64 KB limit."}, cors_origin=cors_origin)
+            return
+        raw = self.rfile.read(length)
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            self._send_json(400, {"error": "Invalid JSON body."}, cors_origin=cors_origin)
+            return
+        if not isinstance(payload, dict):
+            self._send_json(400, {"error": "JSON body must be an object."}, cors_origin=cors_origin)
+            return
+        try:
+            file_raw = str(payload.get("file_path") or "").strip()
+            src_path = _validate_download_file_path(file_raw)
+            source_url = str(payload.get("source_url") or "").strip()
+            module_title = str(payload.get("module_title") or "")
+            topic_title = str(payload.get("topic_title") or "")
+            if _is_excluded_extension_download(source_url, src_path.name, module_title, topic_title):
+                raise PermissionError("Blocked excluded assessment or graded LTI file.")
+
+            if src_path.suffix.lower() == ".zip":
+                zip_res = _tool_app_import_brightspace_zip({
+                    "zip_path": str(src_path),
+                    "course_code": str(payload.get("course_code") or "").strip(),
+                    "target_folder": str(payload.get("target_folder") or "").strip(),
+                })
+                summary = (zip_res.get("structuredContent") or {}).get("import_summary") or {}
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "status": "imported",
+                        "course_code": summary.get("course_code", ""),
+                        "course_dir": summary.get("course_dir", ""),
+                        "extracted_count": summary.get("extracted_count", 0),
+                    },
+                    cors_origin=cors_origin,
+                )
+                return
+
+            file_res = _tool_app_import_brightspace_file(payload)
+            self._send_json(200, {"ok": True, **file_res}, cors_origin=cors_origin)
+        except PermissionError as exc:
+            self._send_json(403, {"ok": False, "error": str(exc)}, cors_origin=cors_origin)
+        except FileNotFoundError as exc:
+            self._send_json(404, {"ok": False, "error": str(exc)}, cors_origin=cors_origin)
+        except ValueError as exc:
+            self._send_json(400, {"ok": False, "error": str(exc)}, cors_origin=cors_origin)
+        except (OSError, RuntimeError) as exc:
+            self._send_json(500, {"ok": False, "error": str(exc)}, cors_origin=cors_origin)
 
     def _handle_api_tool(self) -> None:
         try:
@@ -2347,10 +2872,12 @@ def serve_http(
         raise ValueError(f"Refusing non-loopback host '{host}'. Only loopback hosts are allowed.")
     if courses_root:
         os.environ["BRIGHTSPACE_COURSES_ROOT"] = courses_root
+    global _ACTIVE_HTTP_PORT
     token = secrets.token_urlsafe(32)
     server = StudyPanelHTTPServer((host, port), token, port)
     actual_port = server.server_address[1]
     server.bound_port = actual_port
+    _ACTIVE_HTTP_PORT = actual_port
     if open_browser:
         webbrowser.open(f"http://{host}:{actual_port}", new=2)
     return server

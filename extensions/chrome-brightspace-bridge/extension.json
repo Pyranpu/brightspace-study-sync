@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "id": "chrome-brightspace-bridge",
+  "name": "Chrome Brightspace Bridge",
+  "version": "0.7.5",
+  "description": "One-click MV3 Chrome extension that queues Brightspace downloads and syncs them directly to the local loopback Study Panel with SHA-256 deduplication and assessment blocking.",
+  "category": "integration",
+  "tier": "first_party",
+  "min_bss_version": "0.7.5",
+  "default_enabled": true,
+  "author": {
+    "name": "Pyranpu",
+    "url": "https://github.com/Pyranpu"
+  },
+  "workspace_contract": {
+    "reads": ["course_config.json", "manifest.json"],
+    "writes": ["sources/", "manifest.json", "course_config.json"],
+    "respects_strictness": true,
+    "notebooklm_isolated": true
+  },
+  "panel_cards": [
+    {
+      "id": "chrome-bridge-card",
+      "title": "Chrome Brightspace Bridge",
+      "subtitle": "Pair the MV3 Chrome extension with http://127.0.0.1:9495 for one-click Brightspace download sorting.",
+      "slot": "launcher",
+      "actions": [
+        {
+          "id": "setup-chrome-bridge",
+          "label": "Setup Guide",
+          "kind": "prompt",
+          "prompt": "Show me how to load extensions/chrome-brightspace-bridge/chrome-extension/ in Chrome, copy my pair code from Settings -> Chrome Extension Bridge, and verify the loopback connection on 127.0.0.1:9495."
+        }
+      ]
+    }
+  ]
+}

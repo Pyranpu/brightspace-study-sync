@@ -30,7 +30,7 @@ class StyleLinterExtensionTests(unittest.TestCase):
         ok, errors, manifest = er.validate_extension_manifest(EXT_DIR)
         self.assertTrue(ok, errors)
         self.assertEqual(manifest["id"], "style-linter")
-        self.assertEqual(manifest["version"], "0.7.3")
+        self.assertEqual(manifest["version"], "0.7.5")
         self.assertEqual(manifest["category"], "study")
         self.assertEqual(manifest["tier"], "first_party")
         self.assertTrue(manifest["default_enabled"])
@@ -77,7 +77,7 @@ class StyleLinterExtensionTests(unittest.TestCase):
         )
         res_file = er.invoke_mcp_tool(
             "ext_style_lint",
-            {"file_path": str(tex_path)},
+            {"file_path": str(tex_path), "course_dir": str(self.tmp)},
             repo_root=REPO_ROOT,
             user_root=self.tmp / "empty_user_ext",
             state_file=self.state_file,
@@ -88,8 +88,12 @@ class StyleLinterExtensionTests(unittest.TestCase):
     def test_mcp_lint_style_validation_errors(self) -> None:
         with self.assertRaises(ValueError):
             shim_linter.mcp_lint_style({})
-        with self.assertRaises(FileNotFoundError):
+        with self.assertRaises(PermissionError):
             shim_linter.mcp_lint_style({"file_path": str(self.tmp / "missing.tex")})
+        with self.assertRaises(FileNotFoundError):
+            shim_linter.mcp_lint_style(
+                {"file_path": str(self.tmp / "missing.tex"), "course_dir": str(self.tmp)}
+            )
 
     def test_cli_help_and_json_execution(self) -> None:
         script_path = EXT_DIR / "scripts" / "style_linter.py"

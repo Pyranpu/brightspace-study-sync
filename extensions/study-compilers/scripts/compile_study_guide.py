@@ -113,7 +113,7 @@ _IMAGE_MD_RE = re.compile(r"^!\[([^\]]*)\]\(([^)]+)\)\s*$")
 _PIPE_ROW_RE = re.compile(r"^\s*\|(.+)\|\s*$")
 _PIPE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$")
 
-# uOttawa Exam-Compliance Linter patterns
+# Exam-Compliance Linter patterns
 _WORKED_EXAMPLE_RE = re.compile(
     r"(?:"
     r"\b(?:worked\s+example|example\s*\d*|solution|given\s*:|find\s*:|step\s*\d+\s*:)\b"
@@ -272,13 +272,7 @@ def _parse_latex_nodes(expr: str) -> list[ET.Element]:
                     node = _make_omml_run(cmd)
         elif ch in ("_", "^"):
             # Orphan script without preceding base; attach empty base
-            base_nodes = [_make_omml_run("")]
-            node = _wrap_base(base_nodes)
-            i -= 1  # re-process script below
-            if ch == "_":
-                i += 1
-            else:
-                i += 1
+            node = _wrap_base([_make_omml_run("")])
         else:
             # Consume contiguous alphanumeric/operator run up to script or special char
             start = i
@@ -1105,10 +1099,10 @@ def build_pass2_patch_payload(
 
 
 # ---------------------------------------------------------------------------
-# BSS-030 Dual-Format Cheat Sheet Generator & uOttawa Exam-Compliance Linter
+# BSS-030 Dual-Format Cheat Sheet Generator & Exam-Compliance Linter
 # ---------------------------------------------------------------------------
 
-def lint_uottawa_exam_compliance(content: str) -> dict[str, Any]:
+def lint_exam_compliance(content: str) -> dict[str, Any]:
     """Reject worked numerical examples, numeric diagram values, and past-exam tags."""
     violations: list[dict[str, Any]] = []
     for line_no, raw_line in enumerate(content.splitlines(), start=1):
@@ -1119,7 +1113,7 @@ def lint_uottawa_exam_compliance(content: str) -> dict[str, Any]:
         sanitized_for_diag = _FS_PAGE_TAG_RE.sub("", line)
 
         for rule_name, pattern, msg in (
-            ("worked_numerical_example", _WORKED_EXAMPLE_RE, "Worked numerical examples are prohibited on uOttawa Cheat Sheets."),
+            ("worked_numerical_example", _WORKED_EXAMPLE_RE, "Worked numerical examples are prohibited on closed-format Cheat Sheets."),
             ("past_exam_tag", _PAST_EXAM_TAG_RE, "Past-exam tags (e.g. MT1 Q3, Final Q1) are prohibited."),
             ("numeric_diagram_value", _DIAGRAM_NUMERIC_RE, "Numeric diagram values and dimensioned units are prohibited."),
         ):
@@ -1136,6 +1130,9 @@ def lint_uottawa_exam_compliance(content: str) -> dict[str, Any]:
         "violation_count": len(violations),
         "violations": violations,
     }
+
+
+lint_uottawa_exam_compliance = lint_exam_compliance
 
 
 def _escape_latex_text(text: str) -> str:
@@ -1177,10 +1174,15 @@ def generate_cheat_sheet(
     title: str | None = None,
     enforce_compliance: bool = True,
     compile_pdf: bool = False,
+    accent_hex: str = "#1A73E8",
 ) -> dict[str, Any]:
     """Generate BSS-030 Cheat Sheet LaTeX (and optionally PDF) across 3 supported modes."""
     if mode not in VALID_CHEAT_SHEET_MODES:
         raise ValueError(f"Unsupported Cheat Sheet mode '{mode}'. Choose from: {', '.join(VALID_CHEAT_SHEET_MODES)}")
+
+    clean_accent = str(accent_hex or "#1A73E8").strip().lstrip("#").upper()
+    if not re.fullmatch(r"[0-9A-F]{6}", clean_accent):
+        raise ValueError(f"Invalid accent_hex color '{accent_hex}'. Expected a 6-digit hex color like #1A73E8.")
 
     flat_lines: list[str] = []
     for sec in sections:
@@ -1189,10 +1191,10 @@ def generate_cheat_sheet(
             flat_lines.append(str(item))
         if sec.get("note"):
             flat_lines.append(str(sec["note"]))
-    lint_result = lint_uottawa_exam_compliance("\n".join(flat_lines))
+    lint_result = lint_exam_compliance("\n".join(flat_lines))
     if enforce_compliance and not lint_result["compliant"]:
         raise ValueError(
-            f"uOttawa exam-compliance check failed with {lint_result['violation_count']} violation(s): "
+            f"Exam-compliance check failed with {lint_result['violation_count']} violation(s): "
             + "; ".join(f"{v['rule']}('{v['match']}') at line {v['line']}" for v in lint_result["violations"])
         )
 
@@ -1230,7 +1232,7 @@ def generate_cheat_sheet(
         "\\usepackage{amsmath,amssymb}",
         "\\usepackage{tcolorbox}",
         "\\tcbuselibrary{skins}",
-        "\\definecolor{Garnet}{HTML}{8F001A}",
+        f"\\definecolor{{AccentColor}}{{HTML}}{{{clean_accent}}}",
         "\\definecolor{Slate}{HTML}{4A5568}",
         "\\definecolor{MutedGray}{HTML}{6B7280}",
         "\\setlength{\\columnsep}{3.5mm}",
@@ -1239,7 +1241,7 @@ def generate_cheat_sheet(
         "\\pagestyle{empty}",
         "\\newcommand{\\csnote}[1]{{\\fontsize{" + note_pt + "}{" + note_lead + "}\\selectfont\\itshape\\color{MutedGray} #1}}",
         "\\newtcolorbox{slatetitlebox}{colback=white,colframe=Slate,boxrule=" + slate_rule + ",arc=0pt,left=2pt,right=2pt,top=2pt,bottom=2pt,sharp corners}",
-        "\\newtcolorbox{garnetsec}[1]{colback=white,colframe=Garnet,boxrule=" + garnet_rule + ",arc=0pt,left=2pt,right=2pt,top=1.5pt,bottom=1.5pt,title={\\textbf{#1}},coltitle=Garnet,colbacktitle=white,attach title to upper={\\par\\vspace{1pt}},sharp corners}",
+        "\\newtcolorbox{accentsec}[1]{colback=white,colframe=AccentColor,boxrule=" + garnet_rule + ",arc=0pt,left=2pt,right=2pt,top=1.5pt,bottom=1.5pt,title={\\textbf{#1}},coltitle=AccentColor,colbacktitle=white,attach title to upper={\\par\\vspace{1pt}},sharp corners}",
         "\\begin{document}",
         f"\\fontsize{{{body_pt}}}{{{body_lead}}}\\selectfont",
     ]
@@ -1287,19 +1289,24 @@ def generate_cheat_sheet(
         if compile_pdf:
             pdflatex = shutil.which("pdflatex") or shutil.which("xelatex")
             if pdflatex:
-                proc = subprocess.run(
-                    [pdflatex, "-interaction=nonstopmode", "-output-directory", str(out_dir), str(tex_path)],
-                    capture_output=True,
-                    text=True,
-                    timeout=60,
-                )
-                candidate_pdf = out_dir / pdf_name
-                if proc.returncode == 0 and candidate_pdf.is_file():
-                    pdf_path = candidate_pdf
-                    pdf_compiled = True
-                    pdf_message = f"Compiled PDF: {candidate_pdf}"
-                else:
-                    pdf_message = f"LaTeX compiler failed (exit {proc.returncode})."
+                try:
+                    proc = subprocess.run(
+                        [pdflatex, "-interaction=nonstopmode", "-output-directory", str(out_dir), str(tex_path)],
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                    )
+                    candidate_pdf = out_dir / pdf_name
+                    if proc.returncode == 0 and candidate_pdf.is_file():
+                        pdf_path = candidate_pdf
+                        pdf_compiled = True
+                        pdf_message = f"Compiled PDF: {candidate_pdf}"
+                    else:
+                        pdf_message = f"LaTeX compiler failed (exit {proc.returncode})."
+                except subprocess.TimeoutExpired:
+                    pdf_message = "LaTeX compiler timed out after 60s; wrote .tex source only."
+                except OSError as exc:
+                    pdf_message = f"LaTeX compiler failed to execute ({exc}); wrote .tex source only."
             else:
                 pdf_message = "No pdflatex/xelatex found on PATH; wrote .tex source only."
 
@@ -1318,8 +1325,9 @@ def generate_cheat_sheet(
             "body_font": body_pt,
             "note_font": note_pt,
             "solid_fill_pct": fill_pct,
+            "accent_hex": f"#{clean_accent}",
             "slate_title_border": slate_rule,
-            "garnet_section_border": garnet_rule,
+            "accent_section_border": garnet_rule,
             "margins_mm": {"left": 4.5, "right": 4.5, "top": 4.2, "bottom": 4.2} if mode != "digital" else {"left": 10.0, "right": 10.0, "top": 10.0, "bottom": 10.0},
         },
         "tex_source": tex_source,
@@ -1328,12 +1336,12 @@ def generate_cheat_sheet(
 
 def _render_latex_section(sec: dict[str, Any]) -> list[str]:
     title = _escape_latex_text(str(sec.get("title") or "Section"))
-    lines = [f"\\begin{{garnetsec}}{{{title}}}"]
+    lines = [f"\\begin{{accentsec}}{{{title}}}"]
     for item in sec.get("items", []):
         lines.append(f"\\noindent {_escape_latex_text(str(item))} \\\\")
     if sec.get("note"):
         lines.append(f"\\csnote{{{_escape_latex_text(str(sec['note']))}}}")
-    lines.append("\\end{garnetsec}")
+    lines.append("\\end{accentsec}")
     lines.append("\\noindent\\textcolor{MutedGray}{\\rule{\\linewidth}{0.35pt}}")
     return lines
 
@@ -1366,10 +1374,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_cs.add_argument("--input", required=True, help="Path to JSON sections file.")
     p_cs.add_argument("--mode", choices=VALID_CHEAT_SHEET_MODES, default="print_default")
     p_cs.add_argument("--output-dir", help="Directory to write .tex/.pdf files.")
+    p_cs.add_argument("--accent-hex", default="#1A73E8", help="Hex accent color for section borders (default: #1A73E8).")
     p_cs.add_argument("--compile-pdf", action="store_true")
     p_cs.add_argument("--skip-lint", action="store_true")
 
-    p_lint = sub.add_parser("lint", help="Run uOttawa exam-compliance linter on a text/LaTeX file.")
+    p_lint = sub.add_parser("lint", help="Run exam-compliance linter on a text/LaTeX file.")
     p_lint.add_argument("--input", required=True, help="Path to file to lint.")
 
     return parser
@@ -1379,49 +1388,54 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
 
-    if args.command == "compile":
-        src = Path(args.input).read_text(encoding="utf-8")
-        manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8")) if args.manifest else None
-        result = compile_study_guide(
-            src,
-            layout_mode=args.layout,
-            slide_manifest=manifest,
-            output_docx=Path(args.docx) if args.docx else None,
-        )
-        if args.json_out:
-            Path(args.json_out).write_text(json.dumps(result, indent=2), encoding="utf-8")
-        print(json.dumps({"ok": True, "title": result["title"], "omml_count": len(result["omml_blocks"]), "table_count": len(result["tables"]), "resolved_images": len(result["resolved_images"])}))
-        return 0
+    try:
+        if args.command == "compile":
+            src = Path(args.input).read_text(encoding="utf-8")
+            manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8")) if args.manifest else None
+            result = compile_study_guide(
+                src,
+                layout_mode=args.layout,
+                slide_manifest=manifest,
+                output_docx=Path(args.docx) if args.docx else None,
+            )
+            if args.json_out:
+                Path(args.json_out).write_text(json.dumps(result, indent=2), encoding="utf-8")
+            print(json.dumps({"ok": True, "title": result["title"], "omml_count": len(result["omml_blocks"]), "table_count": len(result["tables"]), "resolved_images": len(result["resolved_images"])}))
+            return 0
 
-    if args.command == "pass2-patch":
-        src = Path(args.input).read_text(encoding="utf-8")
-        manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8")) if args.manifest else None
-        payload = build_pass2_patch_payload(src, slide_manifest=manifest, confidence_threshold=args.threshold)
-        rendered = json.dumps(payload, indent=2)
-        if args.output:
-            Path(args.output).write_text(rendered, encoding="utf-8")
-        print(rendered)
-        return 0
+        if args.command == "pass2-patch":
+            src = Path(args.input).read_text(encoding="utf-8")
+            manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8")) if args.manifest else None
+            payload = build_pass2_patch_payload(src, slide_manifest=manifest, confidence_threshold=args.threshold)
+            rendered = json.dumps(payload, indent=2)
+            if args.output:
+                Path(args.output).write_text(rendered, encoding="utf-8")
+            print(rendered)
+            return 0
 
-    if args.command == "cheat-sheet":
-        raw = json.loads(Path(args.input).read_text(encoding="utf-8"))
-        sections = raw.get("sections", raw) if isinstance(raw, dict) else raw
-        res = generate_cheat_sheet(
-            course_code=args.course,
-            sections=sections,
-            mode=args.mode,
-            output_dir=Path(args.output_dir) if args.output_dir else None,
-            enforce_compliance=not args.skip_lint,
-            compile_pdf=args.compile_pdf,
-        )
-        print(json.dumps({"ok": True, "mode": res["mode"], "filename": res["filename"], "tex_path": res["tex_path"], "pdf_compiled": res["pdf_compiled"]}))
-        return 0
+        if args.command == "cheat-sheet":
+            raw = json.loads(Path(args.input).read_text(encoding="utf-8"))
+            sections = raw.get("sections", raw) if isinstance(raw, dict) else raw
+            res = generate_cheat_sheet(
+                course_code=args.course,
+                sections=sections,
+                mode=args.mode,
+                output_dir=Path(args.output_dir) if args.output_dir else None,
+                enforce_compliance=not args.skip_lint,
+                compile_pdf=args.compile_pdf,
+                accent_hex=args.accent_hex,
+            )
+            print(json.dumps({"ok": True, "mode": res["mode"], "filename": res["filename"], "tex_path": res["tex_path"], "pdf_compiled": res["pdf_compiled"]}))
+            return 0
 
-    if args.command == "lint":
-        text = Path(args.input).read_text(encoding="utf-8")
-        res = lint_uottawa_exam_compliance(text)
-        print(json.dumps(res, indent=2))
-        return 0 if res["compliant"] else 2
+        if args.command == "lint":
+            text = Path(args.input).read_text(encoding="utf-8")
+            res = lint_exam_compliance(text)
+            print(json.dumps(res, indent=2))
+            return 0 if res["compliant"] else 2
+    except (FileNotFoundError, OSError, json.JSONDecodeError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
 
     return 1
 

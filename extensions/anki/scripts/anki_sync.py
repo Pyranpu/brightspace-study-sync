@@ -321,6 +321,8 @@ def ankiconnect_request(
     timeout: float = 10.0,
 ) -> Any:
     """Send a JSON-RPC v6 request to AnkiConnect and return the result field."""
+    if not _is_loopback_url(url):
+        raise ValueError(f"Refusing non-loopback AnkiConnect URL: {url!r}")
     payload = json.dumps(
         {
             "action": action,
@@ -477,6 +479,9 @@ def build_occlusion_note(
     }
 
 
+MAX_IMAGE_OCCLUSION_BYTES = 10 * 1024 * 1024
+
+
 def push_image_occlusion(
     image_path: str | Path,
     boxes: list[dict[str, Any]],
@@ -493,6 +498,11 @@ def push_image_occlusion(
     path = Path(image_path)
     if not path.is_file():
         raise FileNotFoundError(f"Image file not found: {path}")
+    size_bytes = path.stat().st_size
+    if size_bytes > MAX_IMAGE_OCCLUSION_BYTES:
+        raise ValueError(
+            f"Image file '{path.name}' exceeds 10 MB limit ({size_bytes} bytes)."
+        )
 
     filename = path.name
     b64_data = base64.b64encode(path.read_bytes()).decode("ascii")
