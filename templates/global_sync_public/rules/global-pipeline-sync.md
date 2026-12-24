@@ -18,6 +18,10 @@ Immediately after creating or modifying any script, deck, PDF, figure, dataset, 
 - **Workspace MCP:** Interactive reads and searches of bound Google Docs and Sheets.
 - **`global_drive_sync.py`:** Idempotent binary Drive uploads, `Project_Resources` Sheet mirrors, `Build_Tracker` status updates, and `[APPLIED <commit/date>]` Doc tags.
 
+## Optional Gemini-Web Closeout Split
+- Teams that pair this workflow with Gemini Web may optionally opt in to having Gemini Web own final Drive Doc (`*_Dev_Pipeline`) and Sheet (`*_Build_Tracker`, `Pipeline_Metadata`, `Project_Resources`) reconciliation from a compact 3-line handoff summary (`Changed`, `Verified`, `Risk / Follow-up`) plus any `RES-###` delta.
+- Standalone `wrap-sync` remains the default when not using this opt-in split, or when running explicit binary Drive uploads that cannot be pulled directly.
+
 ## Formatting and Ordering Invariants
 - Keep `trigger:` on Line 1 of the YAML frontmatter block (`---` on line 0, `trigger: always_on` on line 1).
 - Use zero em-dashes or en-dashes in all synced files, notes, and summaries.

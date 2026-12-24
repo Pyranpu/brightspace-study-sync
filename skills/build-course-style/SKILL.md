@@ -10,6 +10,8 @@ allowed_tools: Bash, Read, Write, Edit
 Use this skill before generating study materials whenever you want your outputs to match how you write and format coursework. Drop in a past lab report, assignment rubric, slide deck, or sample spreadsheet from `<course_dir>/sources/` (or any file you share), and this skill turns those habits into a reusable Style Card inside `<course_dir>/style-guides/` so future notes, slides, figures, Word docs, and Excel sheets stay consistent.
 
 > **Style-First Prerequisite:** Check for a custom Style Card (or run `/build-course-style` with a sample assignment or rubric) before generating new study sets, notes, slides, figures, reports, or spreadsheets. When no custom style files or course rubrics exist yet, apply [default-starter-style.md](references/default-starter-style.md), which covers prose, figures, spreadsheets, slides, typography, and flashcards using the 5-area Anti-AI Reference Pack.
+>
+> **Optional Personal Voice Card (`voice_card.md`):** For automatic Transparent Style Score checks in the Study Panel, students can keep a gitignored personal voice card at `.brightspace-sync/voice_card.md` (global) or `<course_dir>/style-guides/voice_card.md` (per-course override). Public defaults stay 100% school-neutral and personal rules never enter Git.
 
 ## Guardrails
 

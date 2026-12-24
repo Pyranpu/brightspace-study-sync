@@ -61,6 +61,7 @@ from gemini_refine import (  # noqa: E402
     normalize_bare_triggers,
     save_gemini_state,
 )
+import style_linter  # noqa: E402
 import ui_style  # noqa: E402
 
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
@@ -866,6 +867,7 @@ def build_state(
             "density": resolved_style["density"],
             "panel": _panel_style_payload(resolved_style),
         },
+        "voice_card": style_linter.voice_card_summary(course_dir=selected),
     }
 
 
@@ -1563,6 +1565,7 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
                 pass
         total_lines = max(1, skipped + flagged)
         af3_score = round(((total_lines - below) / total_lines) * 100) if flagged else 100
+        style_report = style_linter.lint_file(file_path, course_dir=course_dir)
         return _ok_result({
             "ok": True,
             "file_type": "md",
@@ -1570,6 +1573,13 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
             "below_threshold_count": below,
             "output_path": str(out_docx),
             "status": "verified" if below == 0 else "review_needed",
+            "style_score": style_report["style_score"],
+            "style_status": style_report["style_status"],
+            "style_findings_count": style_report["findings_count"],
+            "style_findings": style_report["findings"][:12],
+            "voice_card_active": style_report["voice_card_active"],
+            "voice_card_scope": style_report["voice_card_scope"],
+            "style_fix_prompt": style_report["style_fix_prompt"],
         })
 
     if ext == ".tex":
@@ -1584,6 +1594,7 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
         except ValueError:
             lint_data = {"compliant": lint_proc.returncode == 0, "violations": []}
         compliant = bool(lint_data.get("compliant", False))
+        style_report = style_linter.lint_file(file_path, course_dir=course_dir)
         return _ok_result({
             "ok": True,
             "file_type": "tex",
@@ -1592,6 +1603,13 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
             "violations": lint_data.get("violations", []),
             "output_path": str(file_path),
             "status": "verified" if compliant else "review_needed",
+            "style_score": style_report["style_score"],
+            "style_status": style_report["style_status"],
+            "style_findings_count": style_report["findings_count"],
+            "style_findings": style_report["findings"][:12],
+            "voice_card_active": style_report["voice_card_active"],
+            "voice_card_scope": style_report["voice_card_scope"],
+            "style_fix_prompt": style_report["style_fix_prompt"],
         })
 
     # .xlsx lightweight structural verification

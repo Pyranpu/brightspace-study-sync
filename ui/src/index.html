@@ -438,6 +438,16 @@
                 <input id="af3-threshold-slider" type="range" min="0" max="100" step="5" value="80" aria-label="Source Grounding Threshold">
                 <p id="af3-trust-readout" class="af3-readout"></p>
               </div>
+              <div id="style-match-bar" class="style-match-bar">
+                <div class="style-head">
+                  <span class="field-label">Style Match</span>
+                  <span id="style-score-badge" class="sync-tag ok">Ready</span>
+                </div>
+                <p id="style-match-readout" class="style-readout">Drop a .md or .tex file to run transparent style checks.</p>
+                <div class="style-actions">
+                  <button id="copy-style-fix-btn" class="btn btn-ghost btn-sm hidden" type="button">Copy Style-Fix Prompt</button>
+                </div>
+              </div>
             </div>
           </details>
         </div>

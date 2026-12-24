@@ -208,7 +208,6 @@ def _build_institutional_guidance(ref: dict[str, Any], verified: dict[str, Any])
             "Add to Zotero via Zotero Connector or DOI lookup, run zotero-format-metadata and ZoteroCiteLinker, "
             "and place the verified PDF in sources/01-Base-Papers/ or sources/02-Secondary-Sources/."
         ),
-        "shadow_library_policy": "NEVER use Sci-Hub, LibGen, or unverified third-party mirrors.",
     }
 
 

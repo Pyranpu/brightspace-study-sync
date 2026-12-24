@@ -23,6 +23,7 @@ import {
   driveFileUrl,
   driveFolderUrl,
   evaluateAf3TrustBar,
+  evaluateStyleMatch,
   extractCourseSemester,
   fileTypeBadge,
   formatPinContext,
@@ -193,6 +194,10 @@ const els = {
   af3ThresholdSlider: $("af3-threshold-slider"),
   af3ThresholdValue: $("af3-threshold-value"),
   af3TrustReadout: $("af3-trust-readout"),
+  styleMatchBar: $("style-match-bar"),
+  styleScoreBadge: $("style-score-badge"),
+  styleMatchReadout: $("style-match-readout"),
+  copyStyleFixBtn: $("copy-style-fix-btn"),
   driveSourcesPanel: $("drive-sources-panel"),
   sourceModeLocal: $("source-mode-local"),
   sourceModeDrive: $("source-mode-drive"),
@@ -228,6 +233,7 @@ let collapsedGroups = new Set();
 let activeViewer = { relPath: "", rawContent: "" };
 let activeView = "sources";
 let selectedSemester = "All";
+let lastStyleFixPrompt = "";
 let sourcesSubView = "library";
 let driveLibraryOpen = true;
 let sourceViewMode = "local";
@@ -1233,6 +1239,40 @@ function renderAf3TrustBar() {
   }
 }
 
+function renderStyleMatchBar(report = null) {
+  if (!els.styleMatchBar) return;
+  const data = report || currentState?.last_style_report || null;
+  if (!data || typeof data.style_score !== "number") {
+    lastStyleFixPrompt = "";
+    if (els.styleScoreBadge) {
+      els.styleScoreBadge.textContent = currentState?.voice_card?.active ? "Voice Card" : "Ready";
+      els.styleScoreBadge.className = "sync-tag ok";
+    }
+    if (els.styleMatchReadout) {
+      const vcNote = currentState?.voice_card?.active
+        ? `Active voice card (${currentState.voice_card.scope}). Drop a .md or .tex file to check style.`
+        : "Drop a .md or .tex file to run transparent style checks.";
+      els.styleMatchReadout.textContent = vcNote;
+    }
+    if (els.copyStyleFixBtn) els.copyStyleFixBtn.classList.add("hidden");
+    return;
+  }
+  const findingsCount = Number(data.style_findings_count ?? data.findings_count ?? (data.style_findings?.length || 0));
+  const res = evaluateStyleMatch(data.style_score, findingsCount);
+  if (els.styleScoreBadge) {
+    els.styleScoreBadge.textContent = `${res.score}%`;
+    els.styleScoreBadge.className = `sync-tag ${res.status}`;
+  }
+  if (els.styleMatchReadout) {
+    const scopeTag = data.voice_card_active ? `Voice Card (${data.voice_card_scope || "custom"})` : "Default Style";
+    els.styleMatchReadout.textContent = `${res.label} | ${scopeTag}`;
+  }
+  lastStyleFixPrompt = String(data.style_fix_prompt || "").trim();
+  if (els.copyStyleFixBtn) {
+    els.copyStyleFixBtn.classList.toggle("hidden", !lastStyleFixPrompt);
+  }
+}
+
 function loadLocalAppearance() {
   try {
     const raw = localStorage.getItem("bss-appearance");
@@ -1887,10 +1927,19 @@ async function handleCompileFile(file) {
     if (result) {
       const score = result.af3_score ?? 100;
       const outPath = result.output_path || name;
-      if (els.compileDropStatus) {
-        els.compileDropStatus.textContent = `AF-3: ${score}% (${result.status || "verified"}) -> ${outPath}`;
+      if (currentState) {
+        currentState.last_af3_score = score;
+        if (typeof result.style_score === "number") {
+          currentState.last_style_report = result;
+        }
       }
-      showNotice(`Compiled ${name} (AF-3 score: ${score}%).`);
+      renderAf3TrustBar();
+      renderStyleMatchBar(result);
+      const stylePart = typeof result.style_score === "number" ? ` | Style: ${result.style_score}%` : "";
+      if (els.compileDropStatus) {
+        els.compileDropStatus.textContent = `AF-3: ${score}%${stylePart} (${result.status || "verified"}) -> ${outPath}`;
+      }
+      showNotice(`Compiled ${name} (AF-3: ${score}%${stylePart}).`);
     }
     return;
   }
@@ -2063,12 +2112,21 @@ if (els.copySummaryBtn) {
 if (els.copyNeonPacketBtn) {
   els.copyNeonPacketBtn.addEventListener("click", () => {
     if (!currentState?.config) return;
-    const packet = [
+    const lines = [
       formatPinContext(currentState),
       `Cheat Sheet Mode: ${els.studioCheatSheetMode?.value || "default"}`,
       `AF-3 Threshold: ${els.af3ThresholdSlider?.value || DEFAULT_AF3_THRESHOLD || 80}%`,
-    ].join("\n");
-    copyTextWithNotice(packet, "Copied Neon Context Packet.", "Unable to copy Neon Context Packet.");
+    ];
+    if (currentState.voice_card?.summary) {
+      lines.push(`Voice Card (${currentState.voice_card.scope || "default"}): ${currentState.voice_card.summary}`);
+    }
+    copyTextWithNotice(lines.join("\n"), "Copied Neon Context Packet.", "Unable to copy Neon Context Packet.");
+  });
+}
+if (els.copyStyleFixBtn) {
+  els.copyStyleFixBtn.addEventListener("click", () => {
+    if (!lastStyleFixPrompt) return;
+    copyTextWithNotice(lastStyleFixPrompt, "Copied Style-Fix prompt.", "Unable to copy Style-Fix prompt.");
   });
 }
 function showLauncherActionPreview(title, prompt, okNotice) {
@@ -2518,4 +2576,5 @@ async function init() {
 
 initPresetsAndModes();
 renderAf3TrustBar();
+renderStyleMatchBar();
 init();

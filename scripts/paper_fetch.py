@@ -33,6 +33,22 @@ VALID_PROVIDER_TYPES: frozenset[str] = frozenset(
     }
 )
 
+VALID_AUTH_TYPES: frozenset[str] = frozenset(
+    {
+        "none",
+        "api_key_header",
+        "institutional_openurl",
+        "browser_handoff",
+    }
+)
+
+_HANDOFF_AUTH_TYPES: frozenset[str] = frozenset(
+    {
+        "institutional_openurl",
+        "browser_handoff",
+    }
+)
+
 _BASE_TIER_ALIASES: frozenset[str] = frozenset(
     {
         "01-base-papers",
@@ -101,28 +117,7 @@ STATUS_NOT_CONFIGURED = (
 
 SCI_PLACEHOLDER_HOST_SUFFIX = ".placeholder.example"
 
-SCI_SOURCE_CHAIN: tuple[dict[str, str], ...] = (
-    {
-        "name": "Sci-Primary",
-        "url_template": "https://sci-hub.red/{doi}",
-    },
-    {
-        "name": "Sci-Fallback-1",
-        "url_template": "https://sci-hub.box/{doi}",
-    },
-    {
-        "name": "Sci-Fallback-2",
-        "url_template": "https://sci-hub.su/{doi}",
-    },
-    {
-        "name": "Sci-Fallback-3",
-        "url_template": "https://sci-hub.st/{doi}",
-    },
-    {
-        "name": "Sci-Fallback-4",
-        "url_template": "https://sci-hub.ru/{doi}",
-    },
-)
+SCI_SOURCE_CHAIN: tuple[dict[str, str], ...] = ()
 
 
 def is_placeholder_url(url: str) -> bool:
@@ -255,14 +250,17 @@ def _http_download_bytes(
     *,
     timeout: int = 20,
     email: str | None = None,
+    extra_headers: dict[str, str] | None = None,
+    accept: str | None = None,
 ) -> bytes:
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": _user_agent(email),
-            "Accept": "application/pdf,application/octet-stream;q=0.9,*/*;q=0.8",
-        },
-    )
+    headers = {
+        "User-Agent": _user_agent(email),
+        "Accept": (accept or "application/pdf,application/octet-stream;q=0.9,*/*;q=0.8"),
+    }
+    if extra_headers:
+        for hdr_key, hdr_val in extra_headers.items():
+            headers[hdr_key] = hdr_val
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
 
@@ -352,10 +350,15 @@ def check_gitignore_coverage(
 def validate_extensions_schema(
     data: Any,
 ) -> tuple[bool, list[str], list[dict[str, Any]]]:
-    """Validate .brightspace-sync/extensions.json provider schema."""
+    """Validate .brightspace-sync/extensions.json provider schema (v1 and v2)."""
     errors: list[str] = []
     if not isinstance(data, dict):
         return False, ["extensions.json root must be a JSON object"], []
+
+    if "schema_version" in data and data["schema_version"] is not None:
+        sv = data["schema_version"]
+        if isinstance(sv, bool) or not isinstance(sv, int) or sv not in (1, 2):
+            errors.append("extensions.json schema_version must be 1 or 2")
 
     providers = data.get("providers")
     if not isinstance(providers, list):
@@ -367,6 +370,10 @@ def validate_extensions_schema(
         if not isinstance(entry, dict):
             errors.append(f"{prefix} must be an object")
             continue
+
+        if "provider_id" in entry and entry["provider_id"] is not None:
+            if not isinstance(entry["provider_id"], str) or not entry["provider_id"].strip():
+                errors.append(f"{prefix}.provider_id must be a non-empty string")
 
         name = entry.get("name")
         if not isinstance(name, str) or not name.strip():
@@ -381,7 +388,24 @@ def validate_extensions_schema(
         if not isinstance(enabled, bool):
             errors.append(f"{prefix}.enabled must be a boolean")
 
-        for url_key in ("url", "url_template", "endpoint"):
+        if "auth_type" in entry and entry["auth_type"] is not None:
+            atype = entry["auth_type"]
+            if not isinstance(atype, str) or atype.strip() not in VALID_AUTH_TYPES:
+                allowed_auth = ", ".join(sorted(VALID_AUTH_TYPES))
+                errors.append(f"{prefix}.auth_type must be one of: {allowed_auth}")
+
+        if "doi_prefixes" in entry and entry["doi_prefixes"] is not None:
+            prefixes = entry["doi_prefixes"]
+            if not isinstance(prefixes, list):
+                errors.append(f"{prefix}.doi_prefixes must be a list of strings")
+            else:
+                for p_idx, p_val in enumerate(prefixes):
+                    if not isinstance(p_val, str) or not p_val.strip():
+                        errors.append(
+                            f"{prefix}.doi_prefixes[{p_idx}] must be a non-empty string"
+                        )
+
+        for url_key in ("url", "url_template", "endpoint", "endpoint_template"):
             if url_key in entry and entry[url_key] is not None:
                 val = entry[url_key]
                 if not isinstance(val, str) or not val.strip():
@@ -390,6 +414,42 @@ def validate_extensions_schema(
                     errors.append(
                         f"{prefix}.{url_key} must start with http://, https://, or file://"
                     )
+
+        if "env_var_name" in entry and entry["env_var_name"] is not None:
+            if not isinstance(entry["env_var_name"], str) or not entry["env_var_name"].strip():
+                errors.append(f"{prefix}.env_var_name must be a non-empty string")
+
+        if "optional_env_vars" in entry and entry["optional_env_vars"] is not None:
+            opt_vars = entry["optional_env_vars"]
+            if not isinstance(opt_vars, list):
+                errors.append(f"{prefix}.optional_env_vars must be a list of strings")
+            else:
+                for v_idx, v_val in enumerate(opt_vars):
+                    if not isinstance(v_val, str) or not v_val.strip():
+                        errors.append(
+                            f"{prefix}.optional_env_vars[{v_idx}] must be a non-empty string"
+                        )
+
+        if "header_map" in entry and entry["header_map"] is not None:
+            hmap = entry["header_map"]
+            if not isinstance(hmap, dict):
+                errors.append(f"{prefix}.header_map must be an object")
+            else:
+                for hk, hv in hmap.items():
+                    if not isinstance(hk, str) or not hk.strip():
+                        errors.append(f"{prefix}.header_map keys must be non-empty strings")
+                    if not isinstance(hv, str) or not hv.strip():
+                        errors.append(
+                            f"{prefix}.header_map[{hk!r}] must be a non-empty string"
+                        )
+
+        if "accept" in entry and entry["accept"] is not None:
+            if not isinstance(entry["accept"], str) or not entry["accept"].strip():
+                errors.append(f"{prefix}.accept must be a non-empty string")
+
+        if "notes" in entry and entry["notes"] is not None:
+            if not isinstance(entry["notes"], str):
+                errors.append(f"{prefix}.notes must be a string")
 
         if "fallback_urls" in entry and entry["fallback_urls"] is not None:
             fb_urls = entry["fallback_urls"]
@@ -605,6 +665,135 @@ def _resolve_unique_path(folder: Path, filename: str, reserved: set[Path]) -> Pa
         idx += 1
 
 
+def _doi_matches_prefixes(doi: str, doi_prefixes: Any) -> bool:
+    """Return True when doi_prefixes is omitted/wildcard or matches the paper DOI."""
+    if not doi_prefixes:
+        return True
+    cleaned = [str(p).strip() for p in doi_prefixes if str(p).strip()]
+    if not cleaned:
+        return True
+    if "*" in cleaned:
+        return True
+    clean_doi = doi.strip().lower()
+    if not clean_doi:
+        return False
+    return any(clean_doi.startswith(p.lower()) for p in cleaned)
+
+
+def _format_extension_template(
+    tmpl: str,
+    doi: str,
+    title: str,
+    email: str | None = None,
+) -> str | None:
+    if not tmpl:
+        return None
+    if "{doi}" in tmpl and not doi:
+        return None
+    try:
+        return tmpl.format(
+            doi=urllib.parse.quote(doi),
+            title=urllib.parse.quote(title),
+            email=urllib.parse.quote((email or "").strip()),
+        )
+    except (KeyError, ValueError, IndexError):
+        return None
+
+
+def _resolve_provider_headers(
+    cand: dict[str, Any],
+) -> tuple[dict[str, str] | None, str | None]:
+    """Resolve env-var API headers for a candidate without exposing secret values."""
+    auth_type = str(cand.get("auth_type") or "none").strip().lower()
+    if auth_type != "api_key_header":
+        return {}, None
+
+    env_var_name = str(cand.get("env_var_name") or "").strip()
+    env_values: dict[str, str] = {}
+    if env_var_name:
+        primary_val = os.environ.get(env_var_name, "").strip()
+        if not primary_val:
+            return None, f"skipped: missing required environment variable {env_var_name}"
+        env_values[env_var_name] = primary_val
+
+    for opt_var in cand.get("optional_env_vars") or []:
+        opt_name = str(opt_var or "").strip()
+        if opt_name:
+            opt_val = os.environ.get(opt_name, "").strip()
+            if opt_val:
+                env_values[opt_name] = opt_val
+
+    resolved_headers: dict[str, str] = {}
+    header_map = cand.get("header_map") or {}
+    if isinstance(header_map, dict):
+        for hdr_name, hdr_tmpl in header_map.items():
+            hdr_key = str(hdr_name or "").strip()
+            tmpl_str = str(hdr_tmpl or "").strip()
+            if not hdr_key or not tmpl_str:
+                continue
+            placeholders = re.findall(r"\{([A-Za-z0-9_]+)\}", tmpl_str)
+            if any(ph not in env_values for ph in placeholders):
+                continue
+            resolved_val = tmpl_str
+            for ph in placeholders:
+                resolved_val = resolved_val.replace(f"{{{ph}}}", env_values[ph])
+            if resolved_val:
+                resolved_headers[hdr_key] = resolved_val
+
+    return resolved_headers, None
+
+
+def resolve_handoff_candidates(
+    paper: dict[str, Any],
+    *,
+    extensions: list[dict[str, Any]] | None = None,
+    email: str | None = None,
+    include_placeholders: bool = False,
+) -> list[dict[str, str]]:
+    """Collect matching institutional_openurl and browser_handoff URLs for an unresolved paper."""
+    doi = str(paper.get("doi") or "").strip()
+    title = str(paper.get("title") or "").strip()
+    handoffs: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+
+    for ext in extensions or []:
+        if not ext.get("enabled", True):
+            continue
+        auth_type = str(ext.get("auth_type") or "none").strip().lower()
+        if auth_type not in _HANDOFF_AUTH_TYPES:
+            continue
+        if not _doi_matches_prefixes(doi, ext.get("doi_prefixes")):
+            continue
+
+        ext_name = str(ext.get("name") or "extension")
+        provider_id = str(ext.get("provider_id") or "")
+        tmpl = str(
+            ext.get("endpoint_template")
+            or ext.get("url_template")
+            or ext.get("endpoint")
+            or ext.get("url")
+            or ""
+        ).strip()
+        raw_templates = [tmpl] + [str(fb or "").strip() for fb in (ext.get("fallback_urls") or [])]
+        for raw_tmpl in raw_templates:
+            formatted = _format_extension_template(raw_tmpl, doi, title, email)
+            if not formatted:
+                continue
+            if not include_placeholders and is_placeholder_url(formatted):
+                continue
+            if formatted not in seen_urls:
+                seen_urls.add(formatted)
+                handoffs.append(
+                    {
+                        "provider_id": provider_id,
+                        "provider": ext_name,
+                        "auth_type": auth_type,
+                        "url": formatted,
+                    }
+                )
+    return handoffs
+
+
 def resolve_pdf_candidates(
     paper: dict[str, Any],
     *,
@@ -614,12 +803,16 @@ def resolve_pdf_candidates(
     sci_sources: list[dict[str, str]] | tuple[dict[str, str], ...] | None = None,
     include_placeholders: bool = False,
     timeout: int = 12,
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """Collect ordered candidate PDF URLs from OA, arXiv, local extensions, and the Sci source chain."""
-    candidates: list[dict[str, str]] = []
+    candidates: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
 
-    def _add(provider: str, url: str) -> None:
+    def _add(
+        provider: str,
+        url: str,
+        ext_meta: dict[str, Any] | None = None,
+    ) -> None:
         clean = url.strip()
         if not clean:
             return
@@ -627,21 +820,13 @@ def resolve_pdf_candidates(
             return
         if clean not in seen_urls:
             seen_urls.add(clean)
-            candidates.append({"provider": provider, "url": clean})
+            entry: dict[str, Any] = {"provider": provider, "url": clean}
+            if ext_meta:
+                entry.update(ext_meta)
+            candidates.append(entry)
 
     def _format_template(tmpl: str, doi_val: str, title_val: str) -> str | None:
-        if not tmpl:
-            return None
-        if "{doi}" in tmpl and not doi_val:
-            return None
-        try:
-            return tmpl.format(
-                doi=urllib.parse.quote(doi_val),
-                title=urllib.parse.quote(title_val),
-                email=urllib.parse.quote((email or "").strip()),
-            )
-        except (KeyError, ValueError, IndexError):
-            return None
+        return _format_extension_template(tmpl, doi_val, title_val, email)
 
     direct_url = str(paper.get("url") or "").strip()
     if direct_url.startswith(("http://", "https://")):
@@ -657,15 +842,42 @@ def resolve_pdf_candidates(
     for ext in extensions or []:
         if not ext.get("enabled", True):
             continue
+        auth_type = str(ext.get("auth_type") or "none").strip().lower()
+        if auth_type in _HANDOFF_AUTH_TYPES:
+            continue
+        if not _doi_matches_prefixes(doi, ext.get("doi_prefixes")):
+            continue
+
         ext_name = str(ext.get("name") or "extension")
-        tmpl = str(ext.get("url_template") or ext.get("url") or "").strip()
+        tmpl = str(
+            ext.get("endpoint_template")
+            or ext.get("url_template")
+            or ext.get("endpoint")
+            or ext.get("url")
+            or ""
+        ).strip()
+
+        ext_meta: dict[str, Any] | None = None
+        if auth_type == "api_key_header" or ext.get("accept") or ext.get("header_map"):
+            ext_meta = {"auth_type": auth_type}
+            if ext.get("env_var_name"):
+                ext_meta["env_var_name"] = str(ext["env_var_name"]).strip()
+            if ext.get("optional_env_vars"):
+                ext_meta["optional_env_vars"] = [
+                    str(v).strip() for v in ext["optional_env_vars"] if str(v).strip()
+                ]
+            if ext.get("header_map"):
+                ext_meta["header_map"] = dict(ext["header_map"])
+            if ext.get("accept"):
+                ext_meta["accept"] = str(ext["accept"]).strip()
+
         formatted = _format_template(tmpl, doi, title)
         if formatted:
-            _add(ext_name, formatted)
+            _add(ext_name, formatted, ext_meta)
         for fb_idx, fb_raw in enumerate(ext.get("fallback_urls") or [], start=1):
             fb_formatted = _format_template(str(fb_raw or "").strip(), doi, title)
             if fb_formatted:
-                _add(f"{ext_name}_fallback_{fb_idx}", fb_formatted)
+                _add(f"{ext_name}_fallback_{fb_idx}", fb_formatted, ext_meta)
 
     active_sci_sources = SCI_SOURCE_CHAIN if sci_sources is None else sci_sources
 
@@ -739,6 +951,8 @@ def download_and_validate_pdf(
     *,
     timeout: int = 20,
     email: str | None = None,
+    extra_headers: dict[str, str] | None = None,
+    accept: str | None = None,
 ) -> tuple[bool, str]:
     """Download URL to a temporary .part file, validate with Gate 2, and move on success."""
     dest = Path(dest_path)
@@ -746,7 +960,12 @@ def download_and_validate_pdf(
     part_path = dest.with_suffix(dest.suffix + ".part")
 
     try:
-        payload = _http_download_bytes(url, timeout=timeout, email=email)
+        dl_kwargs: dict[str, Any] = {"timeout": timeout, "email": email}
+        if extra_headers:
+            dl_kwargs["extra_headers"] = extra_headers
+        if accept:
+            dl_kwargs["accept"] = accept
+        payload = _http_download_bytes(url, **dl_kwargs)
         part_path.write_bytes(payload)
         valid, reason = validate_downloaded_file(part_path)
         if not valid:
@@ -759,7 +978,12 @@ def download_and_validate_pdf(
         return False, f"download error: {exc}"
 
 
-def build_fallback_entry(paper: dict[str, Any], *, reason: str = "") -> dict[str, Any]:
+def build_fallback_entry(
+    paper: dict[str, Any],
+    *,
+    reason: str = "",
+    handoff_links: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
     """Generate Omni, ILL, and author-email fallback instructions for an unresolved paper."""
     title = str(paper.get("title") or "").strip()
     doi = str(paper.get("doi") or "").strip()
@@ -796,6 +1020,7 @@ def build_fallback_entry(paper: dict[str, Any], *, reason: str = "") -> dict[str
         "scopus_boolean": scopus_boolean,
         "interlibrary_loan": ill_request,
         "author_email_template": author_email,
+        "handoff_links": list(handoff_links or []),
     }
 
 
@@ -823,6 +1048,17 @@ def format_fallback_markdown(unresolved: list[dict[str, Any]]) -> str:
                 f"- Omni Search Query: `{item.get('omni_query', '')}`",
                 f"- Scopus Boolean: `{item.get('scopus_boolean', '')}`",
                 f"- ILL / Omni Get It: {item.get('interlibrary_loan', '')}",
+            ]
+        )
+        handoff_links = item.get("handoff_links") or []
+        if handoff_links:
+            lines.append("- Institutional / Browser Handoff Links:")
+            for link in handoff_links:
+                lines.append(
+                    f"  - [{link.get('provider', 'handoff')} ({link.get('auth_type', '')})]: {link.get('url', '')}"
+                )
+        lines.extend(
+            [
                 "- Author Email Draft:",
                 "```text",
                 str(item.get("author_email_template", "")),
@@ -858,6 +1094,7 @@ def fetch_papers(
     reserved_paths: set[Path] = set()
     results: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
+    handoff_queue: list[dict[str, Any]] = []
 
     for paper in papers:
         tier = map_folder_tier(paper.get("folder_tier"))
@@ -889,8 +1126,24 @@ def fetch_papers(
 
         if offline:
             reason = "offline mode (live HTTP skipped)"
-            fb = build_fallback_entry(paper, reason=reason)
+            handoff_links = resolve_handoff_candidates(
+                paper, extensions=active_extensions, email=resolved_email
+            )
+            fb = build_fallback_entry(
+                paper, reason=reason, handoff_links=handoff_links
+            )
             unresolved.append(fb)
+            if handoff_links:
+                handoff_queue.append(
+                    {
+                        "title": paper["title"],
+                        "doi": paper["doi"],
+                        "folder_tier": tier,
+                        "filename": dest_path.name,
+                        "target_path": str(dest_path),
+                        "handoff_urls": handoff_links,
+                    }
+                )
             results.append(
                 {
                     "title": paper["title"],
@@ -905,11 +1158,17 @@ def fetch_papers(
         downloaded = False
         failure_reasons: list[str] = []
         for cand in candidates:
+            extra_headers, skip_reason = _resolve_provider_headers(cand)
+            if skip_reason is not None:
+                failure_reasons.append(f"{cand['provider']}: {skip_reason}")
+                continue
             ok, reason = download_and_validate_pdf(
                 cand["url"],
                 dest_path,
                 timeout=timeout,
                 email=resolved_email,
+                extra_headers=extra_headers or None,
+                accept=cand.get("accept") or None,
             )
             if ok:
                 downloaded = True
@@ -928,8 +1187,24 @@ def fetch_papers(
 
         if not downloaded:
             reason = "; ".join(failure_reasons) if failure_reasons else "no Open Access PDF URL found"
-            fb = build_fallback_entry(paper, reason=reason)
+            handoff_links = resolve_handoff_candidates(
+                paper, extensions=active_extensions, email=resolved_email
+            )
+            fb = build_fallback_entry(
+                paper, reason=reason, handoff_links=handoff_links
+            )
             unresolved.append(fb)
+            if handoff_links:
+                handoff_queue.append(
+                    {
+                        "title": paper["title"],
+                        "doi": paper["doi"],
+                        "folder_tier": tier,
+                        "filename": dest_path.name,
+                        "target_path": str(dest_path),
+                        "handoff_urls": handoff_links,
+                    }
+                )
             results.append(
                 {
                     "title": paper["title"],
@@ -951,6 +1226,16 @@ def fetch_papers(
         fallback_path.parent.mkdir(parents=True, exist_ok=True)
         fallback_path.write_text(fallback_markdown, encoding="utf-8")
 
+    handoff_queue_path: Path | None = None
+    if handoff_queue:
+        handoff_queue_path = (
+            folders["03-Discovery-Reports"] / "browser_handoff_queue.json"
+        )
+        handoff_queue_path.parent.mkdir(parents=True, exist_ok=True)
+        handoff_queue_path.write_text(
+            json.dumps(handoff_queue, indent=2), encoding="utf-8"
+        )
+
     return {
         "output_dir": str(out_root),
         "extensions_status": ext_status,
@@ -962,6 +1247,8 @@ def fetch_papers(
         "unresolved": unresolved,
         "fallback_markdown": fallback_markdown,
         "fallback_path": str(fallback_path) if fallback_path else None,
+        "handoff_queue": handoff_queue,
+        "handoff_queue_path": str(handoff_queue_path) if handoff_queue_path else None,
     }
 
 

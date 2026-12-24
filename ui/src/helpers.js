@@ -431,6 +431,29 @@ export function evaluateAf3TrustBar(scorePct, thresholdPct = DEFAULT_AF3_THRESHO
   return { score, threshold, passed, status, label };
 }
 
+export function evaluateStyleMatch(scorePct, findingCount = 0) {
+  const rawScore =
+    scorePct !== null && scorePct !== "" && Number.isFinite(Number(scorePct))
+      ? Number(scorePct)
+      : 100;
+  const rawFindings =
+    findingCount !== null && findingCount !== "" && Number.isFinite(Number(findingCount))
+      ? Math.max(0, Math.floor(Number(findingCount)))
+      : 0;
+
+  const score = Math.max(0, Math.min(100, Math.round(rawScore)));
+  const status = score >= 85 ? "ok" : score >= 65 ? "warn" : "danger";
+  const issueWord = rawFindings === 1 ? "flag" : "flags";
+  const label =
+    status === "ok"
+      ? `Clean Style (${score}%, ${rawFindings} ${issueWord})`
+      : status === "warn"
+        ? `Style Alert (${score}%, ${rawFindings} ${issueWord})`
+        : `Style Review Needed (${score}%, ${rawFindings} ${issueWord})`;
+
+  return { score, findings: rawFindings, status, label };
+}
+
 export const TUTORIAL_STEPS = [
   {
     step: 1,

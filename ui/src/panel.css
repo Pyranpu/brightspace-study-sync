@@ -1278,6 +1278,36 @@ body.standalone-mode #pin-context-btn {
   color: var(--text-secondary);
 }
 
+.style-match-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-bg);
+}
+
+.style-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.style-readout {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.style-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+}
+
 /* Studio Drawer Enhancements */
 .studio-presets-wrap {
   display: flex;

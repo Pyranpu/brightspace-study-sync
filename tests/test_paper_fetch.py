@@ -338,38 +338,17 @@ class PaperFetchTests(unittest.TestCase):
             self.assertTrue((root / "03-Discovery-Reports" / "unresolved_papers.md").is_file())
 
     def test_sci_source_chain_placeholders_and_fallback_order(self) -> None:
-        self.assertEqual(
-            [src["name"] for src in paper_fetch.SCI_SOURCE_CHAIN],
-            [
-                "Sci-Primary",
-                "Sci-Fallback-1",
-                "Sci-Fallback-2",
-                "Sci-Fallback-3",
-                "Sci-Fallback-4",
-            ],
-        )
-        for src in paper_fetch.SCI_SOURCE_CHAIN:
-            self.assertFalse(paper_fetch.is_placeholder_url(src["url_template"]))
+        # Public defaults ship empty (no built-in shadow-library chain).
+        self.assertEqual(paper_fetch.SCI_SOURCE_CHAIN, ())
 
         paper = {"title": "Test Paper", "doi": "10.1000/test.2026"}
-        # Placeholder URLs are skipped by default in live resolution
         default_cands = paper_fetch.resolve_pdf_candidates(paper, offline=True)
-        self.assertEqual(len(default_cands), 5)
+        self.assertEqual(default_cands, [])
 
-        # Including placeholders exposes all 5 Sci slots in order
         all_cands = paper_fetch.resolve_pdf_candidates(
             paper, offline=True, include_placeholders=True
         )
-        self.assertEqual(
-            [c["provider"] for c in all_cands],
-            [
-                "Sci-Primary",
-                "Sci-Fallback-1",
-                "Sci-Fallback-2",
-                "Sci-Fallback-3",
-                "Sci-Fallback-4",
-            ],
-        )
+        self.assertEqual(all_cands, [])
 
         # Custom non-placeholder chain activates automatically in order
         custom_chain = (
@@ -420,11 +399,6 @@ class PaperFetchTests(unittest.TestCase):
                 "Sci-Primary_fallback_2",
                 "Sci-Primary_fallback_3",
                 "Sci-Primary_fallback_4",
-                "Sci-Primary",
-                "Sci-Fallback-1",
-                "Sci-Fallback-2",
-                "Sci-Fallback-3",
-                "Sci-Fallback-4",
             ],
         )
 
@@ -568,6 +542,362 @@ class PaperFetchTests(unittest.TestCase):
             )
         self.assertTrue(any("api.unpaywall.org" in u for u in seen_urls))
         self.assertTrue(any(c["provider"] == "unpaywall" for c in cands))
+
+    def test_v2_extensions_schema_validation_and_rejection(self) -> None:
+        v2_payload = {
+            "schema_version": 2,
+            "providers": [
+                {
+                    "provider_id": "sciencedirect_api",
+                    "name": "ScienceDirect API",
+                    "type": "institutional_library",
+                    "enabled": True,
+                    "doi_prefixes": ["10.1016/"],
+                    "auth_type": "api_key_header",
+                    "endpoint_template": "https://api.elsevier.com/content/article/doi/{doi}",
+                    "env_var_name": "ELSEVIER_API_KEY",
+                    "optional_env_vars": ["ELSEVIER_INSTTOKEN"],
+                    "header_map": {
+                        "X-ELS-APIKey": "{ELSEVIER_API_KEY}",
+                        "X-ELS-Insttoken": "{ELSEVIER_INSTTOKEN}",
+                    },
+                    "accept": "application/pdf",
+                    "fallback_urls": [],
+                    "notes": "Official Elsevier Article Retrieval API.",
+                },
+                {
+                    "provider_id": "uottawa_omni",
+                    "name": "uOttawa Omni OpenURL",
+                    "type": "institutional_library",
+                    "enabled": True,
+                    "doi_prefixes": ["*"],
+                    "auth_type": "institutional_openurl",
+                    "endpoint_template": "https://ocul-uo.primo.exlibrisgroup.com/openurl/01OCUL_UO/01OCUL_UO:UO_DEFAULT?rft_id=info:doi/{doi}",
+                    "env_var_name": None,
+                    "notes": "Institutional OpenURL resolver.",
+                },
+                {
+                    "provider_id": "wiley_browser",
+                    "name": "Wiley Online Library",
+                    "type": "institutional_library",
+                    "enabled": True,
+                    "doi_prefixes": ["10.1002/", "10.1111/"],
+                    "auth_type": "browser_handoff",
+                    "endpoint_template": "https://onlinelibrary.wiley.com/doi/pdfdirect/{doi}",
+                    "env_var_name": None,
+                },
+            ],
+        }
+        is_valid, errors, providers = paper_fetch.validate_extensions_schema(v2_payload)
+        self.assertTrue(is_valid, errors)
+        self.assertEqual(len(providers), 3)
+
+        bad_auth_type = {
+            "schema_version": 2,
+            "providers": [
+                {
+                    "name": "Bad Auth",
+                    "type": "institutional_library",
+                    "auth_type": "oauth_magic",
+                }
+            ],
+        }
+        ok_auth, errs_auth, _ = paper_fetch.validate_extensions_schema(bad_auth_type)
+        self.assertFalse(ok_auth)
+        self.assertTrue(any("auth_type" in e for e in errs_auth))
+
+        bad_prefixes = {
+            "providers": [
+                {
+                    "name": "Bad Prefixes",
+                    "type": "institutional_library",
+                    "doi_prefixes": "10.1016/",
+                }
+            ]
+        }
+        ok_pref, errs_pref, _ = paper_fetch.validate_extensions_schema(bad_prefixes)
+        self.assertFalse(ok_pref)
+        self.assertTrue(any("doi_prefixes" in e for e in errs_pref))
+
+        bad_header_map = {
+            "providers": [
+                {
+                    "name": "Bad Headers",
+                    "type": "institutional_library",
+                    "header_map": {"X-API": ""},
+                }
+            ]
+        }
+        ok_hdr, errs_hdr, _ = paper_fetch.validate_extensions_schema(bad_header_map)
+        self.assertFalse(ok_hdr)
+        self.assertTrue(any("header_map" in e for e in errs_hdr))
+
+    def test_doi_prefix_routing_and_endpoint_template_resolution(self) -> None:
+        extensions = [
+            {
+                "provider_id": "elsevier",
+                "name": "ScienceDirect API",
+                "type": "institutional_library",
+                "enabled": True,
+                "doi_prefixes": ["10.1016/"],
+                "auth_type": "api_key_header",
+                "endpoint_template": "https://api.elsevier.com/content/article/doi/{doi}",
+                "env_var_name": "ELSEVIER_API_KEY",
+                "header_map": {"X-ELS-APIKey": "{ELSEVIER_API_KEY}"},
+                "accept": "application/pdf",
+            },
+            {
+                "provider_id": "legacy_endpoint",
+                "name": "Legacy Endpoint",
+                "type": "local_provider",
+                "enabled": True,
+                "doi_prefixes": ["*"],
+                "endpoint": "https://repo.example.org/fetch?doi={doi}",
+            },
+            {
+                "provider_id": "wiley_browser",
+                "name": "Wiley Browser",
+                "type": "institutional_library",
+                "enabled": True,
+                "doi_prefixes": ["10.1002/"],
+                "auth_type": "browser_handoff",
+                "endpoint_template": "https://onlinelibrary.wiley.com/doi/pdfdirect/{doi}",
+            },
+        ]
+
+        els_cands = paper_fetch.resolve_pdf_candidates(
+            {"title": "Elsevier Paper", "doi": "10.1016/J.COMPGEO.2025.01"},
+            offline=True,
+            extensions=extensions,
+            sci_sources=(),
+        )
+        self.assertEqual(
+            [c["provider"] for c in els_cands],
+            ["ScienceDirect API", "Legacy Endpoint"],
+        )
+        self.assertIn("api.elsevier.com", els_cands[0]["url"])
+        self.assertIn("repo.example.org", els_cands[1]["url"])
+
+        wiley_cands = paper_fetch.resolve_pdf_candidates(
+            {"title": "Wiley Paper", "doi": "10.1002/nag.1234"},
+            offline=True,
+            extensions=extensions,
+            sci_sources=(),
+        )
+        # ScienceDirect skipped (prefix mismatch), Wiley skipped (browser_handoff)
+        self.assertEqual([c["provider"] for c in wiley_cands], ["Legacy Endpoint"])
+
+    def test_api_key_header_injection_missing_env_skip_and_no_secret_leak(self) -> None:
+        secret_key = "SUPER_SECRET_ELSEVIER_KEY_999"
+        secret_inst = "SUPER_SECRET_INST_TOKEN_888"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ext_dir = root / ".brightspace-sync"
+            ext_dir.mkdir(parents=True, exist_ok=True)
+            ext_path = ext_dir / "extensions.json"
+            ext_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "providers": [
+                            {
+                                "provider_id": "sciencedirect_api",
+                                "name": "ScienceDirect API",
+                                "type": "institutional_library",
+                                "enabled": True,
+                                "doi_prefixes": ["10.1016/"],
+                                "auth_type": "api_key_header",
+                                "endpoint_template": "https://api.elsevier.com/content/article/doi/{doi}",
+                                "env_var_name": "ELSEVIER_API_KEY",
+                                "optional_env_vars": ["ELSEVIER_INSTTOKEN"],
+                                "header_map": {
+                                    "X-ELS-APIKey": "{ELSEVIER_API_KEY}",
+                                    "X-ELS-Insttoken": "{ELSEVIER_INSTTOKEN}",
+                                },
+                                "accept": "application/pdf",
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            screened_path = root / "screened.json"
+            screened_path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "title": "Unsaturated Slope Seepage",
+                            "authors": ["Berghuijs, J."],
+                            "year": 2026,
+                            "doi": "10.1016/j.compgeo.2026.001",
+                            "folder_tier": "01-Base-Papers",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            # Case 1: Missing ELSEVIER_API_KEY skips gracefully without HTTP call
+            with mock.patch.dict("os.environ", {}, clear=True), mock.patch(
+                "paper_fetch._http_get_json", return_value={}
+            ), mock.patch(
+                "paper_fetch._http_download_bytes"
+            ) as mock_dl, mock.patch(
+                "paper_fetch.SCI_SOURCE_CHAIN", ()
+            ):
+                summary_missing = paper_fetch.fetch_papers(
+                    screened_path,
+                    root,
+                    extensions_path=ext_path,
+                    email="student@example.edu",
+                )
+            mock_dl.assert_not_called()
+            self.assertEqual(summary_missing["unresolved_count"], 1)
+            self.assertIn(
+                "ELSEVIER_API_KEY",
+                summary_missing["results"][0]["reason"],
+            )
+
+            # Case 2: Env vars present -> headers injected, PDF saved, zero secret leakage
+            captured_headers: list[dict[str, str]] = []
+
+            class FakeResp:
+                def __init__(self, data: bytes) -> None:
+                    self._data = data
+
+                def read(self) -> bytes:
+                    return self._data
+
+                def __enter__(self) -> "FakeResp":
+                    return self
+
+                def __exit__(self, *args: object) -> None:
+                    return None
+
+            def fake_urlopen(req, timeout: int = 20):
+                captured_headers.append(dict(req.header_items()))
+                return FakeResp(b"%PDF-1.7\n%elsevier-valid\n")
+
+            with mock.patch.dict(
+                "os.environ",
+                {
+                    "ELSEVIER_API_KEY": secret_key,
+                    "ELSEVIER_INSTTOKEN": secret_inst,
+                },
+                clear=True,
+            ), mock.patch(
+                "paper_fetch._http_get_json", return_value={}
+            ), mock.patch(
+                "urllib.request.urlopen", side_effect=fake_urlopen
+            ), mock.patch(
+                "paper_fetch.SCI_SOURCE_CHAIN", ()
+            ):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = paper_fetch.main(
+                        [
+                            "--input",
+                            str(screened_path),
+                            "--output-dir",
+                            str(root),
+                            "--extensions-path",
+                            str(ext_path),
+                            "--email",
+                            "student@example.edu",
+                            "--json",
+                        ]
+                    )
+
+            self.assertEqual(rc, 0)
+            stdout_text = buf.getvalue()
+            summary_ok = json.loads(stdout_text)
+            self.assertEqual(summary_ok["downloaded_count"], 1)
+            self.assertEqual(len(captured_headers), 1)
+            lowered_hdrs = {k.lower(): v for k, v in captured_headers[0].items()}
+            self.assertEqual(lowered_hdrs.get("x-els-apikey"), secret_key)
+            self.assertEqual(lowered_hdrs.get("x-els-insttoken"), secret_inst)
+            self.assertEqual(lowered_hdrs.get("accept"), "application/pdf")
+            self.assertNotIn(secret_key, stdout_text)
+            self.assertNotIn(secret_inst, stdout_text)
+
+    def test_browser_handoff_and_openurl_emit_queue_without_urllib(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ext_dir = root / ".brightspace-sync"
+            ext_dir.mkdir(parents=True, exist_ok=True)
+            ext_path = ext_dir / "extensions.json"
+            ext_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "providers": [
+                            {
+                                "provider_id": "uottawa_omni",
+                                "name": "uOttawa Omni OpenURL",
+                                "type": "institutional_library",
+                                "enabled": True,
+                                "doi_prefixes": ["*"],
+                                "auth_type": "institutional_openurl",
+                                "endpoint_template": "https://ocul-uo.primo.exlibrisgroup.com/openurl/01OCUL_UO/01OCUL_UO:UO_DEFAULT?rft_id=info:doi/{doi}",
+                            },
+                            {
+                                "provider_id": "wiley_browser",
+                                "name": "Wiley Online Library",
+                                "type": "institutional_library",
+                                "enabled": True,
+                                "doi_prefixes": ["10.1002/"],
+                                "auth_type": "browser_handoff",
+                                "endpoint_template": "https://onlinelibrary.wiley.com/doi/pdfdirect/{doi}",
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            screened_path = root / "screened.json"
+            screened_path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "title": "Wiley Slope Stability Study",
+                            "authors": ["Smith, J."],
+                            "year": 2025,
+                            "doi": "10.1002/nag.5555",
+                            "folder_tier": "01-Base-Papers",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            with mock.patch("paper_fetch._http_get_json", return_value={}), mock.patch(
+                "paper_fetch._http_download_bytes"
+            ) as mock_dl, mock.patch("paper_fetch.SCI_SOURCE_CHAIN", ()):
+                summary = paper_fetch.fetch_papers(
+                    screened_path,
+                    root,
+                    extensions_path=ext_path,
+                    email="student@example.edu",
+                )
+
+            mock_dl.assert_not_called()
+            self.assertEqual(summary["unresolved_count"], 1)
+            queue_path = Path(summary["handoff_queue_path"])
+            self.assertTrue(queue_path.is_file())
+            queue_data = json.loads(queue_path.read_text(encoding="utf-8"))
+            self.assertEqual(len(queue_data), 1)
+            entry = queue_data[0]
+            self.assertEqual(entry["doi"], "10.1002/nag.5555")
+            self.assertEqual(entry["folder_tier"], "01-Base-Papers")
+            self.assertEqual(entry["filename"], "Smith_2025_WileySlopeStabilityStudy.pdf")
+            self.assertTrue(entry["target_path"].endswith("01-Base-Papers\\Smith_2025_WileySlopeStabilityStudy.pdf") or entry["target_path"].endswith("01-Base-Papers/Smith_2025_WileySlopeStabilityStudy.pdf"))
+            self.assertEqual(len(entry["handoff_urls"]), 2)
+
+            fb_text = Path(summary["fallback_path"]).read_text(encoding="utf-8")
+            self.assertIn("Institutional / Browser Handoff Links:", fb_text)
+            self.assertIn("uOttawa Omni OpenURL", fb_text)
+            self.assertIn("Wiley Online Library", fb_text)
 
 
 if __name__ == "__main__":

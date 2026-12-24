@@ -23,6 +23,7 @@ import {
   driveFileUrl,
   driveFolderUrl,
   evaluateAf3TrustBar,
+  evaluateStyleMatch,
   extractCourseSemester,
   formatPinContext,
   isEligiblePrimary,
@@ -416,6 +417,29 @@ test("BSS-038 WCAG AA accent contrast, density layout, ribbon customization, and
     "studio-cheat-sheet-row",
   ]) {
     assert.ok(raw.includes(id), `Missing BSS-038 UI hook in dist/panel.html: ${id}`);
+  }
+});
+
+test("BSS-049 evaluateStyleMatch thresholds and Style Match UI hooks in dist/panel.html", () => {
+  const clean = evaluateStyleMatch(96, 0);
+  assert.equal(clean.status, "ok");
+  assert.ok(clean.label.includes("96%"));
+
+  const warn = evaluateStyleMatch(74, 3);
+  assert.equal(warn.status, "warn");
+  assert.ok(warn.label.includes("3 flags"));
+
+  const danger = evaluateStyleMatch(52, 6);
+  assert.equal(danger.status, "danger");
+
+  const raw = fs.readFileSync(distHtmlPath, "utf8");
+  for (const id of [
+    "style-match-bar",
+    "style-score-badge",
+    "style-match-readout",
+    "copy-style-fix-btn",
+  ]) {
+    assert.ok(raw.includes(id), `Missing BSS-049 UI hook in dist/panel.html: ${id}`);
   }
 });
 

@@ -35,10 +35,7 @@ class ResearchPipelineTests(unittest.TestCase):
             self.assertEqual(plan["oa_resolved_count"], 1)  # arXiv link built cleanly
             self.assertEqual(plan["paywalled_or_manual_count"], 1)  # DOI halted cleanly offline
             self.assertIn("scopus_boolean", plan["entries"][0]["retrieval"]["institutional_guidance"])
-            self.assertIn(
-                "NEVER use Sci-Hub",
-                plan["entries"][0]["retrieval"]["institutional_guidance"]["shadow_library_policy"],
-            )
+            self.assertNotIn("shadow_library_policy", plan["entries"][0]["retrieval"]["institutional_guidance"])
 
     def test_crossref_openalex_and_unpaywall_mocked_cascade(self) -> None:
         ref = {"doi": "10.1000/clay.2025", "arxiv_id": "", "title_guess": "Expansive Clay Modeling", "raw": ""}
