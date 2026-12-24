@@ -664,6 +664,7 @@ CLASSIFICATION_RULES: list[tuple[str, tuple[str, ...]]] = [
         "01-Lectures",
         (
             r"\blecture\b",
+            r"\blesson[\s_-]*\d*\b",
             r"\bslides\b",
             r"\bslide[\s_-]*deck\b",
             r"\blec[\s_-]*\d*\b",

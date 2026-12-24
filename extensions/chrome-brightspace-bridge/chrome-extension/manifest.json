@@ -29,6 +29,7 @@
         "https://*.d2l.com/*"
       ],
       "js": ["content.js"],
+      "all_frames": true,
       "run_at": "document_idle"
     }
   ],

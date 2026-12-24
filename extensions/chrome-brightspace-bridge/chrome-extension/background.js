@@ -510,7 +510,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "BSS_TAB_CONTEXT") {
     const tabId = sender && sender.tab && Number.isInteger(sender.tab.id) ? sender.tab.id : -1;
     if (tabId >= 0 && msg.context && typeof msg.context === "object") {
-      chrome.storage.session.set({ [`tab_ctx_${tabId}`]: msg.context }).then(() => {
+      const ctxKey = `tab_ctx_${tabId}`;
+      const isSubframe = Boolean(sender && Number.isInteger(sender.frameId) && sender.frameId > 0);
+      chrome.storage.session.get(ctxKey).then((stored) => {
+        const prev = (stored && stored[ctxKey] && typeof stored[ctxKey] === "object") ? stored[ctxKey] : {};
+        const incoming = msg.context;
+        const merged = isSubframe
+          ? {
+              url: prev.url || incoming.url || "",
+              org_unit_id: prev.org_unit_id || incoming.org_unit_id || "",
+              course_code: prev.course_code || incoming.course_code || "",
+              course_title: prev.course_title || incoming.course_title || "",
+              module_title: incoming.module_title || prev.module_title || "",
+              topic_title: incoming.topic_title || prev.topic_title || "",
+            }
+          : {
+              url: incoming.url || prev.url || "",
+              org_unit_id: incoming.org_unit_id || prev.org_unit_id || "",
+              course_code: incoming.course_code || prev.course_code || "",
+              course_title: incoming.course_title || prev.course_title || "",
+              module_title: incoming.module_title || prev.module_title || "",
+              topic_title: incoming.topic_title || prev.topic_title || "",
+            };
+        return chrome.storage.session.set({ [ctxKey]: merged });
+      }).then(() => {
         sendResponse({ ok: true });
       });
       return true;
@@ -532,19 +555,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({ ok: false, error: "Blocked: quizzes, exams, surveys, and graded LTI links are excluded." });
       return false;
     }
+    const ctxKey = `tab_ctx_${tabId}`;
     chrome.storage.session
-      .set({
-        [`pending_tab_${tabId}`]: {
-          armed: true,
-          expiresAt: Date.now() + ARM_TTL_MS,
-          tabId,
-          page_url: pageUrl,
-          org_unit_id: String(payload.org_unit_id || ""),
-          course_code: String(payload.course_code || ""),
-          course_title: String(payload.course_title || ""),
-          module_title: String(payload.module_title || ""),
-          topic_title: String(payload.topic_title || ""),
-        },
+      .get(ctxKey)
+      .then((stored) => {
+        const tabCtx = (stored && stored[ctxKey] && typeof stored[ctxKey] === "object") ? stored[ctxKey] : {};
+        return chrome.storage.session.set({
+          [`pending_tab_${tabId}`]: {
+            armed: true,
+            expiresAt: Date.now() + ARM_TTL_MS,
+            tabId,
+            page_url: pageUrl,
+            org_unit_id: String(payload.org_unit_id || tabCtx.org_unit_id || ""),
+            course_code: String(payload.course_code || tabCtx.course_code || ""),
+            course_title: String(payload.course_title || tabCtx.course_title || ""),
+            module_title: String(payload.module_title || tabCtx.module_title || ""),
+            topic_title: String(payload.topic_title || tabCtx.topic_title || ""),
+          },
+        });
       })
       .then(() => sendResponse({ ok: true, expiresInMs: ARM_TTL_MS }))
       .catch((err) => sendResponse({ ok: false, error: err && err.message ? err.message : String(err) }));
@@ -587,6 +615,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               id: scriptId,
               matches: [matchPattern],
               js: ["content.js"],
+              allFrames: true,
               runAt: "document_idle",
               persistAcrossSessions: true,
             },

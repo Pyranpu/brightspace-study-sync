@@ -1679,15 +1679,26 @@ def _tool_app_import_brightspace_zip(args: dict[str, Any]) -> dict[str, Any]:
         dest_root = courses_root
 
     course_code = _derive_course_code_from_zip(zip_path, str(args.get("course_code") or ""))
-    course_dir = (dest_root / course_code).resolve()
-    if not course_dir.is_relative_to(courses_root):
-        raise ValueError("Invalid course_code path.")
+    org_unit_id = str(args.get("org_unit_id") or "").strip()
+    course_title = str(args.get("course_title") or "").strip()
+    if not target_folder_raw:
+        course_dir, course_code = _resolve_or_init_extension_course(
+            courses_root,
+            org_unit_id=org_unit_id,
+            course_code=course_code,
+            course_title=course_title,
+            fallback_name=zip_path.name,
+        )
+    else:
+        course_dir = (dest_root / course_code).resolve()
+        if not course_dir.is_relative_to(courses_root):
+            raise ValueError("Invalid course_code path.")
 
     course_sync_py = SCRIPTS_DIR / "course_sync.py"
     with _get_course_import_lock(course_dir):
         if not (course_dir / "course_config.json").is_file():
             init_proc = subprocess.run(
-                [sys.executable, str(course_sync_py), "init", "--course", course_code, "--root", str(dest_root)],
+                [sys.executable, str(course_sync_py), "init", "--course", course_code, "--root", str(course_dir.parent)],
                 capture_output=True,
                 text=True,
                 timeout=60,
@@ -1735,6 +1746,21 @@ def _tool_app_import_brightspace_zip(args: dict[str, Any]) -> dict[str, Any]:
                     "--toc",
                     str(toc_candidates[0]),
                     "--downloads-dir",
+                    str(extract_dir),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+        elif extract_dir.is_dir():
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(course_sync_py),
+                    "ingest",
+                    "--course-dir",
+                    str(course_dir),
+                    "--from-dir",
                     str(extract_dir),
                 ],
                 capture_output=True,
@@ -2872,6 +2898,8 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
                 zip_res = _tool_app_import_brightspace_zip({
                     "zip_path": str(src_path),
                     "course_code": str(payload.get("course_code") or "").strip(),
+                    "course_title": str(payload.get("course_title") or "").strip(),
+                    "org_unit_id": str(payload.get("org_unit_id") or "").strip(),
                     "target_folder": str(payload.get("target_folder") or "").strip(),
                 })
                 summary = (zip_res.get("structuredContent") or {}).get("import_summary") or {}

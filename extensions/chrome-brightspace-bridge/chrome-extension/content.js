@@ -119,11 +119,19 @@
     };
   }
 
+  function isTopFrame() {
+    try {
+      return window === window.top;
+    } catch {
+      return false;
+    }
+  }
+
   function reportTabContext() {
     try {
       const ctx = extractCourseInfo();
       lastReportedUrl = ctx.url;
-      if (!ctx.org_unit_id && !ctx.course_code) {
+      if (!ctx.org_unit_id && !ctx.course_code && !ctx.module_title && !ctx.topic_title) {
         return;
       }
       chrome.runtime.sendMessage({ type: "BSS_TAB_CONTEXT", context: ctx }, () => {
@@ -571,7 +579,7 @@
   }
 
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg && msg.type === "BSS_TOAST") {
+    if (msg && msg.type === "BSS_TOAST" && isTopFrame()) {
       showToast(msg.message || "", msg.tone || "ok");
     }
   });
