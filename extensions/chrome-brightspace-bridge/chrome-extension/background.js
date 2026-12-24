@@ -5,6 +5,7 @@ const MENU_ID = "bss-sync-link";
 const MAX_HISTORY = 15;
 const STATUS_TIMEOUT_MS = 5000;
 const IMPORT_TIMEOUT_MS = 120000;
+const ARM_TTL_MS = 15000;
 
 function pendingUrlKey(urlStr) {
   let hash = 2166136261;
@@ -71,7 +72,8 @@ function isBlockedAssessment(urlStr, titleStr) {
 
 function isBrightspaceHost(urlStr, customOrigins) {
   try {
-    const u = new URL(urlStr);
+    const raw = String(urlStr || "").trim().replace(/^blob:/i, "");
+    const u = new URL(raw);
     const host = u.hostname.toLowerCase();
     if (host.endsWith(".brightspace.com") || host.endsWith(".d2l.com") || host === "brightspace.com" || host === "d2l.com") {
       return true;
@@ -350,11 +352,45 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   }
 });
 
+async function consumeArmedTabIntent(activeTabId, nowMs) {
+  const all = await chrome.storage.session.get(null);
+  if (!all || typeof all !== "object") {
+    return null;
+  }
+  const expiredKeys = [];
+  let chosenKey = "";
+  let chosenMeta = null;
+  const preferredKey = Number.isInteger(activeTabId) && activeTabId >= 0 ? `pending_tab_${activeTabId}` : "";
+
+  for (const [k, v] of Object.entries(all)) {
+    if (!k.startsWith("pending_tab_")) {
+      continue;
+    }
+    const expiresAt = v && typeof v.expiresAt === "number" ? v.expiresAt : 0;
+    if (!v || expiresAt < nowMs) {
+      expiredKeys.push(k);
+      continue;
+    }
+    if (k === preferredKey) {
+      chosenKey = k;
+      chosenMeta = v;
+    } else if (!chosenMeta) {
+      chosenKey = k;
+      chosenMeta = v;
+    }
+  }
+  if (expiredKeys.length > 0) {
+    await chrome.storage.session.remove(expiredKeys);
+  }
+  if (!chosenKey || !chosenMeta) {
+    return null;
+  }
+  await chrome.storage.session.remove(chosenKey);
+  return chosenMeta;
+}
+
 chrome.downloads.onCreated.addListener(async (item) => {
   const cfg = await getConfig();
-  if (!cfg.autoSortEnabled) {
-    return;
-  }
   const key = `pending_dl_${item.id}`;
   const srcUrl = item.finalUrl || item.url || "";
   const urlGuardKey = pendingUrlKey(srcUrl);
@@ -365,13 +401,6 @@ chrome.downloads.onCreated.addListener(async (item) => {
     }
     return;
   }
-  const refUrl = item.referrer || "";
-  if (!isBrightspaceHost(srcUrl, cfg.customOrigins) && !isBrightspaceHost(refUrl, cfg.customOrigins)) {
-    return;
-  }
-  if (isBlockedAssessment(srcUrl, item.filename || "")) {
-    return;
-  }
 
   let matchedCtx = {};
   let matchedTabId = -1;
@@ -379,14 +408,60 @@ chrome.downloads.onCreated.addListener(async (item) => {
     const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     if (activeTab && Number.isInteger(activeTab.id)) {
       matchedTabId = activeTab.id;
-      const ctxKey = `tab_ctx_${activeTab.id}`;
+    }
+  } catch {
+    // Ignore tab query errors.
+  }
+
+  const refUrl = item.referrer || "";
+  const fromBrightspace =
+    isBrightspaceHost(srcUrl, cfg.customOrigins) || isBrightspaceHost(refUrl, cfg.customOrigins);
+
+  const armedMeta = fromBrightspace ? await consumeArmedTabIntent(matchedTabId, Date.now()) : null;
+  if (armedMeta) {
+    const armedTitle = `${armedMeta.module_title || ""} ${armedMeta.topic_title || ""} ${item.filename || ""}`.trim();
+    if (
+      isBlockedAssessment(srcUrl, item.filename || "") ||
+      isBlockedAssessment(armedMeta.page_url || "", armedTitle)
+    ) {
+      return;
+    }
+    await chrome.storage.session.set({
+      [key]: {
+        explicit: true,
+        tabId: Number.isInteger(armedMeta.tabId) ? armedMeta.tabId : matchedTabId,
+        source_url: srcUrl,
+        page_url: refUrl || armedMeta.page_url || "",
+        org_unit_id: armedMeta.org_unit_id || "",
+        course_code: armedMeta.course_code || "",
+        course_title: armedMeta.course_title || "",
+        module_title: armedMeta.module_title || "",
+        topic_title: armedMeta.topic_title || "",
+      },
+    });
+    return;
+  }
+
+  if (!cfg.autoSortEnabled) {
+    return;
+  }
+  if (!fromBrightspace) {
+    return;
+  }
+  if (isBlockedAssessment(srcUrl, item.filename || "")) {
+    return;
+  }
+
+  if (matchedTabId >= 0) {
+    try {
+      const ctxKey = `tab_ctx_${matchedTabId}`;
       const stored = await chrome.storage.session.get(ctxKey);
       if (stored && stored[ctxKey]) {
         matchedCtx = stored[ctxKey];
       }
+    } catch {
+      // Ignore session read errors.
     }
-  } catch {
-    // Ignore tab query errors.
   }
 
   await chrome.storage.session.set({
@@ -442,6 +517,38 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     sendResponse({ ok: false });
     return false;
+  }
+
+  if (msg.type === "BSS_ARM_NEXT_DOWNLOAD") {
+    const tabId = sender && sender.tab && Number.isInteger(sender.tab.id) ? sender.tab.id : -1;
+    if (tabId < 0) {
+      sendResponse({ ok: false, error: "Invalid tab context." });
+      return false;
+    }
+    const payload = msg.payload && typeof msg.payload === "object" ? msg.payload : {};
+    const pageUrl = String(payload.page_url || payload.url || (sender.tab && sender.tab.url) || "");
+    const titleHint = `${payload.module_title || ""} ${payload.topic_title || ""}`.trim();
+    if (isBlockedAssessment(pageUrl, titleHint)) {
+      sendResponse({ ok: false, error: "Blocked: quizzes, exams, surveys, and graded LTI links are excluded." });
+      return false;
+    }
+    chrome.storage.session
+      .set({
+        [`pending_tab_${tabId}`]: {
+          armed: true,
+          expiresAt: Date.now() + ARM_TTL_MS,
+          tabId,
+          page_url: pageUrl,
+          org_unit_id: String(payload.org_unit_id || ""),
+          course_code: String(payload.course_code || ""),
+          course_title: String(payload.course_title || ""),
+          module_title: String(payload.module_title || ""),
+          topic_title: String(payload.topic_title || ""),
+        },
+      })
+      .then(() => sendResponse({ ok: true, expiresInMs: ARM_TTL_MS }))
+      .catch((err) => sendResponse({ ok: false, error: err && err.message ? err.message : String(err) }));
+    return true;
   }
 
   if (msg.type === "BSS_SYNC_DOWNLOAD") {

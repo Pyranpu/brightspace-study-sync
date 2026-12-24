@@ -29,6 +29,11 @@
 
   const INJECTED_ATTR = "data-bss-bridge-attached";
   const BRIDGE_UI_ATTR = "data-bss-bridge-ui";
+  const ANCHOR_SELECTOR =
+    "a[href*='/content/'][href*='download'], a[href*='Download'], a[href*='/d2l/le/content/'][download], a.d2l-link[href$='.zip'], a.d2l-link[href$='.pdf'], a.d2l-link[href$='.pptx'], a.d2l-link[href$='.docx'], a.d2l-link[href$='.xlsx']";
+  const BUTTON_SELECTOR = "button, d2l-button, d2l-button-subtle, d2l-button-icon";
+  const observedRoots = new WeakSet();
+  let mutationObserver = null;
   let lastReportedUrl = "";
   let toastHost = null;
   let toastRoot = null;
@@ -190,7 +195,8 @@
     }, 3600);
   }
 
-  function createSyncButton(getPayload) {
+  function createSyncButton(getPayload, options = {}) {
+    const nativeButton = options && options.nativeButton ? options.nativeButton : null;
     const host = document.createElement("span");
     host.setAttribute(BRIDGE_UI_ATTR, "1");
     host.style.display = "inline-flex";
@@ -223,8 +229,56 @@
     btn.addEventListener("click", (evt) => {
       evt.preventDefault();
       evt.stopPropagation();
-      const payload = getPayload();
-      if (!payload || !payload.url) {
+      const payload = getPayload() || {};
+
+      if (nativeButton) {
+        const pageUrl = String(payload.page_url || payload.url || window.location.href);
+        if (isBlockedUrl(pageUrl, `${payload.module_title || ""} ${payload.topic_title || ""}`)) {
+          showToast("Blocked: assessments and graded LTI links are excluded.", "warn");
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = "Arming...";
+        showToast("Arming download sync for Brightspace Study Sync...", "ok");
+        try {
+          chrome.runtime.sendMessage(
+            {
+              type: "BSS_ARM_NEXT_DOWNLOAD",
+              payload: {
+                page_url: pageUrl,
+                org_unit_id: payload.org_unit_id || "",
+                course_code: payload.course_code || "",
+                course_title: payload.course_title || "",
+                module_title: payload.module_title || "",
+                topic_title: payload.topic_title || "",
+              },
+            },
+            (resp) => {
+              btn.disabled = false;
+              btn.textContent = "Sync to BSS";
+              if (chrome.runtime.lastError || !resp) {
+                showToast("Extension unavailable. Reload the tab after updating.", "err");
+                return;
+              }
+              if (!resp.ok) {
+                showToast(resp.error || "Sync request rejected.", "warn");
+                return;
+              }
+              showToast("Armed sync. Starting Brightspace download...", "ok");
+              if (typeof nativeButton.click === "function") {
+                nativeButton.click();
+              }
+            }
+          );
+        } catch {
+          btn.disabled = false;
+          btn.textContent = "Sync to BSS";
+          showToast("Unable to reach background worker.", "err");
+        }
+        return;
+      }
+
+      if (!payload.url) {
         showToast("Could not resolve a download URL for this item.", "warn");
         return;
       }
@@ -269,6 +323,115 @@
     }
   }
 
+  function observeRoot(root) {
+    if (!root || !mutationObserver || observedRoots.has(root)) {
+      return;
+    }
+    observedRoots.add(root);
+    try {
+      mutationObserver.observe(root, { childList: true, subtree: true });
+    } catch {
+      // Ignore roots that cannot be observed in limited environments.
+    }
+  }
+
+  function collectOpenRoots(startRoot) {
+    const roots = [];
+    const seen = new Set();
+    const queue = [startRoot];
+    while (queue.length > 0) {
+      const root = queue.shift();
+      if (!root || seen.has(root)) {
+        continue;
+      }
+      seen.add(root);
+      roots.push(root);
+      if (root !== document) {
+        observeRoot(root);
+      }
+      if (typeof root.querySelectorAll !== "function") {
+        continue;
+      }
+      const all = Array.from(root.querySelectorAll("*"));
+      for (const el of all) {
+        if (isBridgeUiNode(el)) {
+          continue;
+        }
+        if (el.shadowRoot && !seen.has(el.shadowRoot)) {
+          queue.push(el.shadowRoot);
+        }
+      }
+    }
+    return roots;
+  }
+
+  function closestDeep(el, selector) {
+    let curr = el;
+    while (curr && curr.nodeType === 1) {
+      if (typeof curr.closest === "function") {
+        const hit = curr.closest(selector);
+        if (hit) {
+          return hit;
+        }
+      }
+      const root = typeof curr.getRootNode === "function" ? curr.getRootNode() : null;
+      curr = root && root.host ? root.host : null;
+    }
+    return null;
+  }
+
+  function getButtonLabel(el) {
+    const parts = [
+      el.getAttribute && el.getAttribute("aria-label"),
+      el.getAttribute && el.getAttribute("title"),
+      el.getAttribute && el.getAttribute("text"),
+      el.textContent,
+    ];
+    for (const raw of parts) {
+      const cleaned = String(raw || "").replace(/\s+/g, " ").trim();
+      if (cleaned) {
+        return cleaned;
+      }
+    }
+    return "";
+  }
+
+  function isDownloadButton(el) {
+    const icon = String((el.getAttribute && el.getAttribute("icon")) || "");
+    if (/download/i.test(icon)) {
+      return true;
+    }
+    const candidates = [
+      el.getAttribute && el.getAttribute("aria-label"),
+      el.getAttribute && el.getAttribute("title"),
+      el.getAttribute && el.getAttribute("text"),
+      el.textContent,
+    ];
+    for (const raw of candidates) {
+      const txt = String(raw || "").replace(/\s+/g, " ").trim();
+      if (!txt) {
+        continue;
+      }
+      if (/^download(?:\s+(?:all|zip|file|this|as|pdf|document|table of contents))?$/i.test(txt)) {
+        return true;
+      }
+      if (/\bdownload\b/i.test(txt) && txt.length <= 40) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function insertAfterElement(target, node) {
+    if (typeof target.insertAdjacentElement === "function") {
+      target.insertAdjacentElement("afterend", node);
+      return;
+    }
+    if (target.parentNode && typeof target.parentNode.insertBefore === "function") {
+      target.parentNode.insertBefore(node, target.nextSibling || null);
+    }
+  }
+
   function scanAndInject() {
     if (window.location.href !== lastReportedUrl) {
       reportTabContext();
@@ -278,83 +441,115 @@
     }
 
     const baseCtx = extractCourseInfo();
+    const roots = collectOpenRoots(document);
 
-    // 1. Download links & TOC ZIP anchors
-    const anchors = Array.from(
-      document.querySelectorAll(
-        "a[href*='/content/'][href*='download'], a[href*='Download'], a[href*='/d2l/le/content/'][download], a.d2l-link[href$='.zip'], a.d2l-link[href$='.pdf'], a.d2l-link[href$='.pptx'], a.d2l-link[href$='.docx'], a.d2l-link[href$='.xlsx']"
-      )
-    );
+    for (const root of roots) {
+      if (typeof root.querySelectorAll !== "function") {
+        continue;
+      }
+      if (root.host && (isBridgeUiNode(root.host) || (root.host.hasAttribute && root.host.hasAttribute(INJECTED_ATTR)))) {
+        continue;
+      }
 
-    for (const anchor of anchors) {
-      if (anchor.hasAttribute(INJECTED_ATTR)) {
-        continue;
+      // 1. Download links & TOC ZIP anchors
+      const anchors = Array.from(root.querySelectorAll(ANCHOR_SELECTOR));
+      for (const anchor of anchors) {
+        if (isBridgeUiNode(anchor) || anchor.hasAttribute(INJECTED_ATTR)) {
+          continue;
+        }
+        const absUrl = resolveUrl(anchor.getAttribute("href") || "");
+        const label = (anchor.textContent || anchor.getAttribute("title") || "").replace(/\s+/g, " ").trim();
+        if (!absUrl || isBlockedUrl(absUrl, label)) {
+          continue;
+        }
+        anchor.setAttribute(INJECTED_ATTR, "1");
+        const btnHost = createSyncButton(() => {
+          const freshCtx = extractCourseInfo();
+          return {
+            url: absUrl,
+            source_url: absUrl,
+            page_url: window.location.href,
+            org_unit_id: freshCtx.org_unit_id,
+            course_code: freshCtx.course_code,
+            course_title: freshCtx.course_title,
+            module_title: freshCtx.module_title,
+            topic_title: label || freshCtx.topic_title,
+          };
+        });
+        insertAfterElement(anchor, btnHost);
       }
-      const absUrl = resolveUrl(anchor.getAttribute("href") || "");
-      const label = (anchor.textContent || anchor.getAttribute("title") || "").replace(/\s+/g, " ").trim();
-      if (!absUrl || isBlockedUrl(absUrl, label)) {
-        continue;
-      }
-      anchor.setAttribute(INJECTED_ATTR, "1");
-      const btnHost = createSyncButton(() => {
-        const freshCtx = extractCourseInfo();
-        return {
-          url: absUrl,
-          source_url: absUrl,
-          page_url: window.location.href,
-          org_unit_id: freshCtx.org_unit_id,
-          course_code: freshCtx.course_code,
-          course_title: freshCtx.course_title,
-          module_title: freshCtx.module_title,
-          topic_title: label || freshCtx.topic_title,
-        };
-      });
-      anchor.insertAdjacentElement("afterend", btnHost);
-    }
 
-    // 2. Native Brightspace TOC Download buttons (only when a nearby downloadable URL exists)
-    const buttons = Array.from(document.querySelectorAll("button, d2l-button, d2l-button-subtle"));
-    for (const el of buttons) {
-      if (el.hasAttribute(INJECTED_ATTR)) {
-        continue;
-      }
-      const txt = (el.textContent || el.getAttribute("aria-label") || el.getAttribute("title") || "").trim();
-      if (!/^download(?:\s+all|\s+zip|\s+file)?$/i.test(txt)) {
-        continue;
-      }
-      const container = el.closest("[data-d2l-download-url], .d2l-le-TreeAccordionItem, .d2l-datalist-item, main, body");
-      const urlAttr =
-        el.getAttribute("data-d2l-download-url") ||
-        (container && container.getAttribute && container.getAttribute("data-d2l-download-url")) ||
-        "";
-      let resolved = urlAttr ? resolveUrl(urlAttr) : "";
-      if (!resolved && container && container !== document.body) {
-        const innerLink = container.querySelector("a[href*='download'], a[href*='/content/']");
-        if (innerLink) {
-          resolved = resolveUrl(innerLink.getAttribute("href") || "");
+      // 2. Native Brightspace Download buttons (light DOM and open Shadow DOM D2L web components)
+      const buttons = Array.from(root.querySelectorAll(BUTTON_SELECTOR));
+      for (const el of buttons) {
+        if (isBridgeUiNode(el) || el.hasAttribute(INJECTED_ATTR)) {
+          continue;
+        }
+        if (!isDownloadButton(el)) {
+          continue;
+        }
+        const txt = getButtonLabel(el) || "Download";
+        const container = closestDeep(
+          el,
+          "[data-d2l-download-url], .d2l-le-TreeAccordionItem, .d2l-datalist-item, main, body"
+        );
+        const urlAttr =
+          el.getAttribute("data-d2l-download-url") ||
+          (container && container.getAttribute && container.getAttribute("data-d2l-download-url")) ||
+          "";
+        let resolved = urlAttr ? resolveUrl(urlAttr) : "";
+        if (!resolved && container && container !== document.body && typeof container.querySelector === "function") {
+          const innerLink = container.querySelector("a[href*='download'], a[href*='/content/']");
+          if (innerLink) {
+            resolved = resolveUrl(innerLink.getAttribute("href") || "");
+          }
+        }
+        if (!resolved && baseCtx.org_unit_id && /table of contents/i.test(baseCtx.module_title)) {
+          resolved = `${window.location.origin}/d2l/le/content/${baseCtx.org_unit_id}/downloads/toc`;
+        }
+
+        if (resolved) {
+          if (isBlockedUrl(resolved, `${baseCtx.module_title} ${txt}`)) {
+            continue;
+          }
+          el.setAttribute(INJECTED_ATTR, "1");
+          const btnHost = createSyncButton(() => {
+            const freshCtx = extractCourseInfo();
+            return {
+              url: resolved,
+              source_url: resolved,
+              page_url: window.location.href,
+              org_unit_id: freshCtx.org_unit_id,
+              course_code: freshCtx.course_code,
+              course_title: freshCtx.course_title,
+              module_title: freshCtx.module_title,
+              topic_title: freshCtx.topic_title || txt,
+            };
+          });
+          insertAfterElement(el, btnHost);
+        } else {
+          // JS-driven viewer button (no static href): arm next download and trigger native button click.
+          if (isBlockedUrl(window.location.href, `${baseCtx.module_title} ${baseCtx.topic_title} ${txt}`)) {
+            continue;
+          }
+          el.setAttribute(INJECTED_ATTR, "1");
+          const btnHost = createSyncButton(
+            () => {
+              const freshCtx = extractCourseInfo();
+              return {
+                page_url: window.location.href,
+                org_unit_id: freshCtx.org_unit_id,
+                course_code: freshCtx.course_code,
+                course_title: freshCtx.course_title,
+                module_title: freshCtx.module_title,
+                topic_title: freshCtx.topic_title || txt,
+              };
+            },
+            { nativeButton: el }
+          );
+          insertAfterElement(el, btnHost);
         }
       }
-      if (!resolved && baseCtx.org_unit_id && /table of contents/i.test(baseCtx.module_title)) {
-        resolved = `${window.location.origin}/d2l/le/content/${baseCtx.org_unit_id}/downloads/toc`;
-      }
-      if (!resolved || isBlockedUrl(resolved, `${baseCtx.module_title} ${txt}`)) {
-        continue;
-      }
-      el.setAttribute(INJECTED_ATTR, "1");
-      const btnHost = createSyncButton(() => {
-        const freshCtx = extractCourseInfo();
-        return {
-          url: resolved,
-          source_url: resolved,
-          page_url: window.location.href,
-          org_unit_id: freshCtx.org_unit_id,
-          course_code: freshCtx.course_code,
-          course_title: freshCtx.course_title,
-          module_title: freshCtx.module_title,
-          topic_title: freshCtx.topic_title || txt,
-        };
-      });
-      el.insertAdjacentElement("afterend", btnHost);
     }
   }
 
@@ -380,6 +575,15 @@
       showToast(msg.message || "", msg.tone || "ok");
     }
   });
+
+  if (document.body && typeof MutationObserver === "function") {
+    mutationObserver = new MutationObserver((mutations) => {
+      if (hasNonBridgeMutation(mutations)) {
+        scheduleScan();
+      }
+    });
+    observeRoot(document.body);
+  }
 
   reportTabContext();
   scheduleScan();
@@ -412,13 +616,4 @@
     reportTabContext();
     scheduleScan();
   });
-
-  if (document.body) {
-    const observer = new MutationObserver((mutations) => {
-      if (hasNonBridgeMutation(mutations)) {
-        scheduleScan();
-      }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-  }
 })();

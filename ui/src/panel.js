@@ -208,6 +208,8 @@ const els = {
   extensionBridgeStatus: $("extension-bridge-status"),
   extensionBridgeHint: $("extension-bridge-hint"),
   copyPairCodeBtn: $("copy-pair-code-btn"),
+  extensionPairCodeFallback: $("extension-pair-code-fallback"),
+  extensionPairCodeInput: $("extension-pair-code-input"),
   extensionsManager: $("extensions-manager"),
   extensionsCount: $("extensions-count"),
   extensionsList: $("extensions-list"),
@@ -2056,13 +2058,41 @@ async function pinLockToChat() {
   showNotice("Pinned active source lock to chat.");
 }
 
-async function copyTextWithNotice(text, okMsg, failMsg) {
+async function copyTextToClipboard(text) {
+  const value = String(text ?? "");
+  if (!value) return false;
   try {
-    await navigator.clipboard.writeText(text);
-    showNotice(okMsg);
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
   } catch {
-    showNotice(failMsg);
+    // Fall through to execCommand fallback inside sandboxed webviews/iframes.
   }
+  let ta = null;
+  try {
+    ta = document.createElement("textarea");
+    ta.value = value;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.left = "-9999px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    return Boolean(typeof document.execCommand === "function" && document.execCommand("copy"));
+  } catch {
+    return false;
+  } finally {
+    if (ta && typeof ta.remove === "function") ta.remove();
+  }
+}
+
+async function copyTextWithNotice(text, okMsg, failMsg) {
+  const ok = await copyTextToClipboard(text);
+  showNotice(ok ? okMsg : failMsg);
+  return ok;
 }
 
 async function sendLauncherPrompt(prompt, okNotice) {
@@ -2623,8 +2653,24 @@ if (els.copyPairCodeBtn) {
         showNotice("Unable to retrieve extension pair code.");
         return;
       }
-      await navigator.clipboard.writeText(token);
-      showNotice("Copied Chrome Extension pair code.");
+      let copied = await copyTextToClipboard(token);
+      if (!copied) {
+        const osRes = await callAppTool("app_get_extension_pair_code", { copy_to_clipboard: true });
+        copied = Boolean(osRes?.copied);
+      }
+      if (copied) {
+        els.extensionPairCodeFallback?.classList.add("hidden");
+        if (els.extensionPairCodeInput) els.extensionPairCodeInput.value = "";
+        showNotice("Copied Chrome Extension pair code.");
+        return;
+      }
+      if (els.extensionPairCodeInput) els.extensionPairCodeInput.value = token;
+      els.extensionPairCodeFallback?.classList.remove("hidden");
+      if (els.extensionPairCodeInput) {
+        els.extensionPairCodeInput.focus();
+        els.extensionPairCodeInput.select();
+      }
+      showNotice("Clipboard blocked. Press Ctrl+C in the pair code box.");
     } catch {
       showNotice("Unable to copy extension pair code.");
     }

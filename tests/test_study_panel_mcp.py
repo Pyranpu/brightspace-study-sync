@@ -1220,6 +1220,84 @@ class StudyPanelMcpTests(unittest.TestCase):
             self.assertIn("style_score", lint_res)
             self.assertGreaterEqual(lint_res["findings_count"], 1)
 
+    def test_app_get_extension_pair_code_clipboard_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tok_path = Path(tmp) / "extension_token.json"
+            with mock.patch.dict(os.environ, {"BSS_EXTENSION_TOKEN_PATH": str(tok_path)}, clear=False):
+                with mock.patch.object(spm, "_copy_text_to_os_clipboard", return_value=True) as mock_clip:
+                    no_copy_res = spm.handle_request({
+                        "jsonrpc": "2.0",
+                        "id": 910,
+                        "method": "tools/call",
+                        "params": {"name": "app_get_extension_pair_code", "arguments": {}},
+                    })["result"]
+                    no_copy = no_copy_res["structuredContent"]
+                    self.assertFalse(no_copy_res.get("isError", False))
+                    self.assertFalse(no_copy["copied"])
+                    mock_clip.assert_not_called()
+
+                    with_copy_res = spm.handle_request({
+                        "jsonrpc": "2.0",
+                        "id": 911,
+                        "method": "tools/call",
+                        "params": {"name": "app_get_extension_pair_code", "arguments": {"copy_to_clipboard": True}},
+                    })["result"]
+                    with_copy = with_copy_res["structuredContent"]
+                    self.assertFalse(with_copy_res.get("isError", False))
+                    self.assertTrue(with_copy["copied"])
+                    self.assertEqual(with_copy["token"], no_copy["token"])
+                    mock_clip.assert_called_once_with(no_copy["token"])
+
+                with mock.patch.object(spm, "_copy_text_to_os_clipboard", return_value=False):
+                    failed_res = spm._tool_app_get_extension_pair_code({"copy_to_clipboard": True})
+                    failed = failed_res["structuredContent"]
+                    self.assertFalse(failed_res.get("isError", False))
+                    self.assertFalse(failed["copied"])
+                    self.assertEqual(failed["token"], no_copy["token"])
+
+        # Verify OS helper returns False safely when no clipboard executable is found.
+        with mock.patch.object(spm.shutil, "which", return_value=None):
+            self.assertFalse(spm._copy_text_to_os_clipboard("sample-token"))
+        self.assertFalse(spm._copy_text_to_os_clipboard(""))
+
+    def test_resolve_or_init_extension_course_matches_existing_2level_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            existing_exact = root / "Fall 2026" / "CVG5175"
+            existing_exact.mkdir(parents=True)
+            (existing_exact / "keep_me.txt").write_text("existing note", encoding="utf-8")
+
+            cdir, code = spm._resolve_or_init_extension_course(
+                courses_root=root,
+                org_unit_id="424242",
+                course_code="cvg-5175",
+                course_title="CVG5175 Geotechnical Design",
+                fallback_name="lecture1.pdf",
+            )
+            self.assertEqual(cdir, existing_exact.resolve())
+            self.assertEqual(code, "CVG5175")
+            self.assertTrue((existing_exact / "course_config.json").is_file())
+            self.assertTrue((existing_exact / "keep_me.txt").is_file())
+            self.assertFalse((root / "CVG-5175").exists())
+            self.assertFalse((root / "CVG5175").exists())
+
+            existing_spaced = root / "Winter 2027" / "ENG 2040"
+            existing_spaced.mkdir(parents=True)
+            (existing_spaced / "syllabus.txt").write_text("keep", encoding="utf-8")
+
+            cdir2, _code2 = spm._resolve_or_init_extension_course(
+                courses_root=root,
+                org_unit_id="",
+                course_code="ENG2040",
+                course_title="ENG2040 Fluid Mechanics",
+                fallback_name="outline.pdf",
+            )
+            self.assertEqual(cdir2, existing_spaced.resolve())
+            self.assertTrue((existing_spaced / "course_config.json").is_file())
+            self.assertTrue((existing_spaced / "syllabus.txt").is_file())
+            self.assertFalse((root / "ENG2040").exists())
+            self.assertFalse((root / "Winter 2027" / "ENG-2040").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

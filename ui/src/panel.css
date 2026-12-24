@@ -1855,12 +1855,35 @@ body.standalone-mode #pin-context-btn {
 
 .extension-bridge-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   padding: 8px;
   margin-top: 6px;
   background: var(--surface-panel);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+}
+
+.extension-bridge-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.extension-pair-code-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.extension-pair-code-fallback input {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  padding: 4px 6px;
+  background: var(--surface-input, var(--surface-card));
+  color: var(--text-primary);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-sm);
 }

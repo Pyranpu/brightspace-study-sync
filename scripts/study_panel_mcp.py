@@ -49,6 +49,7 @@ from course_sync import (  # noqa: E402
     parse_gdrive_ls_output,
     probe_local_bridge,
     resolve_source_group,
+    sanitize_windows_segment,
     save_json_atomic,
     save_user_profile,
     set_strictness_level,
@@ -574,7 +575,9 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "description": "Return the persistent Chrome Extension Bridge pairing token for Settings 1-click Copy.",
         "inputSchema": {
             "type": "object",
-            "properties": {},
+            "properties": {
+                "copy_to_clipboard": {"type": "boolean"},
+            },
         },
         "_meta": {"ui": {"visibility": ["app"]}},
     },
@@ -1806,6 +1809,74 @@ def _validate_download_file_path(file_raw: str) -> Path:
     return resolved
 
 
+def _normalize_course_match_key(value: str) -> str:
+    return re.sub(r"[\s_-]+", "", str(value or "")).upper()
+
+
+def _find_matching_course_folder(courses_root: Path, clean_code: str) -> Path | None:
+    """Find an existing 1-level or 2-level folder under courses_root matching clean_code."""
+    target_key = _normalize_course_match_key(clean_code)
+    if not target_key or not courses_root.is_dir():
+        return None
+    resolved_root = courses_root.resolve()
+    try:
+        children = sorted(
+            (p for p in courses_root.iterdir() if p.is_dir()),
+            key=lambda p: p.name.lower(),
+        )
+    except OSError:
+        return None
+    two_level_matches: list[Path] = []
+    for child in children:
+        if child.name.startswith(".") or child.name in _IGNORED_FOLDER_NAMES:
+            continue
+        try:
+            resolved_child = child.resolve()
+        except OSError:
+            continue
+        if not resolved_child.is_relative_to(resolved_root):
+            continue
+        if _normalize_course_match_key(child.name) == target_key:
+            return resolved_child
+        try:
+            grandchildren = sorted(
+                (p for p in child.iterdir() if p.is_dir()),
+                key=lambda p: p.name.lower(),
+            )
+        except OSError:
+            continue
+        for grandchild in grandchildren:
+            if grandchild.name.startswith(".") or grandchild.name in _IGNORED_FOLDER_NAMES:
+                continue
+            try:
+                resolved_gc = grandchild.resolve()
+            except OSError:
+                continue
+            if not resolved_gc.is_relative_to(resolved_root):
+                continue
+            if _normalize_course_match_key(grandchild.name) == target_key:
+                two_level_matches.append(resolved_gc)
+    return two_level_matches[0] if two_level_matches else None
+
+
+def _run_course_sync_init(init_root: Path, init_course: str, course_title: str) -> None:
+    course_sync_py = SCRIPTS_DIR / "course_sync.py"
+    init_cmd = [
+        sys.executable,
+        str(course_sync_py),
+        "init",
+        "--course",
+        init_course,
+        "--root",
+        str(init_root),
+    ]
+    if course_title:
+        init_cmd.extend(["--title", course_title[:120]])
+    init_proc = subprocess.run(init_cmd, capture_output=True, text=True, timeout=60)
+    if init_proc.returncode != 0:
+        raise RuntimeError(init_proc.stderr.strip() or init_proc.stdout.strip() or "course_sync init failed")
+
+
 def _resolve_or_init_extension_course(
     courses_root: Path,
     org_unit_id: str,
@@ -1818,6 +1889,7 @@ def _resolve_or_init_extension_course(
         existing = discover_courses(courses_root)
         clean_ou = str(org_unit_id or "").strip()
         clean_code = re.sub(r"[^A-Za-z0-9._-]+", "-", str(course_code or "").strip()).strip("._-").upper()
+        norm_code = _normalize_course_match_key(clean_code)
 
         # 1. Match by org_unit_id in course_config.json
         if clean_ou:
@@ -1831,8 +1903,9 @@ def _resolve_or_init_extension_course(
                 if saved_ou and saved_ou == clean_ou:
                     return cdir.resolve(), str(cfg.get("course_code") or cdir.name)
 
-        # 2. Match by course_code
+        # 2. Match by course_code (exact, then normalized)
         if clean_code:
+            norm_match: tuple[Path, str] | None = None
             for entry in existing:
                 cdir = Path(entry["course_dir"])
                 try:
@@ -1842,29 +1915,47 @@ def _resolve_or_init_extension_course(
                 saved_code = str(cfg.get("course_code") or cdir.name).strip().upper()
                 if saved_code == clean_code:
                     return cdir.resolve(), str(cfg.get("course_code") or clean_code)
+                if norm_match is None and _normalize_course_match_key(saved_code) == norm_code:
+                    norm_match = (cdir.resolve(), str(cfg.get("course_code") or clean_code))
+            if norm_match is not None:
+                return norm_match
 
-        # 3. Initialize new course workspace
+        # 3. Match existing 1-level or 2-level folder (e.g. Fall 2026/CVG5175) before creating a root duplicate
+        matched_dir = _find_matching_course_folder(courses_root, clean_code) if clean_code else None
+        if matched_dir is not None:
+            if not (matched_dir / "course_config.json").is_file():
+                sanitized_name = sanitize_windows_segment(matched_dir.name, fallback=clean_code or "COURSE")
+                if sanitized_name == matched_dir.name:
+                    _run_course_sync_init(matched_dir.parent, matched_dir.name, course_title)
+                else:
+                    # Preserve existing folder name (e.g. spaces like "CVG 5175") without leaving a sibling.
+                    with tempfile.TemporaryDirectory() as stage_tmp:
+                        stage_root = Path(stage_tmp)
+                        _run_course_sync_init(stage_root, clean_code or sanitized_name, course_title)
+                        staged_dir = stage_root / sanitize_windows_segment(clean_code or sanitized_name, fallback="COURSE")
+                        for item in staged_dir.rglob("*"):
+                            rel = item.relative_to(staged_dir)
+                            dst = matched_dir / rel
+                            if item.is_dir():
+                                dst.mkdir(parents=True, exist_ok=True)
+                            elif not dst.exists():
+                                dst.parent.mkdir(parents=True, exist_ok=True)
+                                shutil.copy2(str(item), str(dst))
+            try:
+                cfg, _ = load_course_state(matched_dir)
+                resolved_code = str(cfg.get("course_code") or clean_code or matched_dir.name)
+            except (OSError, ValueError, json.JSONDecodeError):
+                resolved_code = clean_code or matched_dir.name
+            return matched_dir, resolved_code
+
+        # 4. Initialize new course workspace
         derived_code = clean_code or (f"OU-{clean_ou}" if clean_ou else _derive_course_code_from_zip(Path(fallback_name), ""))
         course_dir = (courses_root / derived_code).resolve()
         if not course_dir.is_relative_to(courses_root.resolve()):
             raise ValueError("Invalid course folder path.")
 
         if not (course_dir / "course_config.json").is_file():
-            course_sync_py = SCRIPTS_DIR / "course_sync.py"
-            init_cmd = [
-                sys.executable,
-                str(course_sync_py),
-                "init",
-                "--course",
-                derived_code,
-                "--root",
-                str(courses_root),
-            ]
-            if course_title:
-                init_cmd.extend(["--title", course_title[:120]])
-            init_proc = subprocess.run(init_cmd, capture_output=True, text=True, timeout=60)
-            if init_proc.returncode != 0:
-                raise RuntimeError(init_proc.stderr.strip() or init_proc.stdout.strip() or "course_sync init failed")
+            _run_course_sync_init(courses_root, derived_code, course_title)
 
         return course_dir, derived_code
 
@@ -1967,14 +2058,71 @@ def _tool_app_import_brightspace_file(args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _tool_app_get_extension_pair_code(_args: dict[str, Any]) -> dict[str, Any]:
+def _copy_text_to_os_clipboard(text: str) -> bool:
+    """Copy text using the platform clipboard utility (no shell interpolation)."""
+    value = str(text or "")
+    if not value:
+        return False
+    kwargs: dict[str, Any] = {
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "timeout": 5,
+    }
+    try:
+        if sys.platform == "win32":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            if value.isascii():
+                clip_bin = shutil.which("clip.exe") or shutil.which("clip")
+                if not clip_bin:
+                    return False
+                proc = subprocess.run([clip_bin], input=value.encode("utf-8"), **kwargs)
+                return proc.returncode == 0
+            ps_bin = shutil.which("powershell.exe") or shutil.which("powershell")
+            if not ps_bin:
+                return False
+            proc = subprocess.run(
+                [
+                    ps_bin,
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "[Console]::InputEncoding=[Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())",
+                ],
+                input=value.encode("utf-8"),
+                **kwargs,
+            )
+            return proc.returncode == 0
+        if sys.platform == "darwin":
+            pbcopy = shutil.which("pbcopy")
+            if not pbcopy:
+                return False
+            proc = subprocess.run([pbcopy], input=value.encode("utf-8"), **kwargs)
+            return proc.returncode == 0
+        wl_copy = shutil.which("wl-copy")
+        if wl_copy:
+            proc = subprocess.run([wl_copy], input=value.encode("utf-8"), **kwargs)
+            return proc.returncode == 0
+        xclip = shutil.which("xclip")
+        if xclip:
+            proc = subprocess.run([xclip, "-selection", "clipboard"], input=value.encode("utf-8"), **kwargs)
+            return proc.returncode == 0
+        return False
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _tool_app_get_extension_pair_code(args: dict[str, Any]) -> dict[str, Any]:
     token = _load_or_create_extension_token()
     meta = _extension_bridge_meta()
+    copied = False
+    if bool((args or {}).get("copy_to_clipboard")):
+        copied = _copy_text_to_os_clipboard(token)
     return _ok_result({
         "token": token,
         "paired_token_hint": meta["paired_token_hint"],
         "port": meta["port"],
         "token_path": meta["token_path"],
+        "copied": copied,
     })
 
 
