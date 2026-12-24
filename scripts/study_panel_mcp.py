@@ -36,6 +36,7 @@ from course_sync import (  # noqa: E402
     STRICTNESS_LEVELS,
     VALID_LENGTH_MODES,
     _is_excluded_assessment,
+    build_clean_filename,
     build_custom_instructions,
     build_custom_instructions_bundle,
     classify_material,
@@ -2034,16 +2035,17 @@ def _tool_app_import_brightspace_file(args: dict[str, Any]) -> dict[str, Any]:
                         "org_unit_id": org_unit_id,
                     }
 
-        doc_title = sniff_document_title(src_path)
+        doc_title = sniff_document_title(src_path, course_code=course_code, course_title=course_title_arg)
         category = classify_material(module_title, topic_title, doc_title, src_path.name)
         dest_dir = (course_dir / "sources" / category).resolve()
         if not dest_dir.is_relative_to(course_dir.resolve()):
             raise ValueError("Invalid target category directory.")
         dest_dir.mkdir(parents=True, exist_ok=True)
 
-        dest_path = dest_dir / src_path.name
+        clean_name = build_clean_filename(category, topic_title, doc_title, src_path.name, module_title)
+        dest_path = dest_dir / clean_name
         if dest_path.exists():
-            dest_path = dest_dir / f"{src_path.stem}_{sha256[:8]}{src_path.suffix}"
+            dest_path = dest_dir / f"{dest_path.stem}_{sha256[:8]}{dest_path.suffix}"
 
         # COPY from Downloads so Chrome's Downloads history stays intact.
         shutil.copy2(str(src_path), str(dest_path))

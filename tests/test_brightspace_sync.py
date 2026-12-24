@@ -831,6 +831,50 @@ class CourseSyncTests(unittest.TestCase):
             ),
             "L04_FDM-2025.pdf",
         )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "01-Lectures",
+                "Lesson_04_FDM.2025",
+                "Finite Difference Method",
+                "Lesson_04_FDM.2025.pdf",
+                "",
+            ),
+            "L04_Finite-Difference-Method-2025.pdf",
+        )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "01-Lectures",
+                "Chapter 3",
+                "Consolidation Theory",
+                "Chapter_03_2026.pdf",
+                "",
+            ),
+            "CH03_Consolidation-Theory-2026.pdf",
+        )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "01-Lectures",
+                "CVG5175.Chalkboard.2026-09-23",
+                "",
+                "CVG5175.Chalkboard.2026-09-23.pdf",
+                "",
+                parent_anchor="L03",
+                sub_index=1,
+            ),
+            "L03-1_Chalkboard-2026-09-23.pdf",
+        )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "01-Lectures",
+                "Chalkboard 2026-10-07",
+                "",
+                "Chalkboard_2026-10-07.pdf",
+                "",
+                parent_anchor="CH03",
+                sub_index=1,
+            ),
+            "CH03-1_Chalkboard-2026-10-07.pdf",
+        )
 
     def test_v030_contentservice_bundle_preservation_drive_guard_and_two_way_nlm(self) -> None:
         course_dir = self._init_course("NLM300")
