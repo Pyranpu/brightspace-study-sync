@@ -101,7 +101,7 @@ import ui_style  # noqa: E402
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
 PANEL_HTML_PATH = SCRIPTS_DIR.parent / "ui" / "dist" / "panel.html"
 VALID_LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
-def _load_plugin_version(default: str = "0.7.5") -> str:
+def _load_plugin_version(default: str = "0.7.6") -> str:
     manifest_path = SCRIPTS_DIR.parent / "plugin.json"
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -241,6 +241,28 @@ def _is_excluded_extension_download(
     if _EXT_ASSESSMENT_KW_RE.search(combined_title) and ("/d2l/lms/" in low_url or "/lti/" in low_url):
         return True
     return False
+
+_EXT_HTML_WRAPPER_URL_RE = re.compile(
+    r"(?i)(?:/d2l/home(?:/\d+)?(?:[/?#]|$)|/d2l/le/(?:content|lessons)/\d+(?:/Home|/downloads/toc)?(?:[/?#]|$)|/d2l/lp/auth/login|/d2l/error)"
+)
+_EXT_HOME_HTML_NAME_RE = re.compile(r"(?i)^home(?:\s*\(\d+\))?\.html?$")
+_EXT_CONTENT_FILE_URL_RE = re.compile(
+    r"(?i)(?:/content/enforced/|/viewContent/|/d2l/api/le/|/content/topics/)"
+)
+
+
+def _is_brightspace_html_wrapper(source_url: str, filename: str) -> bool:
+    """Reject Brightspace homepage or viewer HTML wrapper downloads instead of course files."""
+    name = Path(filename).name
+    if Path(name).suffix.lower() not in {".htm", ".html"}:
+        return False
+    raw_url = str(source_url or "").strip()
+    if _EXT_HTML_WRAPPER_URL_RE.search(raw_url):
+        return True
+    if _EXT_HOME_HTML_NAME_RE.match(name) and not _EXT_CONTENT_FILE_URL_RE.search(raw_url):
+        return True
+    return False
+
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
 _INJECTION_HINT_RE = re.compile(
@@ -2002,6 +2024,11 @@ def _tool_app_import_brightspace_file(args: dict[str, Any]) -> dict[str, Any]:
 
     if _is_excluded_extension_download(source_url, src_path.name, module_title, topic_title):
         raise PermissionError("Blocked excluded assessment or graded LTI file.")
+    if _is_brightspace_html_wrapper(source_url, src_path.name):
+        raise ValueError(
+            "Rejected Brightspace HTML wrapper page (not a course file). "
+            "Open the course -> Content -> Table of Contents -> Download."
+        )
 
     courses_root = _resolve_effective_courses_root(args.get("courses_root")).resolve()
     course_dir, course_code = _resolve_or_init_extension_course(
@@ -2895,6 +2922,11 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
             topic_title = str(payload.get("topic_title") or "")
             if _is_excluded_extension_download(source_url, src_path.name, module_title, topic_title):
                 raise PermissionError("Blocked excluded assessment or graded LTI file.")
+            if _is_brightspace_html_wrapper(source_url, src_path.name):
+                raise ValueError(
+                    "Rejected Brightspace HTML wrapper page (not a course file). "
+                    "Open the course -> Content -> Table of Contents -> Download."
+                )
 
             if src_path.suffix.lower() == ".zip":
                 zip_res = _tool_app_import_brightspace_zip({

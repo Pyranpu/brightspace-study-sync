@@ -484,6 +484,47 @@ class StressAndSecurityE2ETests(unittest.TestCase):
         )
         self.assertEqual(st_mal, 400)
 
+    def test_rejects_brightspace_html_wrapper_home_htm(self) -> None:
+        home_htm = self.downloads_dir / "Home.htm"
+        home_htm.write_text("<html><title>ITD7100 - Home</title></html>", encoding="utf-8")
+
+        st, _, data = _http_request(
+            self.port,
+            "POST",
+            "/api/extension/import",
+            json.dumps({
+                "file_path": str(home_htm),
+                "source_url": "https://uottawa.brightspace.com/d2l/home/605654",
+                "org_unit_id": "605654",
+                "course_code": "ITD7100",
+                "course_title": "ITD7100 Responsible Conduct Research",
+            }).encode("utf-8"),
+            self._auth_headers(),
+        )
+        self.assertEqual(st, 400, data.decode("utf-8"))
+        self.assertFalse((self.courses_root / "ITD7100").exists())
+        self.assertTrue(home_htm.is_file())
+
+        # Genuine course HTML content file under /content/enforced/ still imports.
+        notes_html = self.downloads_dir / "week1_notes.html"
+        notes_html.write_text("<html><body><h1>Week 1 Notes</h1></body></html>", encoding="utf-8")
+        st_ok, _, data_ok = _http_request(
+            self.port,
+            "POST",
+            "/api/extension/import",
+            json.dumps({
+                "file_path": str(notes_html),
+                "source_url": "https://uottawa.brightspace.com/content/enforced/605654-ITD7100/week1_notes.html",
+                "org_unit_id": "605654",
+                "course_code": "ITD7100",
+                "course_title": "ITD7100 Responsible Conduct Research",
+                "module_title": "Week 1",
+                "topic_title": "Notes",
+            }).encode("utf-8"),
+            self._auth_headers(),
+        )
+        self.assertEqual(st_ok, 200, data_ok.decode("utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

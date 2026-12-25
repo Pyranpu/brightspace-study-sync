@@ -794,3 +794,460 @@ test("chrome bridge content.js walks open Shadow DOM d2l-button-icon and arms JS
   const pendingDl = sessionStore.get("pending_dl_55");
   assert.ok(pendingDl && pendingDl.explicit === true && pendingDl.course_code === "CVG5175");
 });
+
+test("chrome bridge clears stale tab context, skips homepage links, isolates file links, rejects Home.htm, handles interrupted downloads, and arms TOC Download button", async () => {
+  const extDir = path.resolve(__dirname, "../../extensions/chrome-brightspace-bridge/chrome-extension");
+  const contentSrc = fs.readFileSync(path.join(extDir, "content.js"), "utf8");
+  const backgroundSrc = fs.readFileSync(path.join(extDir, "background.js"), "utf8");
+
+  class FakeEl {
+    constructor(tagName, attrs = {}) {
+      this.tagName = String(tagName || "div").toUpperCase();
+      this.nodeType = 1;
+      this.attrs = { ...attrs };
+      this.children = [];
+      this.parentNode = null;
+      this.rootNode = null;
+      this.shadowRoot = null;
+      this.style = {};
+      this.textContent = "";
+      this.className = "";
+      this.listeners = new Map();
+      this.clickCount = 0;
+    }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }
+    hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k); }
+    appendChild(child) {
+      child.parentNode = this;
+      child.rootNode = this.rootNode;
+      this.children.push(child);
+      return child;
+    }
+    append(...nodes) { for (const n of nodes) this.appendChild(n); }
+    insertAdjacentElement(pos, node) {
+      if (pos === "afterend" && this.parentNode) {
+        const idx = this.parentNode.children.indexOf(this);
+        node.parentNode = this.parentNode;
+        node.rootNode = this.parentNode.rootNode;
+        this.parentNode.children.splice(idx + 1, 0, node);
+      }
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    click() {
+      this.clickCount += 1;
+      for (const fn of this.listeners.get("click") || []) {
+        fn({ preventDefault() {}, stopPropagation() {} });
+      }
+    }
+    attachShadow() {
+      const sr = new FakeRoot(this);
+      this.shadowRoot = sr;
+      return sr;
+    }
+    getRootNode() { return this.rootNode; }
+    closest(sel) {
+      const parts = sel.split(",").map((s) => s.trim().toLowerCase());
+      let cur = this;
+      while (cur && cur.nodeType === 1) {
+        const tag = cur.tagName.toLowerCase();
+        if (
+          parts.some((p) => {
+            if (p === tag) return true;
+            if (p === "a[href]" && tag === "a" && cur.hasAttribute("href")) return true;
+            return false;
+          })
+        ) {
+          return cur;
+        }
+        cur = cur.parentNode;
+      }
+      return null;
+    }
+    contains(target) {
+      if (target === this) return true;
+      return this.children.some((c) => c.contains(target));
+    }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    querySelectorAll(sel) {
+      const parts = sel.split(",").map((s) => s.trim().toLowerCase());
+      const out = [];
+      const visit = (node) => {
+        for (const ch of node.children) {
+          if (
+            parts.some((p) => {
+              if (p === "*") return true;
+              if (p === ch.tagName.toLowerCase()) return true;
+              if (p === "h1.d2l-heading" && ch.tagName === "H1" && ch.className.includes("d2l-heading")) return true;
+              return false;
+            })
+          ) {
+            out.push(ch);
+          }
+          visit(ch);
+        }
+      };
+      visit(this);
+      return out;
+    }
+  }
+
+  class FakeRoot {
+    constructor(host = null) {
+      this.host = host;
+      this.children = [];
+      this.listeners = new Map();
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    dispatchEvent(type, evt) {
+      for (const fn of this.listeners.get(type) || []) fn(evt);
+    }
+    appendChild(child) {
+      child.parentNode = this;
+      child.rootNode = this;
+      this.children.push(child);
+      return child;
+    }
+    append(...nodes) { for (const n of nodes) this.appendChild(n); }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    querySelectorAll(sel) {
+      const parts = sel.split(",").map((s) => s.trim().toLowerCase());
+      const out = [];
+      const visit = (node) => {
+        for (const ch of node.children) {
+          if (
+            parts.some((p) => {
+              if (p === "*") return true;
+              if (p === ch.tagName.toLowerCase()) return true;
+              if (p === "h1.d2l-heading" && ch.tagName === "H1" && ch.className.includes("d2l-heading")) return true;
+              return false;
+            })
+          ) {
+            out.push(ch);
+          }
+          visit(ch);
+        }
+      };
+      visit(this);
+      return out;
+    }
+  }
+
+  const sessionStore = new Map();
+  const localStore = {
+    pairToken: "tok_test_1234567890",
+    port: 9495,
+    autoSortEnabled: false,
+    cleanupExplicitSync: true,
+    cleanupNativeDownload: false,
+    customOrigins: [],
+    syncHistory: [],
+  };
+  const bgMessageListeners = [];
+  const contextMenuListeners = [];
+  const downloadChangedListeners = [];
+  const downloadCalls = [];
+  const removedDownloads = [];
+  const fetchCalls = [];
+  const tabToasts = [];
+  const downloadsDb = new Map();
+
+  const bgChrome = {
+    runtime: {
+      id: "bss-ext-id",
+      onInstalled: { addListener() {} },
+      onMessage: { addListener(fn) { bgMessageListeners.push(fn); } },
+    },
+    contextMenus: {
+      removeAll(cb) { if (cb) cb(); },
+      create() {},
+      onClicked: { addListener(fn) { contextMenuListeners.push(fn); } },
+    },
+    storage: {
+      local: {
+        async get(defaults) { return { ...defaults, ...localStore }; },
+        async set(obj) { Object.assign(localStore, obj); },
+      },
+      session: {
+        async get(keys) {
+          if (keys === null) return Object.fromEntries(sessionStore.entries());
+          if (typeof keys === "string") return { [keys]: sessionStore.get(keys) };
+          if (Array.isArray(keys)) return Object.fromEntries(keys.map((k) => [k, sessionStore.get(k)]));
+          return {};
+        },
+        async set(obj) { for (const [k, v] of Object.entries(obj)) sessionStore.set(k, v); },
+        async remove(keys) {
+          for (const k of Array.isArray(keys) ? keys : [keys]) sessionStore.delete(k);
+        },
+      },
+    },
+    downloads: {
+      async download(opts) {
+        downloadCalls.push(opts);
+        const id = 100 + downloadCalls.length;
+        downloadsDb.set(id, {
+          id,
+          url: opts.url,
+          finalUrl: opts.url,
+          filename: "C:\\Users\\demo\\Downloads\\Home.htm",
+          mime: "text/html",
+          state: "complete",
+        });
+        return id;
+      },
+      async search({ id }) {
+        const hit = downloadsDb.get(id);
+        return hit ? [hit] : [];
+      },
+      async removeFile(id) { removedDownloads.push(id); },
+      async erase() {},
+      onCreated: { addListener() {} },
+      onChanged: { addListener(fn) { downloadChangedListeners.push(fn); } },
+    },
+    tabs: {
+      async query() { return []; },
+      async sendMessage(tabId, msg) { tabToasts.push({ tabId, msg }); },
+    },
+    notifications: { async create() {} },
+    action: { async setBadgeText() {}, async setBadgeBackgroundColor() {} },
+    scripting: { async getRegisteredContentScripts() { return []; }, async registerContentScripts() {} },
+  };
+
+  vm.runInNewContext(backgroundSrc, {
+    chrome: bgChrome,
+    fetch: async (url, init) => {
+      fetchCalls.push({ url, init });
+      return { ok: true, status: 200, async json() { return { ok: true, status: "imported" }; } };
+    },
+    URL,
+    Date,
+    Math,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    console,
+  });
+
+  const sendToBackground = (msg, sender) =>
+    new Promise((resolve) => {
+      const asyncResp = bgMessageListeners[0](msg, sender, resolve);
+      if (!asyncResp) resolve(undefined);
+    });
+
+  // (1) Seed tab_ctx_7 with CVG5175, then navigate top frame to /d2l/home and verify stale fields clear.
+  await sendToBackground(
+    {
+      type: "BSS_TAB_CONTEXT",
+      context: {
+        url: "https://uottawa.brightspace.com/d2l/le/lessons/999/topics/1",
+        org_unit_id: "999",
+        course_code: "CVG5175",
+        course_title: "CVG5175 Geotechnical Design",
+        module_title: "Week 1",
+        topic_title: "Slides",
+      },
+    },
+    { id: "bss-ext-id", frameId: 0, tab: { id: 7 } }
+  );
+  assert.equal(sessionStore.get("tab_ctx_7").course_code, "CVG5175");
+
+  const body = new FakeEl("body");
+  const card = new FakeEl("d2l-enrollment-card", { text: "ITD7100 Responsible Conduct Research 20269" });
+  const courseLink = new FakeEl("a", { href: "/d2l/home/605654" });
+  courseLink.textContent = "ITD7100 Responsible Conduct Research 20269";
+  card.appendChild(courseLink);
+  body.appendChild(card);
+
+  const fileLink = new FakeEl("a", {
+    href: "https://uottawa.brightspace.com/d2l/le/content/605654/topics/files/download/123/DirectFileTopicDownload",
+  });
+  fileLink.textContent = "ITD7100 Week 1 Slides.pdf";
+  body.appendChild(fileLink);
+
+  const doc = new FakeRoot(null);
+  doc.body = body;
+  doc.title = "Homepage - Brightspace";
+  doc.appendChild(body);
+  doc.createElement = (tag) => new FakeEl(tag);
+
+  const csWindow = {
+    location: {
+      href: "https://uottawa.brightspace.com/d2l/home",
+      origin: "https://uottawa.brightspace.com",
+    },
+    addEventListener() {},
+  };
+  csWindow.top = csWindow;
+
+  const csChrome = {
+    runtime: {
+      lastError: null,
+      onMessage: { addListener() {} },
+      sendMessage(msg, cb) {
+        sendToBackground(msg, { id: "bss-ext-id", frameId: 0, tab: { id: 7 } }).then((resp) => cb && cb(resp));
+      },
+    },
+  };
+
+  vm.runInNewContext(contentSrc, {
+    window: csWindow,
+    document: doc,
+    chrome: csChrome,
+    MutationObserver: class { observe() {} },
+    URL,
+    Date,
+    setTimeout: (fn) => { fn(); return 1; },
+    clearTimeout() {},
+    requestAnimationFrame: (fn) => fn(),
+    console,
+  });
+
+  await new Promise((r) => setTimeout(r, 20));
+  const clearedCtx = sessionStore.get("tab_ctx_7");
+  assert.equal(clearedCtx.org_unit_id, "");
+  assert.equal(clearedCtx.course_code, "");
+  assert.equal(clearedCtx.course_title, "");
+
+  // (2) Right-clicking ITD7100 course card (/d2l/home/605654) queues zero downloads and warns the tab.
+  sessionStore.set("tab_ctx_7", {
+    url: "https://uottawa.brightspace.com/d2l/le/lessons/999/topics/1",
+    org_unit_id: "999",
+    course_code: "CVG5175",
+    course_title: "CVG5175 Geotechnical Design",
+    module_title: "Week 1",
+    topic_title: "Slides",
+  });
+
+  doc.dispatchEvent("contextmenu", { target: courseLink, composedPath: () => [courseLink, card, body] });
+  await new Promise((r) => setTimeout(r, 20));
+
+  await contextMenuListeners[0](
+    {
+      menuItemId: "bss-sync-link",
+      linkUrl: "https://uottawa.brightspace.com/d2l/home/605654",
+      pageUrl: "https://uottawa.brightspace.com/d2l/home",
+    },
+    { id: 7 }
+  );
+
+  assert.equal(downloadCalls.length, 0);
+  assert.ok(tabToasts.some((t) => t.tabId === 7 && t.msg.tone === "warn" && t.msg.message.includes("homepage")));
+
+  // (3) Right-clicking a real ITD7100 file link while tab_ctx_7 holds CVG5175 isolates to 605654 / ITD7100.
+  const directUrl = "https://uottawa.brightspace.com/d2l/le/content/605654/topics/files/download/123/DirectFileTopicDownload";
+  doc.dispatchEvent("contextmenu", { target: fileLink, composedPath: () => [fileLink, body] });
+  await new Promise((r) => setTimeout(r, 20));
+
+  await contextMenuListeners[0](
+    {
+      menuItemId: "bss-sync-link",
+      linkUrl: directUrl,
+      pageUrl: "https://uottawa.brightspace.com/d2l/home",
+    },
+    { id: 7 }
+  );
+
+  assert.equal(downloadCalls.length, 1);
+  assert.equal(downloadCalls[0].url, directUrl);
+  const pendingMeta = sessionStore.get("pending_dl_101");
+  assert.ok(pendingMeta);
+  assert.equal(pendingMeta.org_unit_id, "605654");
+  assert.equal(pendingMeta.course_code, "ITD7100");
+  assert.equal(pendingMeta.rewritten_from_homepage, false);
+
+  // (4) Completing a Home.htm download from /d2l/home/605654 is rejected without fetch or removeFile,
+  //     and an interrupted download clears pending_dl_<id> and logs an error toast/history.
+  downloadsDb.set(102, {
+    id: 102,
+    url: "https://uottawa.brightspace.com/d2l/home/605654",
+    finalUrl: "https://uottawa.brightspace.com/d2l/home/605654",
+    filename: "C:\\Users\\demo\\Downloads\\Home.htm",
+    mime: "text/html",
+    state: "complete",
+  });
+  sessionStore.set("pending_dl_102", {
+    explicit: true,
+    tabId: 7,
+    source_url: "https://uottawa.brightspace.com/d2l/home/605654",
+    org_unit_id: "605654",
+    course_code: "ITD7100",
+    rewritten_from_homepage: false,
+  });
+  await downloadChangedListeners[0]({ id: 102, state: { current: "complete" } });
+  assert.equal(fetchCalls.length, 0);
+  assert.equal(removedDownloads.length, 0);
+  assert.equal(localStore.syncHistory[0].status, "error");
+
+  const toastCountBeforeInterrupt = tabToasts.length;
+  await downloadChangedListeners[0]({ id: 101, state: { current: "interrupted" } });
+  assert.equal(sessionStore.has("pending_dl_101"), false);
+  assert.ok(tabToasts.length > toastCountBeforeInterrupt);
+  assert.equal(tabToasts[tabToasts.length - 1].msg.tone, "warn");
+  assert.equal(localStore.syncHistory[0].status, "error");
+
+  // (5) Table of Contents page: Sync to BSS arms BSS_ARM_NEXT_DOWNLOAD and clicks native Download button (no /downloads/toc).
+  const tocBody = new FakeEl("body");
+  const tocHeading = new FakeEl("h1");
+  tocHeading.className = "d2l-heading";
+  tocHeading.textContent = "Table of Contents";
+  const tocDownloadBtn = new FakeEl("d2l-button", { text: "Download" });
+  tocBody.append(tocHeading, tocDownloadBtn);
+
+  const tocDoc = new FakeRoot(null);
+  tocDoc.body = tocBody;
+  tocDoc.title = "ITD7100 Responsible Conduct Research - Brightspace";
+  tocDoc.appendChild(tocBody);
+  tocDoc.createElement = (tag) => new FakeEl(tag);
+
+  const tocSent = [];
+  const tocWindow = {
+    location: {
+      href: "https://uottawa.brightspace.com/d2l/le/content/605654/Home",
+      origin: "https://uottawa.brightspace.com",
+    },
+    addEventListener() {},
+  };
+  tocWindow.top = tocWindow;
+
+  vm.runInNewContext(contentSrc, {
+    window: tocWindow,
+    document: tocDoc,
+    chrome: {
+      runtime: {
+        lastError: null,
+        onMessage: { addListener() {} },
+        sendMessage(msg, cb) {
+          tocSent.push(msg);
+          if (msg.type === "BSS_ARM_NEXT_DOWNLOAD") {
+            sendToBackground(msg, { id: "bss-ext-id", frameId: 0, tab: { id: 7 } }).then((resp) => cb && cb(resp));
+            return;
+          }
+          if (cb) cb({ ok: true });
+        },
+      },
+    },
+    MutationObserver: class { observe() {} },
+    URL,
+    Date,
+    setTimeout: (fn) => { fn(); return 1; },
+    clearTimeout() {},
+    requestAnimationFrame: (fn) => fn(),
+    console,
+  });
+
+  const injectedToc = tocBody.children.filter((el) => el.hasAttribute("data-bss-bridge-ui"));
+  assert.equal(injectedToc.length, 1);
+  injectedToc[0].shadowRoot.querySelector("button").click();
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(tocDownloadBtn.clickCount, 1);
+  assert.ok(tocSent.some((m) => m.type === "BSS_ARM_NEXT_DOWNLOAD"));
+  assert.equal(tocSent.some((m) => m.type === "BSS_SYNC_DOWNLOAD"), false);
+  assert.equal(sessionStore.get("pending_tab_7").armed, true);
+});

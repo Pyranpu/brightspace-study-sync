@@ -81,6 +81,11 @@
     return "";
   }
 
+  function extractCourseCodeFromText(text) {
+    const m = String(text || "").match(/\b([A-Z]{2,5}\s*-?\s*\d{3,5}[A-Z]?)\b/);
+    return m ? m[1].replace(/\s+/g, "") : "";
+  }
+
   function extractCourseInfo() {
     const url = window.location.href;
     const orgUnitId = extractOrgUnitId(url);
@@ -93,8 +98,7 @@
       ""
     ).replace(/\s+/g, " ").trim();
 
-    const codeMatch = courseTitleRaw.match(/\b([A-Z]{2,5}\s*-?\s*\d{3,5}[A-Z]?)\b/);
-    const courseCode = codeMatch ? codeMatch[1].replace(/\s+/g, "") : "";
+    const courseCode = extractCourseCodeFromText(courseTitleRaw);
 
     const headingEl =
       document.querySelector(".d2l-page-title") ||
@@ -131,7 +135,10 @@
     try {
       const ctx = extractCourseInfo();
       lastReportedUrl = ctx.url;
-      if (!ctx.org_unit_id && !ctx.course_code && !ctx.module_title && !ctx.topic_title) {
+      if (!isTopFrame() && !ctx.org_unit_id && !ctx.course_code && !ctx.module_title && !ctx.topic_title) {
+        return;
+      }
+      if (isTopFrame() && !ctx.url) {
         return;
       }
       chrome.runtime.sendMessage({ type: "BSS_TAB_CONTEXT", context: ctx }, () => {
@@ -140,6 +147,91 @@
     } catch {
       // Ignore extension context invalidation after reload.
     }
+  }
+
+  function findContextAnchor(evt) {
+    if (evt && typeof evt.composedPath === "function") {
+      for (const node of evt.composedPath()) {
+        if (node && node.nodeType === 1 && String(node.tagName || "").toUpperCase() === "A") {
+          const href = node.getAttribute && node.getAttribute("href");
+          if (href) {
+            return node;
+          }
+        }
+      }
+    }
+    return evt && evt.target ? closestDeep(evt.target, "a[href]") : null;
+  }
+
+  function cleanElementText(el) {
+    if (!el) {
+      return "";
+    }
+    const parts = [
+      el.getAttribute && el.getAttribute("aria-label"),
+      el.getAttribute && el.getAttribute("title"),
+      el.getAttribute && el.getAttribute("text"),
+      el.textContent,
+    ];
+    for (const raw of parts) {
+      const cleaned = String(raw || "").replace(/\s+/g, " ").trim();
+      if (cleaned) {
+        return cleaned;
+      }
+    }
+    return "";
+  }
+
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener(
+      "contextmenu",
+      (evt) => {
+        try {
+          const anchor = findContextAnchor(evt);
+          if (!anchor) {
+            return;
+          }
+          const absUrl = resolveUrl(anchor.getAttribute("href") || "");
+          if (!absUrl) {
+            return;
+          }
+          const orgUnitId = extractOrgUnitId(absUrl);
+          const anchorText = cleanElementText(anchor);
+          let courseCode = extractCourseCodeFromText(anchorText);
+          let courseTitle = anchorText;
+          if (!courseCode) {
+            const card = closestDeep(
+              anchor,
+              "d2l-enrollment-card, d2l-card, [class*='course-card'], [class*='enrollment'], li, article"
+            );
+            const cardText = cleanElementText(card);
+            if (cardText) {
+              courseCode = extractCourseCodeFromText(cardText);
+              courseTitle = cardText;
+            }
+          }
+          chrome.runtime.sendMessage(
+            {
+              type: "BSS_CONTEXT_TARGET",
+              target: {
+                url: absUrl,
+                org_unit_id: orgUnitId,
+                course_code: courseCode,
+                course_title: String(courseTitle || "").slice(0, 160),
+                label: String(anchorText || "").slice(0, 160),
+                ts: Date.now(),
+              },
+            },
+            () => {
+              void chrome.runtime.lastError;
+            }
+          );
+        } catch {
+          // Ignore extension context invalidation after reload.
+        }
+      },
+      true
+    );
   }
 
   function ensureToast() {
@@ -511,9 +603,6 @@
           if (innerLink) {
             resolved = resolveUrl(innerLink.getAttribute("href") || "");
           }
-        }
-        if (!resolved && baseCtx.org_unit_id && /table of contents/i.test(baseCtx.module_title)) {
-          resolved = `${window.location.origin}/d2l/le/content/${baseCtx.org_unit_id}/downloads/toc`;
         }
 
         if (resolved) {

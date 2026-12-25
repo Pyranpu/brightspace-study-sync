@@ -1638,7 +1638,7 @@ sys.exit(2)
         # Manifest versions and zero em dashes across v0.7.3 files
         for mf in ("plugin.json", ".claude-plugin/plugin.json"):
             data = json.loads((REPO_ROOT / mf).read_text(encoding="utf-8"))
-            self.assertEqual(data["version"], "0.7.5")
+            self.assertEqual(data["version"], "0.7.6")
         mkt = json.loads((REPO_ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
         self.assertEqual(mkt["name"], "brightspace-study-sync")
         self.assertNotIn("version", mkt["plugins"][0])

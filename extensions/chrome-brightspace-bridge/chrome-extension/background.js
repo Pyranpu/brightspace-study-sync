@@ -93,6 +93,69 @@ function isBrightspaceHost(urlStr, customOrigins) {
   }
 }
 
+function extractOrgUnitId(urlStr) {
+  const patterns = [
+    /\/d2l\/home\/(\d+)/i,
+    /\/d2l\/le\/content\/(\d+)/i,
+    /\/d2l\/le\/lessons\/(\d+)/i,
+    /\/d2l\/le\/(\d+)/i,
+    /[?&]ou=(\d+)/i,
+  ];
+  for (const re of patterns) {
+    const m = String(urlStr || "").match(re);
+    if (m && m[1]) {
+      return m[1];
+    }
+  }
+  return "";
+}
+
+function isCourseHomepageUrl(urlStr) {
+  const raw = String(urlStr || "").trim();
+  try {
+    const u = new URL(raw);
+    const normPath = u.pathname.replace(/\/+$/, "");
+    const patterns = [
+      /^\/d2l\/home(?:\/(\d+))?$/i,
+      /^\/d2l\/le\/content\/(\d+)(?:\/Home)?$/i,
+      /^\/d2l\/le\/lessons\/(\d+)$/i,
+    ];
+    for (const re of patterns) {
+      const m = normPath.match(re);
+      if (m) {
+        return { isHomepage: true, orgUnitId: m[1] || "" };
+      }
+    }
+  } catch {
+    // Fall through to non-homepage return.
+  }
+  return { isHomepage: false, orgUnitId: extractOrgUnitId(raw) };
+}
+
+function isBrightspaceHtmlWrapperDownload(filename, sourceUrl, finalUrl, mime, rewrittenFromHomepage) {
+  const name = String(filename || "").trim();
+  const base = name.split(/[\\/]/).pop() || name;
+  const isHtmlExt = /\.(?:html?)$/i.test(base);
+  const isHtmlMime = String(mime || "").toLowerCase().includes("text/html");
+  if (!isHtmlExt && !isHtmlMime) {
+    return false;
+  }
+  if (rewrittenFromHomepage) {
+    return true;
+  }
+  const urls = [String(sourceUrl || ""), String(finalUrl || "")];
+  const wrapperRe =
+    /\/d2l\/home(?:\/\d+)?(?:[/?#]|$)|\/d2l\/le\/(?:content|lessons)\/\d+(?:\/Home|\/downloads\/toc)?(?:[/?#]|$)|\/d2l\/lp\/auth\/login|\/d2l\/error/i;
+  if (urls.some((u) => wrapperRe.test(u))) {
+    return true;
+  }
+  const contentFileRe = /\/content\/enforced\/|\/viewContent\/|\/d2l\/api\/le\//i;
+  if (/^home(?:\s*\(\d+\))?\.html?$/i.test(base) && !urls.some((u) => contentFileRe.test(u))) {
+    return true;
+  }
+  return false;
+}
+
 async function getConfig() {
   const data = await chrome.storage.local.get({
     pairToken: "",
@@ -196,6 +259,7 @@ async function queueSyncDownload(payload, tabId) {
     course_title: String(payload.course_title || ""),
     module_title: String(payload.module_title || ""),
     topic_title: String(payload.topic_title || ""),
+    rewritten_from_homepage: Boolean(payload.rewritten_from_homepage),
   };
   const urlGuardKey = pendingUrlKey(url);
   await chrome.storage.session.set({ [urlGuardKey]: pendingMeta });
@@ -256,6 +320,25 @@ async function syncCompletedDownload(downloadId, meta) {
     const msg = "Skipped excluded assessment download.";
     await sendTabToast(meta.tabId, msg, "warn");
     await appendHistory({ status: "blocked", filename: item.filename, message: msg });
+    return;
+  }
+
+  if (
+    isBrightspaceHtmlWrapperDownload(
+      item.filename,
+      body.source_url,
+      item.finalUrl || item.url || "",
+      item.mime || "",
+      Boolean(meta.rewritten_from_homepage)
+    )
+  ) {
+    const msg = meta.rewritten_from_homepage
+      ? "Brightspace returned an HTML page instead of a course ZIP. Open the course -> Content -> Table of Contents -> Download."
+      : "Skipped Brightspace HTML page (not a course file). Open the course -> Content -> Table of Contents -> Download.";
+    await setBadge("!", "#EF4444");
+    await notifyUser("BSS Sync Skipped", msg);
+    await sendTabToast(meta.tabId, msg, "warn");
+    await appendHistory({ status: "error", filename: item.filename, message: msg });
     return;
   }
 
@@ -359,22 +442,54 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   }
   const tabId = tab && Number.isInteger(tab.id) ? tab.id : -1;
   const ctxKey = `tab_ctx_${tabId}`;
-  const stored = tabId >= 0 ? await chrome.storage.session.get(ctxKey) : {};
+  const targetKey = `ctx_target_${tabId}`;
+  const stored = tabId >= 0 ? await chrome.storage.session.get([ctxKey, targetKey]) : {};
   const ctx = (stored && stored[ctxKey]) || {};
+  const rawTarget = (stored && stored[targetKey]) || null;
 
-  const res = await queueSyncDownload(
-    {
-      url: info.linkUrl,
-      source_url: info.linkUrl,
-      page_url: info.pageUrl || ctx.url || "",
-      org_unit_id: ctx.org_unit_id || "",
-      course_code: ctx.course_code || "",
-      course_title: ctx.course_title || "",
-      module_title: ctx.module_title || "",
-      topic_title: info.selectionText || ctx.topic_title || "",
-    },
-    tabId
-  );
+  const linkInfo = isCourseHomepageUrl(info.linkUrl);
+  if (linkInfo.isHomepage) {
+    const msg =
+      "Course homepage links cannot be downloaded directly. Open the course -> Content -> Table of Contents, then click Sync to BSS next to Download.";
+    await notifyUser("BSS Sync Skipped", msg);
+    await sendTabToast(tabId, msg, "warn");
+    return;
+  }
+
+  const targetFresh = Boolean(rawTarget && Date.now() - Number(rawTarget.ts || 0) <= ARM_TTL_MS);
+  const matchedTarget =
+    targetFresh &&
+    (rawTarget.url === info.linkUrl ||
+      (linkInfo.orgUnitId && rawTarget.org_unit_id && rawTarget.org_unit_id === linkInfo.orgUnitId))
+      ? rawTarget
+      : null;
+
+  const linkOu = linkInfo.orgUnitId || (matchedTarget && matchedTarget.org_unit_id) || "";
+  const tabMatchesLink = Boolean(linkOu && ctx.org_unit_id && ctx.org_unit_id === linkOu);
+
+  const payload = linkOu
+    ? {
+        url: info.linkUrl,
+        source_url: info.linkUrl,
+        page_url: info.pageUrl || ctx.url || "",
+        org_unit_id: linkOu,
+        course_code: (matchedTarget && matchedTarget.course_code) || (tabMatchesLink ? ctx.course_code : "") || "",
+        course_title: (matchedTarget && matchedTarget.course_title) || (tabMatchesLink ? ctx.course_title : "") || "",
+        module_title: tabMatchesLink ? (ctx.module_title || "") : "",
+        topic_title: (matchedTarget && matchedTarget.label) || info.selectionText || (tabMatchesLink ? ctx.topic_title : "") || "",
+      }
+    : {
+        url: info.linkUrl,
+        source_url: info.linkUrl,
+        page_url: info.pageUrl || ctx.url || "",
+        org_unit_id: (matchedTarget && matchedTarget.org_unit_id) || ctx.org_unit_id || "",
+        course_code: (matchedTarget && matchedTarget.course_code) || ctx.course_code || "",
+        course_title: (matchedTarget && matchedTarget.course_title) || ctx.course_title || "",
+        module_title: ctx.module_title || "",
+        topic_title: (matchedTarget && matchedTarget.label) || info.selectionText || ctx.topic_title || "",
+      };
+
+  const res = await queueSyncDownload(payload, tabId);
   if (res.ok) {
     await notifyUser("BSS Sync Queued", res.message);
     await sendTabToast(tabId, res.message, "ok");
@@ -516,7 +631,16 @@ chrome.downloads.onChanged.addListener(async (delta) => {
   }
   const key = `pending_dl_${delta.id}`;
   if (delta.state.current === "interrupted") {
+    const stored = await chrome.storage.session.get(key);
+    const meta = stored && stored[key];
     await chrome.storage.session.remove(key);
+    if (meta) {
+      const msg =
+        "Download failed on Brightspace (file not available at that link). Open the course and use Sync to BSS next to Download.";
+      await setBadge("!", "#EF4444");
+      await sendTabToast(meta.tabId, msg, "warn");
+      await appendHistory({ status: "error", filename: "", message: msg });
+    }
     return;
   }
   if (delta.state.current !== "complete") {
@@ -539,6 +663,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
 
+  if (msg.type === "BSS_CONTEXT_TARGET") {
+    const tabId = sender && sender.tab && Number.isInteger(sender.tab.id) ? sender.tab.id : -1;
+    if (tabId >= 0 && msg.target && typeof msg.target === "object") {
+      const targetKey = `ctx_target_${tabId}`;
+      const t = msg.target;
+      chrome.storage.session
+        .set({
+          [targetKey]: {
+            url: String(t.url || ""),
+            org_unit_id: String(t.org_unit_id || "") || extractOrgUnitId(t.url || ""),
+            course_code: String(t.course_code || ""),
+            course_title: String(t.course_title || ""),
+            label: String(t.label || ""),
+            ts: Date.now(),
+          },
+        })
+        .then(() => sendResponse({ ok: true }));
+      return true;
+    }
+    sendResponse({ ok: false });
+    return false;
+  }
+
   if (msg.type === "BSS_TAB_CONTEXT") {
     const tabId = sender && sender.tab && Number.isInteger(sender.tab.id) ? sender.tab.id : -1;
     if (tabId >= 0 && msg.context && typeof msg.context === "object") {
@@ -547,23 +694,34 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       chrome.storage.session.get(ctxKey).then((stored) => {
         const prev = (stored && stored[ctxKey] && typeof stored[ctxKey] === "object") ? stored[ctxKey] : {};
         const incoming = msg.context;
+        const incomingOu = String(incoming.org_unit_id || "") || extractOrgUnitId(incoming.url || "");
+        const replaceCourse = !isSubframe && (!incomingOu || (Boolean(prev.org_unit_id) && prev.org_unit_id !== incomingOu));
         const merged = isSubframe
           ? {
               url: prev.url || incoming.url || "",
-              org_unit_id: prev.org_unit_id || incoming.org_unit_id || "",
+              org_unit_id: prev.org_unit_id || incomingOu || "",
               course_code: prev.course_code || incoming.course_code || "",
               course_title: prev.course_title || incoming.course_title || "",
               module_title: incoming.module_title || prev.module_title || "",
               topic_title: incoming.topic_title || prev.topic_title || "",
             }
-          : {
-              url: incoming.url || prev.url || "",
-              org_unit_id: incoming.org_unit_id || prev.org_unit_id || "",
-              course_code: incoming.course_code || prev.course_code || "",
-              course_title: incoming.course_title || prev.course_title || "",
-              module_title: incoming.module_title || prev.module_title || "",
-              topic_title: incoming.topic_title || prev.topic_title || "",
-            };
+          : replaceCourse
+            ? {
+                url: incoming.url || "",
+                org_unit_id: incomingOu,
+                course_code: incomingOu ? (incoming.course_code || "") : "",
+                course_title: incomingOu ? (incoming.course_title || "") : "",
+                module_title: incoming.module_title || "",
+                topic_title: incoming.topic_title || "",
+              }
+            : {
+                url: incoming.url || prev.url || "",
+                org_unit_id: incomingOu || prev.org_unit_id || "",
+                course_code: incoming.course_code || prev.course_code || "",
+                course_title: incoming.course_title || prev.course_title || "",
+                module_title: incoming.module_title || prev.module_title || "",
+                topic_title: incoming.topic_title || prev.topic_title || "",
+              };
         return chrome.storage.session.set({ [ctxKey]: merged });
       }).then(() => {
         sendResponse({ ok: true });

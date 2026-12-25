@@ -2,6 +2,13 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.7.6] - 2026-12-24
+
+### Fixed
+- **Chrome Brightspace Bridge Right-Click Isolation & Table of Contents Arming (`extensions/chrome-brightspace-bridge/chrome-extension/background.js`, `content.js`):** Stopped falling back to a hardcoded `/d2l/le/content/<id>/downloads/toc` URL that returned `404.htm` on Brightspace tenants like uOttawa. The Table of Contents **Sync to BSS** button now arms `BSS_ARM_NEXT_DOWNLOAD` and triggers Brightspace's native **Download** handler directly. Right-clicking a course card homepage link (`/d2l/home/<id>`, `/d2l/le/content/<id>(/Home)`, or `/d2l/le/lessons/<id>`) now skips queueing a download and shows a warning toast guiding the user to Content -> Table of Contents -> Download.
+- **Stale Tab Context Clearing & Interrupted Download Feedback (`background.js`, `content.js`):** Cleared stale `org_unit_id`, `course_code`, `course_title`, `module_title`, and `topic_title` in `tab_ctx_<tabId>` on top-frame navigation to non-course pages (such as `/d2l/home`) or a different course, added capture-phase `contextmenu` link/card metadata capture so real cross-course file links never inherit another course's context, and added toast + history error reporting when a queued download is `interrupted`.
+- **Brightspace HTML Wrapper Rejection (`background.js`, `scripts/study_panel_mcp.py`):** Rejected Brightspace HTML wrapper pages (`Home.htm` / `Home.html` from `/d2l/home/` or viewer routes) both client-side (without removing the file from Downloads) and in `/api/extension/import` (HTTP 400) before filing into `99-Unsorted`, while continuing to allow genuine `/content/enforced/.../*.html` course files.
+
 ## [0.7.5] - 2026-12-24
 
 ### Added
