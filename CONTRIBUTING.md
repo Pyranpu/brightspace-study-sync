@@ -1,23 +1,40 @@
 # Contributing to Brightspace Study Sync
 
-Thank you for contributing to `brightspace-study-sync`. Please follow these norms when submitting changes.
+Thank you for contributing to `brightspace-study-sync`. The repository is organized on `v0.7.3` into a lean **Core** plus declarative **Extensions** so contributors can add integrations and study tools without modifying core scripts.
 
 ## Core Principles
 
-1. **Zero runtime dependencies**: All Python files under `scripts/` (`course_sync.py`, `study_panel_mcp.py`, `diff_docx.py`) must use the Python 3 standard library only. Do not require `pip install` for end users.
-2. **Pre-bundled MCP App UI**: `ui/dist/panel.html` is committed so users do not need Node.js at runtime. Never commit `ui/node_modules/`.
-3. **Cross-platform compatibility**: Support Windows, macOS, and Linux paths cleanly (sanitize Windows-reserved filenames and invalid characters in `course_sync.py`, use binary stdio framing in `study_panel_mcp.py`).
+1. **Zero runtime dependencies**: Python code under `scripts/` and `extensions/*/scripts/` must use the Python 3.10+ standard library only. Guard optional libraries (`python-docx`, `pymupdf`) lazily with clear install messages.
+2. **Pre-bundled MCP App UI**: `ui/dist/panel.html` is committed so end users do not need Node.js at runtime. Keep it under 1 MiB with zero external `http://` or `https://` `<script>` or `<link>` tags, and never commit `ui/node_modules/`.
+3. **Cross-platform compatibility**: Support Windows, macOS, and Linux paths cleanly (sanitize Windows-reserved filenames and invalid characters in `course_sync.py`, use binary stdio framing in `study_panel_mcp.py`, and guard cp1252 console encoding).
 4. **Academic integrity and privacy**:
    - Never scrape or queue graded quizzes, exams, surveys, or active timed assessments.
    - Never commit course PDFs, slides, `.docx` files, session cookies, tokens, student IDs, personal emails, or institution-specific branding.
-5. **Prose style**: Keep documentation concise and direct. Do not use em dashes in docs, UI strings, or code comments.
+   - Never add shadow-library URLs or default chains (`paper_fetch.SCI_SOURCE_CHAIN` must remain `()`).
+5. **Prose style**: Keep docs, UI copy, and code comments concise and direct. Do not use em dashes or en dashes as clause separators.
 
-## Running Tests
+## Repository Architecture (Core vs. Extensions)
 
-Run the full Python `unittest` suite from the repository root:
+- **Core (`scripts/`):** `course_sync.py`, `study_panel_mcp.py`, `extension_registry.py`, `workspace_detect.py`, `strictness.py`, `instructions_builder.py`, `ui_style.py`, `mcp_detect.py`, `methodology_log.py`, `claude_hooks.py`.
+- **Extensions (`extensions/<id>/`):** `claude-code`, `research`, `anki`, `study-compilers`, `notion-hub`, `style-linter`, `dev-pipeline` (default disabled), plus copy-paste starter `extensions/_template/`.
+- **Legacy v0.7.3 Shims (`scripts/`):** Thin `importlib` shims for `paper_fetch.py`, `research_pipeline.py`, `zotero_sync.py`, `anki_sync.py`, `compile_study_guide.py`, `pdf_slide_indexer.py`, `diff_docx.py`, `style_linter.py`, `pipeline_sync.py`, and `gemini_refine.py`. Planned removal in `v1.0.0`.
+- **Rule of thumb:** New study workflows, exporters, compilers, or external app integrations belong in a new extension under `extensions/<id>/` (or a standalone repo implementing `extension.json`), not inside `course_sync.py`. See [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
+
+## Running Validation & Tests
+
+Run all checks from the repository root before opening a PR:
 
 ```bash
+# 1. Validate every extension manifest (plus the contributor template)
+python scripts/extension_registry.py validate-all
+python scripts/extension_registry.py validate extensions/_template
+
+# 2. Run core and extension Python unittest suites
 python -m unittest discover -s tests -v
+python -c "import glob, subprocess, sys; codes = [subprocess.call([sys.executable, '-m', 'unittest', 'discover', '-s', d, '-v']) for d in sorted(glob.glob('extensions/*/tests'))]; sys.exit(1 if any(codes) else 0)"
+
+# 3. Run UI smoke tests
+node --test ui/test/panel.test.mjs
 ```
 
 ## Rebuilding the Study Sources UI Bundle

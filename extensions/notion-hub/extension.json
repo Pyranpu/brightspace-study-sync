@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.0",
+  "id": "notion-hub",
+  "name": "Master Notion Semester Hub",
+  "version": "0.7.5",
+  "description": "Build and incrementally sync a Master Notion Semester Hub across synced Brightspace courses using native Notion MCP styling and relational databases.",
+  "category": "integration",
+  "tier": "first_party",
+  "min_bss_version": "0.7.3",
+  "default_enabled": true,
+  "author": {
+    "name": "Pyranpu",
+    "url": "https://github.com/Pyranpu"
+  },
+  "workspace_contract": {
+    "reads": ["course_config.json", "manifest.json", "DEADLINES.md"],
+    "writes": ["course_config.json", "manifest.json"],
+    "respects_strictness": true,
+    "notebooklm_isolated": true
+  },
+  "cli_commands": [
+    {
+      "name": "notion-plan",
+      "script": "scripts/notion_plan_cli.py",
+      "description": "Generate a single-course or semester-wide Notion Hub sync payload."
+    }
+  ],
+  "skills": [
+    "skills/notion-hub"
+  ],
+  "panel_cards": [
+    {
+      "id": "notion-hub-card",
+      "title": "Master Notion Hub",
+      "subtitle": "Sync courses, modules, and TOC deadlines into your Notion semester dashboard.",
+      "slot": "launcher",
+      "actions": [
+        {
+          "id": "run-notion-plan",
+          "label": "Build Notion Sync Plan",
+          "kind": "command",
+          "command": "notion-plan"
+        },
+        {
+          "id": "open-notion-hub-skill",
+          "label": "Sync Hub via Skill",
+          "kind": "prompt",
+          "prompt": "Use the notion-hub skill to build or incrementally update my Master Notion Semester Hub across my synced Brightspace courses."
+        }
+      ]
+    }
+  ]
+}

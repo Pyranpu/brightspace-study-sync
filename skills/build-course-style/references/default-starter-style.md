@@ -23,11 +23,14 @@ Use this starter guide whenever no custom Style Card (`style-guides/*.md`) or pe
 
 ## 4. Slides (Presentations and Tutorial Decks)
 - **Assertion-Evidence Titles:** Write full-sentence takeaway titles that state the main finding of the slide (for example, `Effective stress drops linearly as pore pressure rises`) paired directly with visual evidence (plot, diagram, or worked step).
-- **Generous Whitespace:** Give charts, equations, and short labels room to breathe; never crowd a slide with dense bullet walls or multi-clause paragraphs.
+- **Divisions-of-Two Grid (2 to 64):** Align titles, figures, captions, and visual blocks to a clean divisions-of-two grid (2, 4, 8, 16, 32, or 64 subdivisions across the slide canvas) so edges line up predictably across decks without ad-hoc nudging.
+- **Generous Whitespace & Restraint:** Give charts, equations, and short labels room to breathe; never crowd a slide with dense bullet walls or multi-clause paragraphs. Use crisp black or white keylines instead of heavy drop shadows, and apply accent bars sparingly with 1.5 to 2 x-height breathing room between bar and adjacent text.
 - **Clean Visual Hierarchy:** Keep decorative borders, rounded shadow cards, and competing accent stripes off slides. Put spoken explanations in presenter notes rather than pasting scripts onto the slide canvas.
 
 ## 5. Text Formatting / Typography (Documents and Notes)
+- **Dual-Typeface Pairing & Office Fallbacks:** Pair one clean sans-serif display/heading face with one legible body face (never more than two families per document). Declare universally available Office fallbacks (`Arial` for sans-serif, `Times New Roman` for serif) so `.docx` and `.pptx` files paginate identically across Windows, macOS, and Linux.
 - **Clear Heading Hierarchy:** Use true document styles (`Heading 1`, `Heading 2`, `Normal`, `Caption`) with consistent sizing, spacing before/after paragraphs, and Title Case headings instead of manual bold-line hacks.
+- **Divisions-of-Two Spacing & Keylines:** Build margins, gutters, and block proportions on a repeatable divisions-of-two scale (2 to 64). Separate sections with thin black or white keylines, and keep any accent bar sparing with 1.5 to 2 x-height clearance around neighboring lines or labels.
 - **Readable Line Spacing and Length:** Use comfortable line spacing (`1.15` to `1.3` for body text) and readable margins so paragraphs scan cleanly without cramped walls of text.
 - **Proper Typographic Marks:** Use curly quotation marks, proper minus signs (`-` or Unicode minus in equations), and standard hyphens/parentheses; avoid underlining text for emphasis (reserve bold or italics for selective emphasis).
 - **Automated Visual & Whitespace QA:** Run `scripts/check_docx_visual_qa.py` (`--columns 1` for single-column reports, `--columns 2` for two-column papers and cheat sheets) on exported PDFs/DOCXs to catch trailing whitespace gaps and lopsided columns before finalizing.

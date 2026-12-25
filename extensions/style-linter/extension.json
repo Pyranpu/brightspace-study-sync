@@ -1,0 +1,77 @@
+{
+  "schema_version": "1.0",
+  "id": "style-linter",
+  "name": "Transparent Style Linter",
+  "version": "0.7.5",
+  "description": "Pure-stdlib Markdown and LaTeX writing style linter with voice-card loading and quote-locked Style-Fix prompts.",
+  "category": "study",
+  "tier": "first_party",
+  "min_bss_version": "0.7.3",
+  "default_enabled": true,
+  "author": {
+    "name": "Pyranpu",
+    "url": "https://github.com/Pyranpu"
+  },
+  "workspace_contract": {
+    "reads": ["style-guides/voice_card.md", ".brightspace-sync/voice_card.md", "notes/"],
+    "writes": [],
+    "respects_strictness": true,
+    "notebooklm_isolated": true
+  },
+  "cli_commands": [
+    {
+      "name": "style-lint",
+      "script": "scripts/style_linter.py",
+      "description": "Run transparent style checks on a Markdown or LaTeX draft."
+    }
+  ],
+  "mcp_tools": [
+    {
+      "name": "ext_style_lint",
+      "module": "scripts/style_linter.py",
+      "handler": "mcp_lint_style",
+      "description": "Lint inline text or a local .md/.tex file and return score, findings, and quote-locked fix prompt.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Inline Markdown or LaTeX prose to lint."
+          },
+          "file_path": {
+            "type": "string",
+            "description": "Path to a local .md or .tex file to lint."
+          },
+          "course_dir": {
+            "type": "string",
+            "description": "Optional course directory for style-guides/voice_card.md."
+          },
+          "voice_card_path": {
+            "type": "string",
+            "description": "Optional explicit path to voice_card.md."
+          },
+          "source_name": {
+            "type": "string",
+            "description": "Optional display name used in the generated Style-Fix prompt."
+          }
+        }
+      }
+    }
+  ],
+  "panel_cards": [
+    {
+      "id": "style-linter-card",
+      "title": "Style Linter",
+      "subtitle": "Audit drafts for AI buzzwords, dash clause breaks, and flat sentence rhythm.",
+      "slot": "launcher",
+      "actions": [
+        {
+          "id": "lint-draft-prompt",
+          "label": "Lint Current Draft",
+          "kind": "prompt",
+          "prompt": "Use the ext_style_lint tool to audit my current draft and return the quote-locked Style-Fix prompt for any flagged lines."
+        }
+      ]
+    }
+  ]
+}

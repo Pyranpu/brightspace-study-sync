@@ -316,7 +316,7 @@ def _extract_drive_id(cell: str) -> str:
 
 
 def _drive_find_by_name(session, headers: dict[str, str], folder_id: str, name: str) -> dict[str, Any] | None:
-    escaped = name.replace("'", "\\'")
+    escaped = name.replace("\\", "\\\\").replace("'", "\\'")
     query = f"name = '{escaped}' and '{folder_id}' in parents and trashed = false"
     resp = session.get(
         "https://www.googleapis.com/drive/v3/files",
@@ -436,6 +436,7 @@ def sync_workspace(
     cache_path = workspace / CACHE_REL_PATH
     cache = _load_json(cache_path)
 
+    workspace_root = workspace.resolve()
     planned_uploads: list[tuple[dict[str, str], Path, str]] = []
     skipped = 0
     for row in rows:
@@ -444,7 +445,10 @@ def sync_workspace(
         rel = row.get("Relative Path", "").strip()
         if not rel:
             continue
-        local_file = workspace / rel
+        local_file = (workspace_root / rel).resolve()
+        if not local_file.is_relative_to(workspace_root):
+            print(f"[skip] Path escapes workspace root: {rel}", file=sys.stderr)
+            continue
         if not local_file.is_file():
             continue
         local_sha = sha256_file(local_file)

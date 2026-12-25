@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.0",
+  "id": "research",
+  "name": "Research & Literature Pipeline",
+  "version": "0.7.5",
+  "description": "Open Access paper retrieval with Gate 2 PDF validation, selective 3-tier Deep Research triage with quarantine, and local Zotero citation sync with Word OpenXML output.",
+  "category": "research",
+  "tier": "first_party",
+  "default_enabled": true,
+  "requires": {
+    "python": ">=3.10",
+    "stdlib_only": true
+  },
+  "cli_commands": [
+    {
+      "name": "paper-fetch",
+      "script": "scripts/paper_fetch.py",
+      "description": "Scaffold research workspace, validate retrieval extensions, fetch Open Access PDFs with Gate 2 magic-byte checks, and emit Omni/ILL fallbacks."
+    },
+    {
+      "name": "research-pipeline",
+      "script": "scripts/research_pipeline.py",
+      "description": "Build CrossRef/OpenAlex/Unpaywall retrieval plans and route selective 3-tier Deep Research with 03-Discovery-Reports quarantine."
+    },
+    {
+      "name": "zotero-sync",
+      "script": "scripts/zotero_sync.py",
+      "description": "Query the local Zotero desktop API (127.0.0.1:23119) with offline CSL-JSON fallback and emit native Word OpenXML Zotero citation fields."
+    }
+  ],
+  "panel_cards": [
+    {
+      "id": "research-oa-pipeline",
+      "title": "Research & Full-Text Retrieval",
+      "slot": "research",
+      "description": "Verify candidate references via CrossRef/OpenAlex/Unpaywall, validate downloaded PDFs (Gate 2), and keep AI discovery reports quarantined.",
+      "actions": [
+        {
+          "id": "check-extensions",
+          "label": "Check Retrieval Extensions",
+          "kind": "command",
+          "command": "python scripts/extension_registry.py run research paper-fetch -- --check-extensions"
+        },
+        {
+          "id": "triage-deep-research",
+          "label": "Plan Deep Research Triage",
+          "kind": "prompt",
+          "prompt": "Run the research-pipeline extension to plan Open Access PDF retrieval and classify whether this topic needs Tier 0 skip or Tier 1 quarantined discovery."
+        }
+      ]
+    },
+    {
+      "id": "zotero-local-citations",
+      "title": "Zotero Local Citations",
+      "slot": "research",
+      "description": "Search local Zotero desktop (127.0.0.1:23119) or an offline CSL-JSON export and emit native Word OpenXML citation fields.",
+      "actions": [
+        {
+          "id": "query-zotero",
+          "label": "Query Local Zotero",
+          "kind": "command",
+          "command": "python scripts/extension_registry.py run research zotero-sync -- --query \"\""
+        },
+        {
+          "id": "insert-csl-citation",
+          "label": "Draft Cited Paragraph",
+          "kind": "prompt",
+          "prompt": "Use the zotero-sync extension against local Zotero (or my CSL-JSON drop file) to verify references and emit native Word OpenXML citation fields."
+        }
+      ]
+    }
+  ],
+  "workspace_contract": {
+    "respects_strictness": true,
+    "notebooklm_isolated": true,
+    "discovery_quarantine_dir": "03-Discovery-Reports",
+    "base_papers_dir": "01-Base-Papers",
+    "secondary_sources_dir": "02-Secondary-Sources",
+    "local_zotero_endpoint": "http://127.0.0.1:23119/api"
+  }
+}

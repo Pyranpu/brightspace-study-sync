@@ -1,0 +1,92 @@
+{
+  "schema_version": "1.0",
+  "id": "anki",
+  "name": "Anki & Flashcards",
+  "version": "0.7.5",
+  "description": "Export, lint, and push strictness-aware Anki flashcards and image occlusion notes using the bundled BSS_Atomic_v1 note type.",
+  "category": "study",
+  "tier": "first_party",
+  "min_bss_version": "0.7.3",
+  "default_enabled": true,
+  "author": {
+    "name": "Pyranpu",
+    "url": "https://github.com/Pyranpu"
+  },
+  "workspace_contract": {
+    "reads": ["course_config.json", "manifest.json", "notes/study-sets/"],
+    "writes": ["notes/anki/"],
+    "respects_strictness": true,
+    "notebooklm_isolated": true
+  },
+  "cli_commands": [
+    {
+      "name": "anki-sync",
+      "script": "scripts/anki_sync.py",
+      "description": "Export, lint, and push Anki TSV/JSON cards and image occlusion notes."
+    }
+  ],
+  "mcp_tools": [
+    {
+      "name": "ext_anki_push",
+      "module": "scripts/anki_sync.py",
+      "handler": "mcp_anki_push",
+      "description": "Push course flashcards JSON to Desktop Anki via loopback AnkiConnect while respecting excluded_assessment and strictness rules.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["course_dir"],
+        "properties": {
+          "course_dir": {
+            "type": "string",
+            "description": "Path to the course workspace directory."
+          },
+          "cards_path": {
+            "type": "string",
+            "description": "Optional path to a cards JSON file (defaults to notes/study-sets/*flashcard*.json)."
+          },
+          "deck": {
+            "type": "string",
+            "description": "Optional target Anki deck name."
+          },
+          "notetype": {
+            "type": "string",
+            "description": "Optional Anki note type name (defaults to BSS_Atomic_v1)."
+          },
+          "strictness": {
+            "type": "string",
+            "enum": ["level_1_open", "level_2_research", "level_3_locked"],
+            "description": "Optional strictness override."
+          },
+          "url": {
+            "type": "string",
+            "description": "Optional loopback AnkiConnect URL (defaults to http://127.0.0.1:8765)."
+          }
+        }
+      }
+    }
+  ],
+  "panel_cards": [
+    {
+      "id": "anki-flashcards-card",
+      "title": "Anki & Flashcards",
+      "subtitle": "Lint TSV decks and push course cards to AnkiConnect (127.0.0.1:8765).",
+      "slot": "launcher",
+      "actions": [
+        {
+          "id": "push-anki-cards",
+          "label": "Push Flashcards to Anki",
+          "kind": "tool",
+          "tool": "ext_anki_push"
+        },
+        {
+          "id": "draft-anki-cards",
+          "label": "Generate Deck Prompt",
+          "kind": "prompt",
+          "prompt": "Generate atomic flashcards from the active primary sources in this course workspace (respecting strictness_level and excluding excluded_assessment items), save JSON under notes/anki/, and lint the exported TSV with anki-sync."
+        }
+      ]
+    }
+  ],
+  "templates": [
+    "templates/BSS_Atomic_v1"
+  ]
+}

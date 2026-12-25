@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -67,6 +68,7 @@ from strictness import (  # noqa: E402
     set_strictness_level,
     validate_brick_response,
 )
+import extension_registry  # noqa: E402
 import ui_style  # noqa: E402
 
 
@@ -161,7 +163,17 @@ def save_json_atomic(path: Path, data: dict[str, Any]) -> None:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             json.dump(data, fh, indent=2, ensure_ascii=False)
             fh.write("\n")
-        os.replace(tmp_path, target)
+        last_err: PermissionError | None = None
+        for attempt in range(5):
+            try:
+                os.replace(tmp_path, target)
+                last_err = None
+                break
+            except PermissionError as exc:
+                last_err = exc
+                time.sleep(0.01 * (attempt + 1))
+        if last_err is not None:
+            raise last_err
     except Exception:
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
@@ -558,21 +570,198 @@ def _extract_pptx_title(path: Path) -> str:
     return " ".join(parts).strip()
 
 
-def _extract_pdf_title(path: Path) -> str:
-    """Scan PDF metadata header for /Title (...)."""
+_GENERIC_PDF_META_RE = re.compile(
+    r"^(?:microsoft\s+(?:powerpoint|word|excel)|powerpoint\s+presentation|slide\s*\d+|untitled|presentation\d*|document\d*)$",
+    flags=re.IGNORECASE,
+)
+_COVER_BOILERPLATE_RE = re.compile(
+    r"(?:^(?:\d{1,3}|page\s*\d+|slide\s*\d+)$"
+    r"|^[A-Z]{2,5}[\s._-]*\d{3,5}[A-Z]?$"
+    r"|\b(?:university\s+of|uottawa|carleton|faculty\s+of|department\s+of|school\s+of)\b"
+    r"|\b(?:semester|fall|winter|summer|spring)\s+(?:19|20)\d{2}\b"
+    r"|\b(?:instructor|professor|dr\.|prof\.)\b)",
+    flags=re.IGNORECASE,
+)
+_BULLET_START_RE = re.compile(r"^(?:[\u2022\u25cf\u25aa\u25e6\u2013\u2014\-\*\+]|\d+[.)]|[a-z]\))\s*")
+_DANGLING_CONNECTOR_RE = re.compile(
+    r"\b(?:in|in\s+a|in\s+the|of|of\s+the|for|and|or|to|with|on|the|a|an|by|from)$",
+    flags=re.IGNORECASE,
+)
+_SMALL_TITLE_WORDS = {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"}
+
+
+def _smart_title_case(text: str) -> str:
+    """Normalize ALL-CAPS or all-lowercase headings while preserving acronyms like 2D, FDM, FEM."""
+    cleaned = re.sub(r"\s+", " ", (text or "").strip())
+    if not cleaned:
+        return ""
+    letters = [ch for ch in cleaned if ch.isalpha()]
+    if not letters:
+        return cleaned
+    upper_ratio = sum(1 for ch in letters if ch.isupper()) / len(letters)
+    lower_ratio = sum(1 for ch in letters if ch.islower()) / len(letters)
+    if upper_ratio < 0.85 and lower_ratio < 0.90:
+        return cleaned
+    words = cleaned.split(" ")
+    out: list[str] = []
+    for idx, w in enumerate(words):
+        low = w.lower()
+        if idx > 0 and low in _SMALL_TITLE_WORDS:
+            out.append(low)
+        elif re.match(r"^\d+[A-Za-z]+$", w):
+            out.append(w.upper())
+        else:
+            out.append(w.capitalize())
+    return " ".join(out)
+
+
+def _is_boilerplate_heading_line(line: str, course_code: str = "", course_title: str = "") -> bool:
+    s = re.sub(r"\s+", " ", (line or "").strip())
+    if not s or len(s) < 3:
+        return True
+    if _COVER_BOILERPLATE_RE.search(s):
+        return True
+    norm_s = re.sub(r"[^a-z0-9]+", "", s.lower())
+    if course_code:
+        norm_code = re.sub(r"[^a-z0-9]+", "", course_code.lower())
+        if norm_code and (norm_s == norm_code or norm_s.startswith(norm_code) and len(norm_s) <= len(norm_code) + 4):
+            return True
+    if course_title:
+        ct_tokens = {tok for tok in re.findall(r"[a-z]{3,}", course_title.lower()) if tok not in _SMALL_TITLE_WORDS}
+        ln_tokens = {tok for tok in re.findall(r"[a-z]{3,}", s.lower()) if tok not in _SMALL_TITLE_WORDS}
+        if ln_tokens and ct_tokens and len(ln_tokens & ct_tokens) >= max(1, len(ln_tokens)):
+            return True
+    return False
+
+
+def _extract_heading_from_page_lines(
+    lines: list[str], course_code: str = "", course_title: str = ""
+) -> str:
+    """Pick the top 1-2 heading lines before the first bullet or body paragraph."""
+    collected: list[str] = []
+    for raw in lines[:12]:
+        ln = re.sub(r"\s+", " ", (raw or "").strip())
+        if not ln:
+            continue
+        if _BULLET_START_RE.match(ln):
+            if collected:
+                break
+            continue
+        if _is_boilerplate_heading_line(ln, course_code=course_code, course_title=course_title):
+            continue
+        if len(ln) > 75:
+            if collected:
+                break
+            continue
+        if not collected:
+            collected.append(ln)
+            if len(ln) >= 26 and not _DANGLING_CONNECTOR_RE.search(ln):
+                break
+        else:
+            prev = collected[-1]
+            if _DANGLING_CONNECTOR_RE.search(prev) or (prev.isupper() and ln.isupper() and len(prev) + len(ln) <= 60):
+                collected.append(ln)
+            break
+    heading = " ".join(collected).strip(" :-_.")
+    return _smart_title_case(heading)
+
+
+def _extract_pdf_page_heading(path: Path, course_code: str = "", course_title: str = "") -> str:
+    """Best-effort slide/chapter heading extraction from PDF pages 1-2 using optional pymupdf/pypdf."""
+    pages_lines: list[list[str]] = []
+    try:
+        import pymupdf  # type: ignore
+
+        with pymupdf.open(path) as doc:
+            for idx in range(min(2, len(doc))):
+                pages_lines.append(doc[idx].get_text("text").splitlines())
+    except Exception:
+        try:
+            from pypdf import PdfReader  # type: ignore
+
+            reader = PdfReader(str(path))
+            for idx in range(min(2, len(reader.pages))):
+                pages_lines.append((reader.pages[idx].extract_text() or "").splitlines())
+        except Exception:
+            return ""
+
+    if not pages_lines:
+        return ""
+    p1_heading = _extract_heading_from_page_lines(pages_lines[0], course_code=course_code, course_title=course_title)
+    p2_heading = (
+        _extract_heading_from_page_lines(pages_lines[1], course_code=course_code, course_title=course_title)
+        if len(pages_lines) > 1
+        else ""
+    )
+    # If Page 1 looks like a generic course cover (many cover slides repeat the course name),
+    # prefer Page 2's actual lecture heading when present.
+    if len(pages_lines) > 1 and p2_heading:
+        p1_non_empty = [ln.strip() for ln in pages_lines[0] if ln.strip()]
+        p1_is_cover = (
+            not p1_heading
+            or len(p1_non_empty) <= 5
+            or any(re.search(r"\b[A-Z]{2,5}\s*\d{3,5}\b", ln) for ln in p1_non_empty)
+        )
+        if p1_is_cover:
+            return p2_heading
+    return p1_heading or p2_heading
+
+
+def extract_pdf_outline(path: Path, max_entries: int = 20) -> list[tuple[int, str, int]]:
+    """Return deduplicated (level, title, page_num) bookmarks for long/chapter PDFs using optional pymupdf."""
+    if path.suffix.lower() != ".pdf" or not path.is_file():
+        return []
+    try:
+        import pymupdf  # type: ignore
+
+        with pymupdf.open(path) as doc:
+            if len(doc) < 15:
+                return []
+            raw_toc = doc.get_toc() or []
+    except Exception:
+        return []
+
+    seen: set[str] = set()
+    entries: list[tuple[int, str, int]] = []
+    for row in raw_toc:
+        if not isinstance(row, (list, tuple)) or len(row) < 3:
+            continue
+        lvl, raw_title, page_num = int(row[0]), str(row[1] or "").strip(), int(row[2])
+        if lvl > 2 or not raw_title or _COVER_BOILERPLATE_RE.search(raw_title):
+            continue
+        clean_title = _smart_title_case(raw_title)
+        key = clean_title.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        entries.append((lvl, clean_title, page_num))
+        if len(entries) >= max_entries:
+            break
+    return entries
+
+
+def _extract_pdf_title(path: Path, course_code: str = "", course_title: str = "") -> str:
+    """Scan PDF metadata /Title first, then fall back to Page 1/2 slide heading extraction."""
     raw = path.read_bytes()[:262144]
     match = re.search(rb"/Title\s*\(([^()\\]{1,200}(?:\\.[^()\\]{0,200})*)\)", raw)
-    if not match:
-        return ""
-    val = match.group(1)
-    if val.startswith(b"\xfe\xff"):
-        return val[2:].decode("utf-16-be", errors="ignore").strip()
-    decoded = val.decode("latin-1", errors="ignore")
-    decoded = decoded.replace(r"\(", "(").replace(r"\)", ")").replace(r"\\", "\\")
-    return decoded.strip()
+    if match:
+        val = match.group(1)
+        if val.startswith(b"\xfe\xff"):
+            meta_title = val[2:].decode("utf-16-be", errors="ignore").strip()
+        else:
+            decoded = val.decode("latin-1", errors="ignore")
+            meta_title = decoded.replace(r"\(", "(").replace(r"\)", ")").replace(r"\\", "\\").strip()
+        if (
+            meta_title
+            and not _GENERIC_PDF_META_RE.match(meta_title)
+            and not _is_boilerplate_heading_line(meta_title, course_code=course_code, course_title=course_title)
+            and meta_title.lower() != path.stem.lower()
+        ):
+            return _smart_title_case(meta_title)
+    return _extract_pdf_page_heading(path, course_code=course_code, course_title=course_title)
 
 
-def sniff_document_title(path: Path) -> str:
+def sniff_document_title(path: Path, course_code: str = "", course_title: str = "") -> str:
     """Extract an embedded document title from .docx, .pptx, or .pdf safely."""
     ext = path.suffix.lower()
     try:
@@ -581,7 +770,7 @@ def sniff_document_title(path: Path) -> str:
         if ext == ".pptx":
             return _extract_pptx_title(path)
         if ext == ".pdf":
-            return _extract_pdf_title(path)
+            return _extract_pdf_title(path, course_code=course_code, course_title=course_title)
     except Exception:
         return ""
     return ""
@@ -594,6 +783,8 @@ CLASSIFICATION_RULES: list[tuple[str, tuple[str, ...]]] = [
             r"\bsyllabus\b",
             r"\bcourse[\s_-]*outline\b",
             r"\bcourse[\s_-]*info(?:rmation)?\b",
+            r"\btable[\s_-]*of[\s_-]*contents\b",
+            r"\bcourse[\s_-]*calendar\b",
             r"\boffice[\s_-]*hours\b",
             r"\bgrading\b",
             r"\bschedule\b",
@@ -652,6 +843,16 @@ CLASSIFICATION_RULES: list[tuple[str, tuple[str, ...]]] = [
         "01-Lectures",
         (
             r"\blecture\b",
+            r"\blesson[\s_-]*\d*\b",
+            r"\bchalkboard\b",
+            r"\bworkboard\b",
+            r"\bwhiteboard\b",
+            r"\bblackboard\b",
+            r"\bin[\s_-]*class\b",
+            r"\bclass[\s_-]*notes?\b",
+            r"\bworked[\s_-]*example\b",
+            r"\bsolved[\s_-]*example\b",
+            r"\bhandout\b",
             r"\bslides\b",
             r"\bslide[\s_-]*deck\b",
             r"\blec[\s_-]*\d*\b",
@@ -671,12 +872,13 @@ CLASSIFICATION_RULES: list[tuple[str, tuple[str, ...]]] = [
             r"\bdatasheet\b",
             r"\bspecification\b",
             r"\bbibliography\b",
-            r"\bchapter\b",
         ),
     ),
     (
         "01-Lectures",
         (
+            r"\bchapter[\s_-]*\d+\b",
+            r"\bch[\s_-]*\d+\b",
             r"\bweek[\s_-]*\d+\b",
             r"\bmodule[\s_-]*\d+\b",
             r"\bunit[\s_-]*\d+\b",
@@ -684,7 +886,47 @@ CLASSIFICATION_RULES: list[tuple[str, tuple[str, ...]]] = [
             r"\bclass[\s_-]*\d+\b",
         ),
     ),
+    (
+        "04-Readings-References",
+        (
+            r"\bchapter\b",
+        ),
+    ),
+    (
+        "02-Tutorials-Labs",
+        (
+            r"\bprogramming\b",
+            r"\bvba\b",
+            r"\bscript\b",
+            r"\bdataset\b",
+            r"\bsimulation\b",
+            r"\bexercise\b",
+            r"\bexample[\s_-]*\d*\b",
+            r"\btemplate\b",
+            r"\bstarter\b",
+        ),
+    ),
 ]
+
+_EXTENSION_CATEGORY_FALLBACK: dict[str, str] = {
+    ".pptx": "01-Lectures",
+    ".ppt": "01-Lectures",
+    ".key": "01-Lectures",
+    ".bas": "02-Tutorials-Labs",
+    ".oxt": "02-Tutorials-Labs",
+    ".py": "02-Tutorials-Labs",
+    ".m": "02-Tutorials-Labs",
+    ".ipynb": "02-Tutorials-Labs",
+    ".gsz": "02-Tutorials-Labs",
+    ".dxf": "02-Tutorials-Labs",
+    ".dwg": "02-Tutorials-Labs",
+    ".csv": "02-Tutorials-Labs",
+    ".tsv": "02-Tutorials-Labs",
+    ".dat": "02-Tutorials-Labs",
+    ".mat": "02-Tutorials-Labs",
+    ".r": "02-Tutorials-Labs",
+    ".sql": "02-Tutorials-Labs",
+}
 
 
 def classify_material(
@@ -698,12 +940,103 @@ def classify_material(
     combined = " | ".join(
         part for part in (topic_title, extracted_doc_title, stem_words, module_title) if part
     ).lower()
-    combined = re.sub(r"[_-]+", " ", combined)
+    combined = re.sub(r"[._-]+", " ", combined)
     for category, patterns in CLASSIFICATION_RULES:
         for pat in patterns:
             if re.search(pat, combined):
                 return category
+    ext = Path(original_filename).suffix.lower() if original_filename else ""
+    if ext in _EXTENSION_CATEGORY_FALLBACK:
+        return _EXTENSION_CATEGORY_FALLBACK[ext]
     return "99-Unsorted"
+
+
+_ISO_DATE_RE = re.compile(r"\b((?:19|20)\d{2})[\s._-](0?[1-9]|1[0-2])[\s._-](0?[1-9]|[12]\d|3[01])\b")
+_CHAPTER_NUM_RE = re.compile(r"\b(?:chapter|ch)[\s._-]*0*(\d{1,2})\b", flags=re.IGNORECASE)
+_YEAR_RE = re.compile(r"\b((?:19|20)\d{2})\b")
+_COMPANION_KEYWORD_RE = re.compile(
+    r"\b(?:chalkboard|workboard|whiteboard|blackboard|worked[\s._-]*example|solved[\s._-]*example|"
+    r"example[\s._-]*\d*|solution|dataset|programming|vba|script|template|starter|handout)\b",
+    flags=re.IGNORECASE,
+)
+_ANCHOR_DECK_EXTS = {".pdf", ".pptx", ".ppt", ".key", ".docx"}
+
+
+def _extract_chapter_number(
+    topic_title: str, extracted_doc_title: str, original_filename: str, module_title: str
+) -> int | None:
+    for candidate in (topic_title, original_filename, extracted_doc_title, module_title):
+        norm = re.sub(r"[._-]+", " ", candidate or "")
+        m = _CHAPTER_NUM_RE.search(norm)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def _is_lecture_or_chapter_anchor(
+    category: str,
+    topic_title: str,
+    extracted_doc_title: str,
+    original_filename: str,
+    module_title: str,
+) -> str | None:
+    """Return anchor tag like 'L04' or 'CH03' if this file is a primary lecture/chapter deck."""
+    if category != "01-Lectures":
+        return None
+    ext = Path(original_filename).suffix.lower() if original_filename else ""
+    if ext not in _ANCHOR_DECK_EXTS:
+        return None
+    combined = f"{topic_title} {original_filename}".lower()
+    if _COMPANION_KEYWORD_RE.search(combined):
+        return None
+    ch_num = _extract_chapter_number(topic_title, extracted_doc_title, original_filename, module_title)
+    if ch_num is not None:
+        return f"CH{ch_num:02d}"
+    lec_num = _extract_sequence_number(category, topic_title, extracted_doc_title, original_filename, module_title)
+    if lec_num is not None:
+        return f"L{lec_num:02d}"
+    return None
+
+
+def _is_companion_candidate(
+    category: str,
+    topic_title: str,
+    extracted_doc_title: str,
+    original_filename: str,
+    module_title: str,
+) -> bool:
+    """Return True if this file should sub-attach under the active lecture/chapter anchor."""
+    if category not in {"01-Lectures", "02-Tutorials-Labs"}:
+        return False
+    # Never hijack explicitly numbered tutorials/labs/lectures/chapters
+    if _is_lecture_or_chapter_anchor(category, topic_title, extracted_doc_title, original_filename, module_title):
+        return False
+    combined = re.sub(r"[._-]+", " ", f"{topic_title} {original_filename}").lower()
+    if re.search(r"\b(?:tutorial|tut|lab(?:oratory)?|workshop)\s*0*\d+\b", combined):
+        return False
+    if category == "01-Lectures":
+        return True
+    # In 02-Tutorials-Labs, attach unnumbered code/model/dataset/example files when inside a lecture sequence
+    ext = Path(original_filename).suffix.lower() if original_filename else ""
+    return bool(_COMPANION_KEYWORD_RE.search(combined) or ext in _EXTENSION_CATEGORY_FALLBACK)
+
+
+def _companion_stem_key(original_filename: str, topic_title: str) -> str:
+    """Normalize a companion stem so .ods/.xlsx or .csv/.dxf/.gsz pairs share one sub-number."""
+    raw = Path(original_filename).stem if original_filename else topic_title
+    raw = re.sub(r"^[A-Za-z]{2,5}[\s._-]*\d{3,5}[A-Za-z]?[\s._-]+", "", raw).strip()
+    return re.sub(r"[^a-z0-9]+", "", raw.lower())
+
+
+def _is_generic_or_cryptic_title(cleaned_title: str) -> bool:
+    """Return True if the stripped filename/topic title is just a year, code, or ALL-CAPS abbreviation (e.g. FDM)."""
+    s = re.sub(r"\b(?:19|20)\d{2}\b", "", cleaned_title or "")
+    s = re.sub(r"[^A-Za-z0-9]+", " ", s).strip()
+    if not s or s.isdigit():
+        return True
+    if " " not in s and len(s) <= 5 and s.isupper():
+        return True
+    return False
 
 
 def _extract_sequence_number(
@@ -716,7 +1049,7 @@ def _extract_sequence_number(
     """Extract a category-relevant number (e.g. Lecture 3 -> 3, Tutorial 5 -> 5)."""
     prefix = CATEGORY_PREFIX.get(category, "U")
     specific_patterns: dict[str, list[str]] = {
-        "L": [r"\b(?:lecture|lec|l|week|module|session)\s*0*(\d{1,3})\b"],
+        "L": [r"\b(?:lecture|lesson|lec|l|week|module|session|chapter|ch)\s*0*(\d{1,3})\b"],
         "T": [r"\b(?:tutorial|tut|lab|t|workshop)\s*0*(\d{1,3})\b"],
         "A": [r"\b(?:assignment|homework|hw|pset|project|a)\s*0*(\d{1,3})\b"],
         "R": [r"\b(?:reading|chapter|ch|r)\s*0*(\d{1,3})\b"],
@@ -724,12 +1057,16 @@ def _extract_sequence_number(
         "INFO": [r"\b(?:info)\s*0*(\d{1,3})\b"],
     }
     for candidate in (topic_title, original_filename, extracted_doc_title, module_title):
-        norm = re.sub(r"[_-]+", " ", candidate or "")
+        norm = re.sub(r"[._-]+", " ", candidate or "")
         for pat in specific_patterns.get(prefix, []):
             m = re.search(pat, norm, flags=re.IGNORECASE)
             if m:
                 return int(m.group(1))
-    m_num = re.search(r"\b0*(\d{1,2})\b", re.sub(r"[_-]+", " ", topic_title))
+    # Strip ISO dates, 4-digit years, and course codes before fallback number extraction
+    scrubbed = _ISO_DATE_RE.sub(" ", topic_title or "")
+    scrubbed = re.sub(r"\b[A-Za-z]{2,5}[\s._-]*\d{3,5}[A-Za-z]?\b", " ", scrubbed)
+    scrubbed = re.sub(r"\b(?:19|20)\d{2}\b", " ", scrubbed)
+    m_num = re.search(r"\b0*(\d{1,2})\b", re.sub(r"[._-]+", " ", scrubbed))
     if m_num:
         return int(m_num.group(1))
     return None
@@ -741,33 +1078,87 @@ def build_clean_filename(
     extracted_doc_title: str,
     original_filename: str,
     module_title: str,
+    *,
+    parent_anchor: str = "",
+    sub_index: int | None = None,
 ) -> str:
-    """Build a deterministic prefixed Windows-safe filename like L03_Topic-Name.pdf."""
+    """Build a deterministic prefixed Windows-safe filename like L04_Finite-Difference-Method-2025.pdf."""
     prefix = CATEGORY_PREFIX.get(category, "U")
     ext = Path(original_filename).suffix.lower() or ""
     ext = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "", ext)
-    num = _extract_sequence_number(
-        category, topic_title, extracted_doc_title, original_filename, module_title
-    )
 
-    base_title = topic_title.strip() or extracted_doc_title.strip() or Path(original_filename).stem
+    is_chapter = False
+    num: int | None = None
+    if not parent_anchor:
+        if category == "01-Lectures":
+            ch_num = _extract_chapter_number(topic_title, extracted_doc_title, original_filename, module_title)
+            if ch_num is not None:
+                is_chapter = True
+                num = ch_num
+        if num is None:
+            num = _extract_sequence_number(
+                category, topic_title, extracted_doc_title, original_filename, module_title
+            )
+
+    raw_base = topic_title.strip() or extracted_doc_title.strip() or Path(original_filename).stem
+    base_title = raw_base
+
+    # Detect ISO date (e.g. 2026-09-23)
+    iso_date_tag = ""
+    dm = _ISO_DATE_RE.search(base_title) or _ISO_DATE_RE.search(original_filename or "")
+    if dm:
+        iso_date_tag = f"{dm.group(1)}-{int(dm.group(2)):02d}-{int(dm.group(3)):02d}"
+        base_title = _ISO_DATE_RE.sub(" ", base_title)
+
+    # Preserve standalone 4-digit year (e.g. 2025) if we upgrade a cryptic title to extracted_doc_title
+    year_match = _YEAR_RE.search(re.sub(r"[._-]+", " ", raw_base)) or _YEAR_RE.search(
+        re.sub(r"[._-]+", " ", original_filename or "")
+    )
+    year_tag = year_match.group(1) if (year_match and not iso_date_tag) else ""
+
+    # Strip redundant leading course code (e.g. "ENG2040.Chalkboard" -> "Chalkboard") when other words remain
+    no_code = re.sub(r"^[A-Za-z]{2,5}[\s._-]*\d{3,5}[A-Za-z]?[\s._-]+", "", base_title).strip()
+    if no_code:
+        base_title = no_code
+
+    # Replace internal dots with spaces so "ENG2040.Chalkboard.2026-09-23" becomes clean hyphenated words
+    base_title = re.sub(r"\.+", " ", base_title).strip()
+
     # Strip redundant leading category label + number without eating normal words like Activity or AI
     cleaned_title = re.sub(
-        r"^(?:(?:lecture|lec|tutorial|tut|lab|assignment|homework|hw|reading|review|week|module)\b"
-        r"|(?:l|t|a|r|rev)(?=\s*\d|\s*[:\-_.]))"
-        r"(?:\s*0*\d{1,3})?\s*[:\-_.\s]*",
+        r"^(?:(?:lecture|lesson|lec|chapter|ch|tutorial|tut|lab|assignment|homework|hw|reading|review|week|module)(?=$|[\s._:\-\d])"
+        r"|(?:l|t|a|r|rev)(?=[\s._-]*\d|[\s._-]*[:\-_.]))"
+        r"(?:[\s._-]*0*\d{1,3})?[\s:.\-_]*",
         "",
         base_title,
         flags=re.IGNORECASE,
     ).strip()
+
+    # Upgrade cryptic/generic titles (like "Lesson_02_2025" or "Lesson_04_FDM.2025") with the inside-file title
+    if extracted_doc_title.strip() and not parent_anchor and _is_generic_or_cryptic_title(cleaned_title):
+        doc_clean = re.sub(r"\.+", " ", extracted_doc_title.strip()).strip()
+        if year_tag and year_tag not in doc_clean:
+            cleaned_title = f"{doc_clean} {year_tag}"
+        else:
+            cleaned_title = doc_clean
+
     if not cleaned_title:
         cleaned_title = base_title
 
-    stem_slug = sanitize_windows_segment(cleaned_title, fallback="material")
-    if num is not None:
+    if parent_anchor and sub_index is not None:
+        tag = f"{parent_anchor}-{sub_index}"
+        if iso_date_tag and iso_date_tag not in cleaned_title:
+            cleaned_title = f"{cleaned_title} {iso_date_tag}"
+    elif is_chapter and num is not None:
+        tag = f"CH{num:02d}"
+    elif num is not None:
         tag = f"{prefix}{num:02d}"
+    elif iso_date_tag:
+        tag = f"{prefix}_{iso_date_tag}"
     else:
         tag = prefix
+
+    stem_slug = sanitize_windows_segment(cleaned_title, fallback="material")
     return sanitize_windows_filename(f"{tag}_{stem_slug}{ext}")
 
 
@@ -915,6 +1306,14 @@ def generate_course_index_and_summaries(course_dir: Path, config: dict[str, Any]
             link_part = f" -> [{lp}](../../{lp})" if lp else f" ({st})"
             sum_lines.append(f"- **{t_title}** [{st}]{link_part}")
             index_lines.append(f"- **{t_title}** (`{st}`){f' -> `{lp}`' if lp else ''}")
+
+            if st == "downloaded" and lp and lp.lower().endswith(".pdf") and (course_dir / lp).is_file():
+                outline = extract_pdf_outline(course_dir / lp, max_entries=16)
+                if outline:
+                    for lvl, sec_title, page_num in outline:
+                        indent = "  " if lvl <= 1 else "    "
+                        index_lines.append(f"{indent}- p.{page_num}: {sec_title}")
+                        sum_lines.append(f"{indent}- p.{page_num}: {sec_title}")
 
             if st == "extracted_html" and lp and (course_dir / lp).is_file():
                 raw_md = (course_dir / lp).read_text(encoding="utf-8", errors="replace")
@@ -1075,10 +1474,43 @@ def _ingest_html_item(
     return record, changed, rel_path
 
 
+def _parse_brightspace_toc_html_order(from_dir: Path) -> list[str]:
+    """Extract ordered relative hrefs from Brightspace's exported Table of Contents.html."""
+    toc_html = next(
+        (p for p in from_dir.rglob("*.html") if p.name.lower() == "table of contents.html"),
+        None,
+    )
+    if toc_html is None:
+        return []
+    try:
+        raw = toc_html.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    order: list[str] = []
+    for m in re.finditer(r'href\s*=\s*["\']([^"\']+)["\']', raw, flags=re.IGNORECASE):
+        href = unquote(m.group(1)).strip()
+        if not href or href.startswith(("http://", "https://", "mailto:", "#")):
+            continue
+        order.append(href.replace("\\", "/").lstrip("./"))
+    return order
+
+
 def _synthesize_toc_from_dir(from_dir: Path) -> dict[str, Any]:
     """Build a synthetic D2L-style TOC structure from an unzipped TOC directory."""
+    html_order = _parse_brightspace_toc_html_order(from_dir)
+    order_rank = {href.lower(): idx for idx, href in enumerate(html_order)}
+
+    def _sort_key(item: Path) -> tuple[int, int, str]:
+        rel_posix = item.relative_to(from_dir).as_posix().lower()
+        name_low = item.name.lower()
+        if rel_posix in order_rank:
+            return (0, order_rank[rel_posix], rel_posix)
+        if name_low in order_rank:
+            return (0, order_rank[name_low], rel_posix)
+        return (1, 0, rel_posix)
+
     modules_map: dict[str, list[dict[str, Any]]] = {}
-    for p in sorted(from_dir.rglob("*"), key=lambda item: item.relative_to(from_dir).as_posix().lower()):
+    for p in sorted(from_dir.rglob("*"), key=_sort_key):
         if not p.is_file():
             continue
         rel = p.relative_to(from_dir)
@@ -1152,6 +1584,10 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         "screen1_videos_bookmarked": 0,
         "screen2_integrity_failures": 0,
     }
+    course_code_cfg = str(config.get("course_code") or course_dir.name)
+    course_title_cfg = str(config.get("course_title") or "")
+    active_anchor_by_mod: dict[str, str] = {}
+    anchor_sub_map: dict[tuple[str, str], dict[str, int]] = {}
 
     for topic in topics:
         tid = topic["topic_id"]
@@ -1270,9 +1706,39 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                     continue
 
             sha = compute_sha256_file(matched_dl)
-            doc_title = sniff_document_title(matched_dl)
+            doc_title = sniff_document_title(
+                matched_dl, course_code=course_code_cfg, course_title=course_title_cfg
+            )
             default_cat = classify_material(mod_path, topic["title"], doc_title, matched_dl.name)
-            clean_name = build_clean_filename(default_cat, topic["title"], doc_title, matched_dl.name, mod_title)
+            anchor_tag = _is_lecture_or_chapter_anchor(
+                default_cat, topic["title"], doc_title, matched_dl.name, mod_title
+            )
+            parent_anchor = ""
+            sub_idx: int | None = None
+            if anchor_tag:
+                active_anchor_by_mod[mod_path] = anchor_tag
+                anchor_sub_map.setdefault((mod_path, anchor_tag), {})
+            elif (
+                mod_path in active_anchor_by_mod
+                and _is_companion_candidate(default_cat, topic["title"], doc_title, matched_dl.name, mod_title)
+            ):
+                parent_anchor = active_anchor_by_mod[mod_path]
+                default_cat = "01-Lectures"
+                stem_map = anchor_sub_map.setdefault((mod_path, parent_anchor), {})
+                stem_key = _companion_stem_key(matched_dl.name, topic["title"]) or matched_dl.name.lower()
+                if stem_key not in stem_map:
+                    stem_map[stem_key] = len(stem_map) + 1
+                sub_idx = stem_map[stem_key]
+
+            clean_name = build_clean_filename(
+                default_cat,
+                topic["title"],
+                doc_title,
+                matched_dl.name,
+                mod_title,
+                parent_anchor=parent_anchor,
+                sub_index=sub_idx,
+            )
             rel_path, dest_path, cat = _resolve_target_path(
                 course_dir, prev, sha, course_dir / "sources" / default_cat, clean_name, reserved_paths, tid, default_cat
             )
@@ -3402,6 +3868,8 @@ def cmd_sync(args: argparse.Namespace) -> int:
             parts = [p for p in raw_name.split("/") if p]
             if raw_name.startswith("/") or ".." in parts or (parts and ":" in parts[0]):
                 raise ValueError(f"Unsafe zip entry path: {member.filename}")
+            if stat.S_ISLNK((member.external_attr >> 16) & 0o170000):
+                raise ValueError(f"Unsafe zip symlink entry: {member.filename}")
             target = (extract_root / raw_name).resolve()
             if not target.is_relative_to(extract_root):
                 raise ValueError(f"Zip entry escapes extract_dir: {member.filename}")
@@ -3629,6 +4097,32 @@ def cmd_setup_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_extensions(args: argparse.Namespace) -> int:
+    sub_argv = [args.ext_cmd]
+    if args.ext_cmd == "list":
+        if args.course_dir:
+            sub_argv.extend(["--course-dir", args.course_dir])
+        if getattr(args, "json", False):
+            sub_argv.append("--json")
+    elif args.ext_cmd == "validate":
+        sub_argv.append(args.path)
+        if getattr(args, "json", False):
+            sub_argv.append("--json")
+    elif args.ext_cmd == "validate-all":
+        if getattr(args, "json", False):
+            sub_argv.append("--json")
+    elif args.ext_cmd in ("enable", "disable"):
+        sub_argv.append(args.ext_id)
+        if args.course_dir:
+            sub_argv.extend(["--course-dir", args.course_dir])
+    elif args.ext_cmd == "run":
+        sub_argv.extend([args.ext_id, args.cmd_name])
+        fwd = list(args.args or [])
+        if fwd:
+            sub_argv.extend(["--", *fwd])
+    return extension_registry.main(sub_argv)
+
+
 def build_parser() -> argparse.ArgumentParser:
     style_parent = argparse.ArgumentParser(add_help=False)
     style_parent.add_argument("--style", default=argparse.SUPPRESS, choices=sorted(ui_style.PRESETS), help="Style preset override.")
@@ -3853,6 +4347,27 @@ def build_parser() -> argparse.ArgumentParser:
     sp_preset.add_argument("--workspace", action="store_true", help="Target workspace .brightspace-sync/style.json.")
     sp_preset.add_argument("--workspace-dir", default="", help="Optional workspace directory.")
 
+    p_ext = sub.add_parser("extensions", help="Manage declarative BSS extensions.")
+    ext_sub = p_ext.add_subparsers(dest="ext_cmd", required=True)
+    p_elist = ext_sub.add_parser("list", help="List discovered extensions.")
+    p_elist.add_argument("--course-dir", default="", help="Optional course directory for overrides.")
+    p_elist.add_argument("--json", action="store_true", help="Emit JSON output.")
+    p_eval = ext_sub.add_parser("validate", help="Validate an extension directory.")
+    p_eval.add_argument("path", help="Path to extension directory.")
+    p_eval.add_argument("--json", action="store_true", help="Emit JSON output.")
+    p_evall = ext_sub.add_parser("validate-all", help="Validate all discovered extensions.")
+    p_evall.add_argument("--json", action="store_true", help="Emit JSON output.")
+    p_een = ext_sub.add_parser("enable", help="Enable an extension by id.")
+    p_een.add_argument("ext_id", help="Extension id.")
+    p_een.add_argument("--course-dir", default="", help="Optional course directory override.")
+    p_edis = ext_sub.add_parser("disable", help="Disable an extension by id.")
+    p_edis.add_argument("ext_id", help="Extension id.")
+    p_edis.add_argument("--course-dir", default="", help="Optional course directory override.")
+    p_erun = ext_sub.add_parser("run", help="Run a CLI command declared by an enabled extension.")
+    p_erun.add_argument("ext_id", help="Extension id.")
+    p_erun.add_argument("cmd_name", help="Declared CLI command name.")
+    p_erun.add_argument("args", nargs=argparse.REMAINDER, help="Arguments forwarded after --.")
+
     return parser
 
 
@@ -3886,6 +4401,7 @@ def main(argv: list[str] | None = None) -> int:
         "sync": cmd_sync,
         "setup-check": cmd_setup_check,
         "style": cmd_style,
+        "extensions": cmd_extensions,
     }
     handler = handlers.get(args.command)
     return handler(args) if handler else 1

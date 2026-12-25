@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "id": "dev-pipeline",
+  "name": "Dev Pipeline & Gemini Handoff",
+  "version": "0.7.5",
+  "description": "Optional dev-pipeline sync CLI, Gemini prompt-refinement handoff packager, skills, and global sync templates spun out from core Brightspace Study Sync.",
+  "category": "dev",
+  "tier": "dev_optional",
+  "default_enabled": false,
+  "requires": {
+    "python": ">=3.10",
+    "core_scripts": [
+      "scripts/course_sync.py",
+      "scripts/workspace_detect.py"
+    ],
+    "optional_cli": [
+      "gdrive",
+      "git"
+    ]
+  },
+  "workspace_contract": {
+    "respects_strictness": true,
+    "notebooklm_isolated": true,
+    "uses_sync_staging": true
+  },
+  "cli_commands": [
+    {
+      "name": "pipeline-sync",
+      "script": "scripts/pipeline_sync.py",
+      "description": "Bind Dev Pipeline Docs/Sheets, inspect sync state offline, pull Part A deltas, and manage .sync_staging handoffs."
+    },
+    {
+      "name": "gemini-refine",
+      "script": "scripts/gemini_refine.py",
+      "description": "Package Gemini Web prompt-refinement handoff packets and record sanitized responses."
+    }
+  ],
+  "skills": [
+    "skills/gemini-sync",
+    "skills/gemini-refine",
+    "skills/pipeline-sync"
+  ],
+  "templates": [
+    "templates/global_sync_public",
+    "templates/gemini_skills"
+  ]
+}

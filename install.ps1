@@ -382,10 +382,26 @@ if ($resolvedTarget -in @("claude", "both")) {
     # Copy unified root skills + Claude-native skills + agents
     $skillsDst = Join-Path $claudeUserDir "skills"
     New-Item -ItemType Directory -Force -Path $skillsDst | Out-Null
-    foreach ($skillBase in @(
-        (Join-Path $ClaudePluginDir "skills"),
-        (Join-Path $ClaudePluginDir "extensions\claude-code\skills")
-    )) {
+    $skillBases = New-Object System.Collections.Generic.List[string]
+    $skillBases.Add((Join-Path $ClaudePluginDir "skills"))
+    $extRootDir = Join-Path $ClaudePluginDir "extensions"
+    if (Test-Path -LiteralPath $extRootDir) {
+        Get-ChildItem -LiteralPath $extRootDir -Directory | Where-Object { -not $_.Name.StartsWith("_") } | ForEach-Object {
+            $extManifest = Join-Path $_.FullName "extension.json"
+            $extSkills = Join-Path $_.FullName "skills"
+            if (Test-Path -LiteralPath $extSkills) {
+                $includeExt = $true
+                if (Test-Path -LiteralPath $extManifest) {
+                    try {
+                        $m = Get-Content -LiteralPath $extManifest -Raw -Encoding UTF8 | ConvertFrom-Json
+                        if ($null -ne $m.default_enabled -and $m.default_enabled -eq $false) { $includeExt = $false }
+                    } catch {}
+                }
+                if ($includeExt) { $skillBases.Add($extSkills) }
+            }
+        }
+    }
+    foreach ($skillBase in $skillBases) {
         if (Test-Path -LiteralPath $skillBase) {
             Get-ChildItem -LiteralPath $skillBase -Directory | ForEach-Object {
                 $targetSkill = Join-Path $skillsDst $_.Name

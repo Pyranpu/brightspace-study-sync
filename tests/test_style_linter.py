@@ -80,6 +80,92 @@ class StyleLinterTests(unittest.TestCase):
         self.assertIn("game-changer", matches)
         self.assertIn("robust solution", matches)
 
+    def test_latex_comments_and_escaped_percent(self) -> None:
+        tex = (
+            "% delve into this tapestry \u2014 pure comment ignored\n"
+            "The model retained 50\\% accuracy during testing. % holistic ignored\n"
+            "Line break follows\\\\% pivotal comment ignored\n"
+            "After 75\\% saturation we must delve deeper. % ignored trailing\n"
+        )
+        res = style_linter.lint_style(tex, source_name="comments.tex")
+        self.assertEqual(res["findings_count"], 1)
+        self.assertEqual(res["findings"][0]["rule"], "banned_phrase")
+        self.assertEqual(res["findings"][0]["match"], "delve")
+        self.assertEqual(res["findings"][0]["line"], 4)
+
+    def test_commented_begin_env_does_not_swallow_following_prose(self) -> None:
+        tex = (
+            "% \\begin{equation}\n"
+            "This line has a pivotal claim in real prose.\n"
+        )
+        res = style_linter.lint_style(tex)
+        self.assertEqual(res["findings_count"], 1)
+        self.assertEqual(res["findings"][0]["line"], 2)
+        self.assertEqual(res["findings"][0]["match"], "pivotal")
+
+    def test_latex_citations_refs_labels_no_false_positives(self) -> None:
+        tex = (
+            "Shear strength drops as pore pressure rises \\cite{delve2021} "
+            "and \\citep[p.~12]{tapestry2022} plus \\citet[see][Ch.~2]{pivotal2023}. "
+            "See \\ref{fig:holistic\u2014realm}, \\eqref{eq:synergistic}, "
+            "\\label{sec:nuanced}, and \\pageref{tab:paramount\u2013test}.\n"
+        )
+        res = style_linter.lint_style(tex)
+        self.assertEqual(res["style_score"], 100)
+        self.assertEqual(res["findings_count"], 0)
+
+    def test_latex_skipped_environments_and_exact_line_numbers(self) -> None:
+        tex = (
+            "\\documentclass{article}\n"
+            "\\begin{document}\n"
+            "\\begin{equation}\n"
+            "  \\text{delve} = \\text{pivotal} \\label{eq:tapestry}\n"
+            "\\end{equation}\n"
+            "\\begin{equation*}\n"
+            "  a = b \\text{ \u2014 holistic }\n"
+            "\\end{equation*}\n"
+            "\\begin{align}\n"
+            "  x &= y \\quad \\text{synergistic}\n"
+            "\\end{align}\n"
+            "\\begin{align*}\n"
+            "  u &= v \\quad \\text{multifaceted}\n"
+            "\\end{align*}\n"
+            "\\begin{verbatim}\n"
+            "\\end{equation}\n"
+            "delve into this tapestry \u2014 verbatim code\n"
+            "\\end{verbatim}\n"
+            "\\begin{lstlisting}\n"
+            "// leverage paramount realm\n"
+            "\\end{lstlisting}\n"
+            "\\begin{tikzpicture}\n"
+            "  \\node {nuanced testament};\n"
+            "\\end{tikzpicture}\n"
+            "Inline \\begin{equation} delve \u2014 tapestry \\end{equation} remains a clean sentence.\n"
+            "Real prose flags pivotal on this line.\n"
+            "\\end{document}\n"
+        )
+        res = style_linter.lint_style(tex, source_name="paper.tex")
+        self.assertEqual(res["findings_count"], 1)
+        finding = res["findings"][0]
+        self.assertEqual(finding["line"], 26)
+        self.assertEqual(finding["rule"], "banned_phrase")
+        self.assertEqual(finding["match"], "pivotal")
+        self.assertIn("Line 26", res["style_fix_prompt"])
+        self.assertEqual(res["stats"]["sentence_count"], 2)
+
+    def test_latex_inline_formatting_unwraps_for_true_positives(self) -> None:
+        tex = (
+            "\\textbf{Effective stress controls shear strength in clay.}\n"
+            "Use \\textit{direct} and \\emph{plain} \\underline{academic prose}.\n"
+            "Here is \\textbf{a \\emph{pivotal} finding} with \\underline{delve}.\n"
+        )
+        res = style_linter.lint_style(tex, source_name="formatted.tex")
+        self.assertEqual(res["findings_count"], 2)
+        matches = {(f["line"], f["match"]) for f in res["findings"]}
+        self.assertEqual(matches, {(3, "pivotal"), (3, "delve")})
+        self.assertEqual(res["stats"]["sentence_count"], 3)
+        self.assertIn("\\textbf{a \\emph{pivotal} finding}", res["findings"][0]["quote"])
+
     def test_compile_verify_tex_returns_additive_style_fields(self) -> None:
         tex_file = self.tmp / "sheet.tex"
         tex_file.write_text(

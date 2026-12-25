@@ -137,6 +137,29 @@
         <input id="nlm-url" type="url" placeholder="https://notebooklm.google.com/notebook/..." aria-label="NotebookLM URL">
         <button id="save-settings-btn" class="btn btn-secondary btn-sm" type="button">Save</button>
       </div>
+      <div id="extension-bridge-row" class="extension-bridge-row hidden">
+        <div class="extension-bridge-top">
+          <div class="extension-row-meta">
+            <div class="extension-row-title-line">
+              <span class="extension-row-name">Chrome Extension Bridge</span>
+              <span id="extension-bridge-status" class="sync-tag ok">Ready</span>
+            </div>
+            <span id="extension-bridge-hint" class="extension-row-desc">Pair on 127.0.0.1:9495</span>
+          </div>
+          <button id="copy-pair-code-btn" class="btn btn-secondary btn-sm" type="button">Copy Pair Code</button>
+        </div>
+        <div id="extension-pair-code-fallback" class="extension-pair-code-fallback hidden">
+          <input id="extension-pair-code-input" type="text" readonly aria-label="Chrome Extension Pair Code">
+          <span class="extension-row-desc">Press Ctrl+C to copy</span>
+        </div>
+      </div>
+      <div id="extensions-manager" class="extensions-manager">
+        <div class="section-head">
+          <span class="field-label">Extensions</span>
+          <span id="extensions-count" class="sync-tag">0 active</span>
+        </div>
+        <div id="extensions-list" class="extensions-list"></div>
+      </div>
       <div class="settings-links">
         <button id="open-index-btn" class="btn btn-ghost btn-sm" type="button">Course Index</button>
         <button id="instructions-btn" class="btn btn-ghost btn-sm" type="button">Custom Instructions</button>
@@ -444,10 +467,18 @@
                   <span id="style-score-badge" class="sync-tag ok">Ready</span>
                 </div>
                 <p id="style-match-readout" class="style-readout">Drop a .md or .tex file to run transparent style checks.</p>
+                <details id="style-findings-details" class="style-findings-details hidden">
+                  <summary id="style-findings-summary">View flagged lines</summary>
+                  <ul id="style-findings-list" class="style-findings-list"></ul>
+                </details>
                 <div class="style-actions">
                   <button id="copy-style-fix-btn" class="btn btn-ghost btn-sm hidden" type="button">Copy Style-Fix Prompt</button>
                 </div>
               </div>
+            </div>
+            <div id="extension-cards-wrap" class="extension-cards-wrap hidden">
+              <span class="section-eyebrow">INSTALLED EXTENSIONS</span>
+              <div id="extension-cards-grid" class="extension-cards-grid"></div>
             </div>
           </details>
         </div>

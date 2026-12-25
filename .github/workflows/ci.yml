@@ -39,6 +39,12 @@ jobs:
       - name: Run Python unittest suite
         run: python -m unittest discover -s tests -v
 
+      - name: Validate bundled extensions and run extension tests
+        run: |
+          python scripts/extension_registry.py validate-all
+          python scripts/extension_registry.py validate extensions/_template
+          python -c "import glob, subprocess, sys; codes = [subprocess.call([sys.executable, '-m', 'unittest', 'discover', '-s', d, '-v']) for d in sorted(glob.glob('extensions/*/tests'))]; sys.exit(1 if any(codes) else 0)"
+
       - name: Check shell scripts syntax (POSIX)
         if: runner.os != 'Windows'
         run: |

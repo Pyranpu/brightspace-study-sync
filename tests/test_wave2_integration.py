@@ -256,7 +256,7 @@ class Wave2IntegrationTests(unittest.TestCase):
             wdir.mkdir(parents=True)
             code, out = _run_cli(
                 gemini_refine.main,
-                ["gemini-sync", "--workspace", str(wdir), "--note", "Refine week 3 study notes"],
+                ["gemini-sync", "--workspace", str(wdir), "--allow-outside-workspace", "--note", "Refine week 3 study notes"],
             )
             self.assertEqual(code, 0)
             data = json.loads(out)

@@ -1,0 +1,120 @@
+/* BSS_Atomic_v1 - MIT-clean card styling for Desktop Anki and Onigiri (1011095603) */
+
+.card {
+  --bss-text: #1c1e21;
+  --bss-muted: #5c6470;
+  --bss-border: rgba(128, 134, 145, 0.32);
+  --bss-accent: #2b6cb0;
+
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 18px;
+  line-height: 1.55;
+  text-align: left;
+  color: var(--bss-text);
+  background: transparent;
+  margin: 0 auto;
+  padding: 20px 18px;
+  max-width: 720px;
+}
+
+.card.nightMode,
+.night-mode,
+.night-mode .card {
+  --bss-text: #eef1f5;
+  --bss-muted: #a8b0bc;
+  --bss-border: rgba(200, 208, 220, 0.25);
+  --bss-accent: #7cb3f0;
+
+  color: var(--bss-text);
+  background: transparent;
+}
+
+.bss-card,
+.bss-front-card,
+.bss-back-card,
+.bss-section,
+.bss-explanation,
+.bss-source,
+.bss-tags-row {
+  background: transparent;
+}
+
+.bss-tags-row {
+  margin-bottom: 12px;
+}
+
+.bss-tag-pill {
+  display: inline-block;
+  padding: 2px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--bss-muted);
+  background: transparent;
+  border: 1px solid var(--bss-border);
+  border-radius: 999px;
+}
+
+.bss-front {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--bss-text);
+  background: transparent;
+}
+
+hr#answer {
+  border: 0;
+  border-top: 1px solid var(--bss-border);
+  margin: 18px 0;
+  background: transparent;
+}
+
+.bss-back {
+  font-size: 18px;
+  line-height: 1.55;
+  color: var(--bss-text);
+  background: transparent;
+}
+
+.bss-section {
+  margin-top: 16px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--bss-accent);
+  border-top: 1px solid var(--bss-border);
+  border-right: 1px solid var(--bss-border);
+  border-bottom: 1px solid var(--bss-border);
+  border-radius: 4px;
+  background: transparent;
+}
+
+.bss-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--bss-accent);
+  margin-bottom: 4px;
+  background: transparent;
+}
+
+.bss-body {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--bss-text);
+  background: transparent;
+}
+
+.bss-source .bss-label {
+  color: var(--bss-muted);
+}
+
+.bss-source .bss-body {
+  font-size: 13px;
+  color: var(--bss-muted);
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}

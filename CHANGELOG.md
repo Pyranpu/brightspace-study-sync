@@ -2,6 +2,24 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.7.5] - 2026-12-24
+
+### Added
+- **One-Click Brightspace Chrome Extension & Loopback Bridge (BSS-053, `extensions/chrome-brightspace-bridge/`, `scripts/study_panel_mcp.py`, `ui/src/`):** Added an MV3 Chrome extension (`chrome-brightspace-bridge`) with open Shadow DOM and `all_frames: true` iframe `"Sync to BSS"` controls on Brightspace Content pages, context-menu sync, optional Auto-Sort downloads toggle, dual Downloads cleanup toggles (**Sync to BSS** cleanup ON by default, native Brightspace Download cleanup OFF by default), an integrated first-launch **Welcome & Walkthrough Guide**, and assessment/LTI blocklisting (quizzes, exams, surveys, Gradescope, Crowdmark, Mobius, WeBWorK, `/lti/`). Added paired token auth (`~/.brightspace-study-sync/extension_token.json`), strict loopback + `chrome-extension://` Origin CORS/proxy checks on `/api/extension/status` and `/api/extension/import`, per-course import locking, 2-level semester folder matching (`<Folder>/<Course>`), canonical Downloads-boundary import with SHA-256 deduplication, and a Settings drawer **Chrome Extension Bridge** panel with a 4-tier Copy Pair Code fallback.
+- **Smart Inside-File Title Extraction, Companion Sub-Numbering & Chapter PDF Anchors (`scripts/course_sync.py`, `scripts/study_panel_mcp.py`):** Upgraded `sniff_document_title()` to extract real slide/chapter headings from Page 1 and Page 2 (stripping cover boilerplate and normalizing capitalization), parsed Brightspace `Table of Contents.html` link order to attach chalkboards, workboards, worked examples, code, and model files directly under their parent lecture (`L03-1_Chalkboard-2026-09-23.pdf`, `L03-2_Workboard-2026-09-23.xlsx`), added `CH##` / `CH##-1` chapter anchors for multi-week chapter PDFs with deduplicated PDF bookmark outlines in `COURSE_INDEX.md`, and eliminated bogus month-number prefixes on dated files.
+- **Neutral Starter Style & Browser-First Style Note (BSS-047, `skills/build-course-style/`, `docs/USER_GUIDE.md`):** Expanded `default-starter-style.md` Sections 4 and 5 with a divisions-of-two grid (2 to 64), dual-typeface pairing with Arial/Times New Roman Office fallbacks, black/white keylines, and sparing accent bars with 1.5 to 2 x-height spacing. Added a school-neutral University Brand Compliance checklist to `build-course-style/SKILL.md` and a Browser-First Gemini Web Style Library note in `docs/USER_GUIDE.md`.
+
+### Changed
+- **Version Bump (0.7.3 -> 0.7.5):** Aligned `plugin.json`, `.claude-plugin/plugin.json`, `ui/package.json`, `ui/src/panel.js`, `scripts/study_panel_mcp.py`, bundled `extensions/*/extension.json` manifests, and research User-Agent headers to `0.7.5` (holding `1.0.0`). Replaced the remaining `#8F001A` fixture in `ui/test/panel.test.mjs` with neutral `#8B1E3F`.
+
+### Fixed
+- **Security & Reliability Hardening (BSS-051, Domains 1, 3, 4, 5, 6):**
+  - **Domain 1 (`global_drive_sync.py`, `gemini_refine.py`):** Escaped backslashes before single quotes in `_drive_find_by_name()`, enforced resolved workspace containment in `sync_workspace()`, dropped unused `COMPANION_PLUGIN_DIRS` import, and added workspace boundary checks (`--allow-outside-workspace` opt-in) to `gemini_refine.py`.
+  - **Domain 3 (`zotero_sync.py`, `paper_fetch.py`, `research_pipeline.py`):** Wrapped `load_csl_json()` errors as clear `ValueError`, quoted Zotero collection keys with `safe=""`, recorded optional `failure_reasons` in `resolve_pdf_candidates()`, removed a redundant `if not errors:` branch in `validate_extensions_schema()`, and reused `paper_fetch.resolve_polite_pool_email()` in `research_pipeline._http_get_json()`.
+  - **Domain 4 (`anki_sync.py`):** Enforced loopback validation directly inside `ankiconnect_request()` and capped `push_image_occlusion()` uploads at 10 MB before reading bytes.
+  - **Domain 5 (`compile_study_guide.py`, `diff_docx.py`, `check_docx_visual_qa.py`):** Made cheat sheet accent color configurable (`#1A73E8` default) with neutral `lint_exam_compliance()` (keeping `lint_uottawa_exam_compliance` alias), handled `pdflatex`/`xelatex` `TimeoutExpired`/`OSError` and CLI file/JSON errors cleanly, removed an orphan-script no-op branch, wrapped corrupt ZIP/XML errors in `extract_docx_paragraphs()`, dropped unused `import sys`, and turned missing `win32com.client` into a clear non-Windows `RuntimeError`.
+  - **Domain 6 (`style_linter.py`):** Restricted `mcp_lint_style(file_path=...)` to configured safe roots and upgraded LaTeX stripping for escaped `\$`, `gather`/`multline`/`eqnarray` environments, and inline `\verb` / `\verb*`.
+
 ## [0.7.2] - 2026-12-16
 
 ### Added

@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "id": "template-hello",
+  "name": "Template Hello Extension",
+  "version": "0.7.5",
+  "description": "Minimal copy-paste starter extension demonstrating CLI commands, MCP tools, and Study Panel cards.",
+  "category": "study",
+  "tier": "community",
+  "min_bss_version": "0.7.3",
+  "default_enabled": true,
+  "author": {
+    "name": "Your Name",
+    "url": "https://github.com/your-handle"
+  },
+  "workspace_contract": {
+    "reads": ["course_config.json", "manifest.json"],
+    "writes": ["notes/template-hello/"],
+    "respects_strictness": true,
+    "notebooklm_isolated": true
+  },
+  "cli_commands": [
+    {
+      "name": "hello",
+      "script": "scripts/hello_extension.py",
+      "description": "Print a summary of eligible primary sources in a course workspace."
+    }
+  ],
+  "mcp_tools": [
+    {
+      "name": "ext_template_hello",
+      "module": "scripts/hello_extension.py",
+      "handler": "mcp_hello",
+      "description": "Return a JSON greeting and optional course primary source count.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "course_dir": {
+            "type": "string",
+            "description": "Optional path to a course directory."
+          }
+        }
+      }
+    }
+  ],
+  "panel_cards": [
+    {
+      "id": "hello-card",
+      "title": "Hello Extension",
+      "subtitle": "Starter example card declared in extension.json.",
+      "slot": "launcher",
+      "actions": [
+        {
+          "id": "run-hello",
+          "label": "Run Hello Check",
+          "kind": "tool",
+          "tool": "ext_template_hello"
+        }
+      ]
+    }
+  ]
+}

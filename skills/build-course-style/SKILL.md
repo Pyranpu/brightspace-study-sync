@@ -36,6 +36,14 @@ Create `<course_dir>/style-guides/<style-id>.md` using [sample-report-style.md](
 - **Table & Figure Conventions:** Border weights, header shading hex color, `<w:tblHeader/>`, `<w:cantSplit/>`, caption placement (`keepNext` on table captions), and figure numbering and axis/unit rules.
 - **Citation & Section Requirements:** Required sections (e.g., Executive Summary, Methodology, Contribution/Disclosure appendix), citation style (IEEE, APA 7th, ASCE, etc.), and rubric-specific constraints.
 
+### University Brand Compliance Checklist (Optional, School-Neutral)
+
+When a course, department, or institution supplies official brand guidelines, verify these four items inside the course Style Card (keep all school names and hex codes in the student's gitignored course folder, never in public defaults):
+- [ ] **Logo Clear Space:** Minimum margin around the institutional mark matches the guideline ratio (typically 1x cap-height or emblem width on all four sides) with zero stretching, recoloring, or overlap.
+- [ ] **Primary / Secondary Hex Tokens:** Exact brand hex codes are recorded as named tokens (primary accent, secondary neutral, dark ink, subtle tint) with no ad-hoc eye-dropped approximations.
+- [ ] **Typography Fallback Pair:** Official display/body fonts are paired with safe Office fallbacks (`Arial`, `Times New Roman`) so `.docx` and `.pptx` renders stay stable on machines without licensed fonts.
+- [ ] **WCAG Contrast (>= 4.5:1):** Body text, headings, slide callouts, and table headers meet a minimum `4.5:1` contrast ratio against their background in both digital and grayscale print output.
+
 ## Step 3: Optional Workflow Guide & Reference `.docx` Template
 
 If the course includes multi-stage deliverables (such as literature reviews, lab sequences, or design reports):

@@ -426,6 +426,8 @@ Use `"sync_mode": "brightspace_repo"` when working inside the main Brightspace L
 
 By default, CLI status tables and the Study Sources panel use neutral styling (`cat_compact` preset, `#1A73E8` panel accent, and explicit text labels beside every status marker). During `/setup` (or anytime from the CLI), you can choose Default (`cat_compact`), Compact (`minimal`), or Plain Mode (`plain` for ASCII-only `[OK]`/`[!]` markers with no mascot or emoji).
 
+> **Browser-First Gemini Web Style Library:** Students who work primarily in Gemini Web (without local Office scripts) can paste `skills/build-course-style/references/default-starter-style.md` or their own institutional Style Card into a reusable Gemini Gem or NotebookLM **Configure Chat > Custom** prompt. Keep the public starter guide school-neutral and store any personal or university-specific hex tokens and logos strictly in your private course folder.
+
 <details>
 <summary>Optional: Customize CLI theme, accent color, or mascot outside Git</summary>
 

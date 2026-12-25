@@ -1,0 +1,78 @@
+{
+  "schema_version": "1.0",
+  "id": "study-compilers",
+  "name": "Study Compilers & Visual QA",
+  "version": "0.7.5",
+  "description": "Pure-stdlib study guide OMML compiler, PyMuPDF 2-up slide indexer, DOCX paragraph diff, visual whitespace QA, and interactive Excel walkthrough skill.",
+  "category": "compiler",
+  "tier": "first_party",
+  "default_enabled": true,
+  "requires": {
+    "python": ">=3.10",
+    "optional_packages": [
+      "python-docx",
+      "pymupdf>=1.24.0",
+      "rapidocr_onnxruntime",
+      "bm25s",
+      "fastembed",
+      "pywin32"
+    ]
+  },
+  "cli_commands": [
+    {
+      "name": "compile-study-guide",
+      "script": "scripts/compile_study_guide.py",
+      "description": "Compile Markdown/JSON study notes to OMML math/tables, Pass 2 patch JSON, or BSS-030 Cheat Sheet LaTeX/PDF."
+    },
+    {
+      "name": "pdf-slide-indexer",
+      "script": "scripts/pdf_slide_indexer.py",
+      "description": "Index lecture slide PDFs with 2-up splitting, dual-lane figure extraction, and JSON asset manifest export."
+    },
+    {
+      "name": "diff-docx",
+      "script": "scripts/diff_docx.py",
+      "description": "Compare paragraphs across two .docx files and optionally export an HTML diff report."
+    },
+    {
+      "name": "docx-visual-qa",
+      "script": "scripts/check_docx_visual_qa.py",
+      "description": "Render DOCX/PDF pages to PNG and audit whitespace, trailing gaps, and 2-column balance."
+    }
+  ],
+  "skills": [
+    "skills/interactive-excel-walkthrough"
+  ],
+  "panel_cards": [
+    {
+      "id": "study-compilers-card",
+      "title": "Study Compilers & Visual QA",
+      "description": "Compile OMML study guides, index 2-up slide PDFs, diff DOCX versions, and run visual whitespace QA.",
+      "slot": "launcher",
+      "actions": [
+        {
+          "id": "compile-guide-cmd",
+          "label": "Compile Study Guide",
+          "kind": "command",
+          "command": "compile-study-guide"
+        },
+        {
+          "id": "index-slides-prompt",
+          "label": "Index Lecture Slides",
+          "kind": "prompt",
+          "prompt": "Run the pdf-slide-indexer CLI on my lecture slide PDF to split 2-up pages, extract raster/vector figures, and export asset_manifest.json."
+        },
+        {
+          "id": "docx-visual-qa-prompt",
+          "label": "Run DOCX Visual QA",
+          "kind": "prompt",
+          "prompt": "Run docx-visual-qa on my compiled .docx or .pdf deliverable to render page PNGs and audit trailing gaps and 2-column balance."
+        }
+      ]
+    }
+  ],
+  "workspace_contract": {
+    "respects_strictness": true,
+    "notebooklm_isolated": true
+  }
+}

@@ -17,6 +17,7 @@ import {
   buildStudioCommandPreview,
   buildStudioPresetPrompt,
   categoryDisplayName,
+  collectEnabledExtensionCards,
   countSourcesByLocation,
   describeDrivePill,
   describeHostMode,
@@ -26,7 +27,9 @@ import {
   evaluateStyleMatch,
   extractCourseSemester,
   fileTypeBadge,
+  formatExtensionTierLabel,
   formatPinContext,
+  formatStyleFindingPreview,
   humanizeSourceTitle,
   isEligiblePrimary,
   itemCategory,
@@ -197,7 +200,21 @@ const els = {
   styleMatchBar: $("style-match-bar"),
   styleScoreBadge: $("style-score-badge"),
   styleMatchReadout: $("style-match-readout"),
+  styleFindingsDetails: $("style-findings-details"),
+  styleFindingsSummary: $("style-findings-summary"),
+  styleFindingsList: $("style-findings-list"),
   copyStyleFixBtn: $("copy-style-fix-btn"),
+  extensionBridgeRow: $("extension-bridge-row"),
+  extensionBridgeStatus: $("extension-bridge-status"),
+  extensionBridgeHint: $("extension-bridge-hint"),
+  copyPairCodeBtn: $("copy-pair-code-btn"),
+  extensionPairCodeFallback: $("extension-pair-code-fallback"),
+  extensionPairCodeInput: $("extension-pair-code-input"),
+  extensionsManager: $("extensions-manager"),
+  extensionsCount: $("extensions-count"),
+  extensionsList: $("extensions-list"),
+  extensionCardsWrap: $("extension-cards-wrap"),
+  extensionCardsGrid: $("extension-cards-grid"),
   driveSourcesPanel: $("drive-sources-panel"),
   sourceModeLocal: $("source-mode-local"),
   sourceModeDrive: $("source-mode-drive"),
@@ -1254,6 +1271,8 @@ function renderStyleMatchBar(report = null) {
         : "Drop a .md or .tex file to run transparent style checks.";
       els.styleMatchReadout.textContent = vcNote;
     }
+    if (els.styleFindingsDetails) els.styleFindingsDetails.classList.add("hidden");
+    if (els.styleFindingsList) els.styleFindingsList.replaceChildren();
     if (els.copyStyleFixBtn) els.copyStyleFixBtn.classList.add("hidden");
     return;
   }
@@ -1267,9 +1286,167 @@ function renderStyleMatchBar(report = null) {
     const scopeTag = data.voice_card_active ? `Voice Card (${data.voice_card_scope || "custom"})` : "Default Style";
     els.styleMatchReadout.textContent = `${res.label} | ${scopeTag}`;
   }
+  const previewItems = formatStyleFindingPreview(data.style_findings || data.findings || [], 6);
+  if (els.styleFindingsDetails && els.styleFindingsList) {
+    els.styleFindingsList.replaceChildren();
+    if (previewItems.length > 0) {
+      if (els.styleFindingsSummary) {
+        const suffix = findingsCount > previewItems.length ? ` (showing ${previewItems.length} of ${findingsCount})` : "";
+        els.styleFindingsSummary.textContent = `View flagged lines${suffix}`;
+      }
+      for (const item of previewItems) {
+        const li = document.createElement("li");
+        const head = document.createElement("span");
+        head.textContent = `[${item.loc}] ${item.rule}: ${item.suggestion}`;
+        li.appendChild(head);
+        if (item.quote) {
+          const q = document.createElement("span");
+          q.className = "style-finding-quote";
+          q.textContent = `"${item.quote}"`;
+          li.appendChild(q);
+        }
+        els.styleFindingsList.appendChild(li);
+      }
+      els.styleFindingsDetails.classList.remove("hidden");
+    } else {
+      els.styleFindingsDetails.classList.add("hidden");
+      els.styleFindingsDetails.removeAttribute("open");
+    }
+  }
   lastStyleFixPrompt = String(data.style_fix_prompt || "").trim();
   if (els.copyStyleFixBtn) {
     els.copyStyleFixBtn.classList.toggle("hidden", !lastStyleFixPrompt);
+  }
+}
+
+function renderExtensionBridge(state) {
+  const bridge = state?.extension_bridge;
+  if (!els.extensionBridgeRow) return;
+  if (!bridge || typeof bridge !== "object") {
+    els.extensionBridgeRow.classList.add("hidden");
+    return;
+  }
+  els.extensionBridgeRow.classList.remove("hidden");
+  const port = Number(bridge.port) || 9495;
+  const hint = bridge.paired_token_hint ? ` (${bridge.paired_token_hint})` : "";
+  if (els.extensionBridgeStatus) {
+    els.extensionBridgeStatus.textContent = `Ready :${port}`;
+  }
+  if (els.extensionBridgeHint) {
+    els.extensionBridgeHint.textContent = `Token${hint} on 127.0.0.1:${port}`;
+  }
+}
+
+function renderExtensions(state) {
+  const extensions = Array.isArray(state?.extensions) ? state.extensions : [];
+  if (els.extensionsCount) {
+    const enabledCount = extensions.filter((e) => e && e.enabled).length;
+    els.extensionsCount.textContent = `${enabledCount} active`;
+  }
+  if (els.extensionsList) {
+    els.extensionsList.replaceChildren();
+    if (extensions.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "extension-row-desc";
+      empty.textContent = "No extensions discovered.";
+      els.extensionsList.appendChild(empty);
+    } else {
+      for (const ext of extensions) {
+        const row = document.createElement("div");
+        row.className = "extension-row";
+
+        const meta = document.createElement("div");
+        meta.className = "extension-row-meta";
+
+        const titleLine = document.createElement("div");
+        titleLine.className = "extension-row-title-line";
+        const nameEl = document.createElement("span");
+        nameEl.className = "extension-row-name";
+        nameEl.textContent = ext.name || ext.id;
+        const badge = document.createElement("span");
+        badge.className = `sync-tag ${ext.tier === "first_party" ? "ok" : ext.tier === "dev_optional" ? "warn" : ""}`.trim();
+        badge.textContent = formatExtensionTierLabel(ext.tier);
+        titleLine.append(nameEl, badge);
+
+        const desc = document.createElement("span");
+        desc.className = "extension-row-desc";
+        desc.textContent = ext.valid === false ? "Invalid extension.json manifest" : (ext.description || "");
+        meta.append(titleLine, desc);
+
+        const toggle = makeToggleSwitch(Boolean(ext.enabled), async (nextChecked) => {
+          const updated = await callAppTool("app_toggle_extension", {
+            ext_id: ext.id,
+            enabled: nextChecked,
+            course_dir: currentState?.course_dir || undefined,
+          });
+          if (updated) renderState(updated);
+        }, ext.valid === false, `Toggle ${ext.name || ext.id}`);
+
+        row.append(meta, toggle);
+        els.extensionsList.appendChild(row);
+      }
+    }
+  }
+
+  if (els.extensionCardsWrap && els.extensionCardsGrid) {
+    const cards = collectEnabledExtensionCards(extensions);
+    els.extensionCardsGrid.replaceChildren();
+    if (cards.length === 0) {
+      els.extensionCardsWrap.classList.add("hidden");
+      return;
+    }
+    for (const card of cards) {
+      const box = document.createElement("div");
+      box.className = "extension-card";
+
+      const head = document.createElement("div");
+      head.className = "extension-card-head";
+      const title = document.createElement("span");
+      title.className = "extension-card-title";
+      title.textContent = card.title;
+      const badge = document.createElement("span");
+      badge.className = `sync-tag ${card.tier === "first_party" ? "ok" : ""}`.trim();
+      badge.textContent = formatExtensionTierLabel(card.tier);
+      head.append(title, badge);
+      box.appendChild(head);
+
+      if (card.subtitle) {
+        const sub = document.createElement("p");
+        sub.className = "extension-card-sub";
+        sub.textContent = card.subtitle;
+        box.appendChild(sub);
+      }
+
+      const actions = Array.isArray(card.actions) ? card.actions : [];
+      if (actions.length > 0) {
+        const row = document.createElement("div");
+        row.className = "extension-card-actions";
+        for (const action of actions) {
+          if (!action || !action.label) continue;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn btn-ghost btn-sm";
+          btn.textContent = action.label;
+          btn.addEventListener("click", async () => {
+            if (action.kind === "tool" && action.tool) {
+              const out = await callAppTool(action.tool, {
+                course_dir: currentState?.course_dir || undefined,
+              });
+              if (out) showNotice(`Ran ${action.label}.`);
+            } else if (action.kind === "prompt" && action.prompt) {
+              showLauncherActionPreview(card.title, action.prompt, `Ready: ${action.label}`);
+            } else if (action.kind === "command" && action.command) {
+              const cli = `python scripts/course_sync.py extensions run ${card.extension_id} ${action.command}`;
+              await copyTextWithNotice(cli, `Copied command: ${action.command}`, "Unable to copy command.");
+            }
+          });
+          row.appendChild(btn);
+        }
+        box.appendChild(row);
+      }
+      els.extensionCardsGrid.appendChild(box);
+    }
+    els.extensionCardsWrap.classList.remove("hidden");
   }
 }
 
@@ -1531,6 +1708,8 @@ function renderState(state) {
   renderSources(state);
   renderStudioOutputs(state);
   renderWorkspaceModules(state);
+  renderExtensionBridge(state);
+  renderExtensions(state);
   updateStudioStatusAndCapacity(state);
   updateStudioPreview();
   scheduleDrivePollIfSyncing(state);
@@ -1879,13 +2058,41 @@ async function pinLockToChat() {
   showNotice("Pinned active source lock to chat.");
 }
 
-async function copyTextWithNotice(text, okMsg, failMsg) {
+async function copyTextToClipboard(text) {
+  const value = String(text ?? "");
+  if (!value) return false;
   try {
-    await navigator.clipboard.writeText(text);
-    showNotice(okMsg);
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
   } catch {
-    showNotice(failMsg);
+    // Fall through to execCommand fallback inside sandboxed webviews/iframes.
   }
+  let ta = null;
+  try {
+    ta = document.createElement("textarea");
+    ta.value = value;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.left = "-9999px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    return Boolean(typeof document.execCommand === "function" && document.execCommand("copy"));
+  } catch {
+    return false;
+  } finally {
+    if (ta && typeof ta.remove === "function") ta.remove();
+  }
+}
+
+async function copyTextWithNotice(text, okMsg, failMsg) {
+  const ok = await copyTextToClipboard(text);
+  showNotice(ok ? okMsg : failMsg);
+  return ok;
 }
 
 async function sendLauncherPrompt(prompt, okNotice) {
@@ -2437,6 +2644,38 @@ els.copyInstructionsBtn.addEventListener("click", async () => {
     showNotice("Select all and copy from the box.");
   }
 });
+if (els.copyPairCodeBtn) {
+  els.copyPairCodeBtn.addEventListener("click", async () => {
+    try {
+      const res = await callAppTool("app_get_extension_pair_code", {});
+      const token = String(res?.token || "").trim();
+      if (!token) {
+        showNotice("Unable to retrieve extension pair code.");
+        return;
+      }
+      let copied = await copyTextToClipboard(token);
+      if (!copied) {
+        const osRes = await callAppTool("app_get_extension_pair_code", { copy_to_clipboard: true });
+        copied = Boolean(osRes?.copied);
+      }
+      if (copied) {
+        els.extensionPairCodeFallback?.classList.add("hidden");
+        if (els.extensionPairCodeInput) els.extensionPairCodeInput.value = "";
+        showNotice("Copied Chrome Extension pair code.");
+        return;
+      }
+      if (els.extensionPairCodeInput) els.extensionPairCodeInput.value = token;
+      els.extensionPairCodeFallback?.classList.remove("hidden");
+      if (els.extensionPairCodeInput) {
+        els.extensionPairCodeInput.focus();
+        els.extensionPairCodeInput.select();
+      }
+      showNotice("Clipboard blocked. Press Ctrl+C in the pair code box.");
+    } catch {
+      showNotice("Unable to copy extension pair code.");
+    }
+  });
+}
 els.viewerCloseBtn.addEventListener("click", () => setActiveView("sources"));
 els.viewerCopyBtn.addEventListener("click", async () => {
   try {
@@ -2459,7 +2698,7 @@ els.customChatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) sendCustomNotebookPrompt();
 });
 
-const app = new App({ name: "Notebook Hub", version: "0.7.2" }, {});
+const app = new App({ name: "Notebook Hub", version: "0.7.5" }, {});
 
 function initStandaloneTheme() {
   let saved = "";

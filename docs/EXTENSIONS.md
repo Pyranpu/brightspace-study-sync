@@ -1,55 +1,85 @@
 # Authoring Extensions for Brightspace Study Sync
 
-Extensions build on the per-course workspace contract (`course_config.json` and `manifest.json`) without modifying the core Brightspace ingestion or MCP App server.
+Extensions plug into Brightspace Study Sync using a declarative `extension.json` (`schema_version: "1.0"`) manifest and the shared per-course workspace contract (`course_config.json` and `manifest.json`), with zero edits to core ingestion or the MCP App server.
 
-> **Workspace Scope & Companion Plugins:** Course work belongs inside dedicated `<COURSE_CODE>/` folders under `Brightspace-Courses`, while plugin-wide changes belong in the main `Brightspace Link to Antigravity` repository. Companion plugins (`agy-fast`, `Usage Monitor`, and `Ponytail` for `/ponytail` and `/ponytail-review`) are external Antigravity plugins rather than built-ins, so Claude Code fallback users and extension scripts should treat them as optional.
+> **Workspace Scope:** Course files belong in `<COURSE_CODE>/` folders under `Brightspace-Courses`. Plugin code belongs in `brightspace-study-sync`. Companion Antigravity plugins (`agy-fast`, `Usage Monitor`, `Ponytail`) remain external and optional.
 
-## Packaging Options
+## Discovery Precedence & Locations
 
-1. **Workspace adapter or helper inside `extensions/<name>/`**: Best for lightweight scripts, prompt adapters (such as `extensions/claude-code/CLAUDE.md`, `.claude-plugin/`, `hooks/hooks.json`, and `extensions/claude-code/skills/`), or standalone CLI utilities that read `<course_dir>/manifest.json`.
-2. **Separate Antigravity plugin or MCP server**: Best for tools that add external integrations (such as AnkiConnect or Zotero APIs) while targeting `~/Documents/Brightspace-Courses/<COURSE_CODE>/`.
+`scripts/extension_registry.py` discovers extensions in order (later tiers override earlier ones with the same `id`):
 
-## Required Workspace Contract
+1. **Bundled:** `<repo_root>/extensions/<id>/extension.json` (directories starting with `_` or `.` are skipped, e.g. `extensions/_template/`).
+2. **User / Community:** `~/.brightspace-study-sync/extensions/<id>/extension.json`.
+3. **Environment Override:** `BSS_EXTENSIONS_DIR` (`os.pathsep`-separated directories, useful for local development and CI tests).
 
-Every extension must read `<course_dir>/course_config.json` and `<course_dir>/manifest.json` (documented in [MANIFEST_SCHEMA.md](MANIFEST_SCHEMA.md)) and enforce these invariants:
+Enable/disable state persists globally in `~/.brightspace-study-sync/extensions_state.json`, with optional per-course overrides in `<course_dir>/course_config.json` under `extensions.<id>.enabled`.
 
-1. **Respect assessment exclusions**: Never read, index, or generate study material from items with `status == "excluded_assessment"`.
-2. **Respect primary source boundaries**: Only items with `is_primary_source == true` and `local_path` starting with `sources/` or `pages/` are primary course materials.
-3. **Respect `locked: true`**: Never rename, move, or overwrite the `local_path` or `category` of any manifest item where `locked` is `true`.
-4. **Keep NotebookLM Sources clean**: Write generated outputs (flashcards, practice drills, review notes, style guides) to `notes/` or `style-guides/`, never into `sources/` or `pages/`.
-5. **Respect `strictness_level` & `03-Discovery-Reports` quarantine**: Enforce `level_1_open`, `level_2_research`, or `level_3_locked` rubric quotas, keep `sources/03-Discovery-Reports/` (`is_discovery_quarantined: true`) excluded from Level 3 refereed quotas, and verify Configure Chat instructions (`<= 9,500` chars) remain in `NOTEBOOKLM_FORBIDDEN_PATHS`.
-6. **SEP-1865 MCP App Security**: Keep `_meta.ui.csp` empty (`{"connectDomains": [], "resourceDomains": []}`) in `study_panel_mcp.py` and sanitize untrusted course/source names before writing context into model prompts.
-7. **Use atomic writes**: Reuse `load_course_state` and `save_json_atomic` from `scripts/course_sync.py` (or `course_sync.py` CLI subcommands directly).
+## Quickstart: Build a New Extension
 
-## Common Extension Patterns
+1. Copy `extensions/_template/` to `~/.brightspace-study-sync/extensions/<your-id>/` (or `extensions/<your-id>/` for a bundled PR).
+2. Update `id`, `name`, `description`, `version`, `category`, `tier`, and `author` in `extension.json`.
+3. Implement your CLI or MCP handler in Python 3.10+ standard library only under `scripts/`.
+4. Validate and test:
 
-### 1. Flashcards and Anki Export (`notes/anki/`)
+```bash
+python scripts/course_sync.py extensions validate ~/.brightspace-study-sync/extensions/<your-id>
+python scripts/course_sync.py extensions list
+python -m unittest discover -s ~/.brightspace-study-sync/extensions/<your-id>/tests -v
+```
 
-- Filter `manifest.json` `items` for `active_for_query == true` and `is_primary_source == true`.
-- Extract concepts from `01-Lectures/` and `04-Readings-References/` (and `pages/`).
-- Export CSV or `.apkg` decks into `<course_dir>/notes/anki/` so `sync-plan --target notebooklm` never uploads generated decks to NotebookLM Sources.
+## Declarative `extension.json` Schema (v1.0)
 
-### 2. Practice Drills (`notes/drills/`)
+| Field | Required | Description |
+| :--- | :--- | :--- |
+| `schema_version` | Yes | Must be `"1.0"`. |
+| `id` | Yes | Lowercase slug matching `^[a-z0-9][a-z0-9-]{1,40}$`. |
+| `name` | Yes | Display name shown in the Study Panel Extensions Manager. |
+| `version` | Yes | Semantic version string (e.g. `"0.7.3"`). |
+| `description` | Yes | Short plain-English summary. |
+| `category` | Yes | One of: `study`, `research`, `compiler`, `integration`, `adapter`, `dev`. |
+| `tier` | Yes | One of: `first_party`, `community`, `dev_optional`. |
+| `default_enabled` | No | Boolean (default `true`; set `false` for optional dev tooling). |
+| `min_bss_version` | No | Minimum BSS version string. |
+| `author` | No | Object with `name` and optional `url`. |
+| `workspace_contract` | No | Declares `reads`, `writes`, `respects_strictness`, and `notebooklm_isolated`. |
+| `cli_commands` | No | Array of `{name, script, description}` executed via `course_sync.py extensions run <id> <name> [-- args...]`. |
+| `mcp_tools` | No | Array of `{name, module, handler, description, inputSchema}` exposed dynamically by `study_panel_mcp.py` when enabled. |
+| `panel_cards` | No | Array of `{id, title, subtitle, slot, actions}` rendered safely inside the Study Panel. Action `kind` is `"tool"`, `"prompt"`, or `"command"`. |
+| `skills` | No | Array of relative skill directories copied automatically by `install.ps1`/`install.sh` when `default_enabled` is not `false`. |
+| `templates` | No | Array of relative template directories bundled with the extension. |
+| `hooks` | No | Array of relative hook files. |
 
-- Read topic titles and `02-Tutorials-Labs/` / `05-Review/` materials for items where `status` is `"downloaded"` or `"extracted_html"`.
-- Save generated problem sets and answer keys in `<course_dir>/notes/drills/` with source topic IDs cited from `manifest.json`.
+## Security & Isolation Rules
 
-### 3. Zotero Reference Sync (`sources/04-Readings-References/`)
+1. **No path traversal or remote code:** Every path in `script`, `module`, `skills`, `templates`, and `hooks` must be a relative path resolving strictly inside the extension directory (`Path.resolve().is_relative_to(ext_root)`). Absolute paths, `..` segments, and URLs (`http://`, `https://`, `file://`, `data:`, `javascript:`) are rejected.
+2. **SEP-1865 MCP App CSP:** Keep `_meta.ui.csp` empty (`{"connectDomains": [], "resourceDomains": []}`) in `study_panel_mcp.py`. Panel cards are rendered strictly with DOM `textContent`, never `innerHTML`.
+3. **Assessment exclusions:** Never read, index, or generate study material from manifest items with `status == "excluded_assessment"`.
+4. **NotebookLM source isolation:** Write generated outputs (flashcards, drills, lint reports, custom styles) under `notes/<id>/` or `style-guides/`, never inside `sources/` or `pages/`.
+5. **Respect `locked: true` and `strictness_level`:** Never rename or overwrite locked manifest items. Keep `sources/03-Discovery-Reports/` (`is_discovery_quarantined: true`) excluded from primary refereed quotas.
+6. **Zero runtime pip dependencies:** Keep extension scripts on Python 3.10+ stdlib (guard optional packages like `python-docx` or `pymupdf` lazily with helpful install hints).
 
-- Match `manifest.json` items in category `04-Readings-References` that have `status == "downloaded"` or `"external_link_logged"`.
-- Track any custom metadata in your extension's own state file under `<course_dir>/notes/` rather than adding unstandardized fields to `manifest.json`.
+## CLI Reference
 
-### 4. Custom Style Packs (`style-guides/`)
+```bash
+python scripts/course_sync.py extensions list [--course-dir <DIR>] [--json]
+python scripts/course_sync.py extensions validate <EXT_DIR> [--json]
+python scripts/course_sync.py extensions validate-all [--json]
+python scripts/course_sync.py extensions enable <EXT_ID> [--course-dir <DIR>]
+python scripts/course_sync.py extensions disable <EXT_ID> [--course-dir <DIR>]
+python scripts/course_sync.py extensions run <EXT_ID> <CMD_NAME> -- [args...]
+```
 
-- Place reusable Style Cards (`.md`) and reference `.docx` templates in `<course_dir>/style-guides/`.
-- Reference them from `<course_dir>/AGENTS.md` or `<course_dir>/CLAUDE.md`.
-- After editing any `.docx` deliverable against a style pack, verify formatting changes with:
+## Bundled First-Party Extensions (v0.7.5)
 
-  ```bash
-  python "<PLUGIN_ROOT>/scripts/diff_docx.py" original.docx revised.docx
-  ```
+| Extension ID | Category | Default | Notes |
+| :--- | :--- | :--- | :--- |
+| `chrome-brightspace-bridge` | `integration` | Enabled | MV3 Chrome extension (`chrome-extension/`) for one-click Brightspace download syncing to `127.0.0.1:9495` (Desktop only; excluded on Android). |
+| `claude-code` | `adapter` | Enabled | Claude Code skills (`course-init`, `course-ingest`, `course-qa`, `course-sources`). |
+| `research` | `research` | Enabled | `paper_fetch.py`, `research_pipeline.py`, `zotero_sync.py` (strictly zero shadow-library defaults). |
+| `anki` | `study` | Enabled | `anki_sync.py`, `ext_anki_push` MCP handler, `BSS_Atomic_v1` card templates. |
+| `study-compilers` | `compiler` | Enabled | `compile_study_guide.py`, `pdf_slide_indexer.py`, `diff_docx.py`, `check_docx_visual_qa.py`. |
+| `notion-hub` | `integration` | Enabled | Master Notion Semester Hub planner wrapper and `/notion-hub` skill. |
+| `style-linter` | `study` | Enabled | Transparent writing style linter, hardened LaTeX stripping, `ext_style_lint` MCP tool. |
+| `dev-pipeline` | `dev` | Disabled | Optional Gemini handoff and pipeline sync tooling (personal `everyday-voice` agent moved to standalone `bss-dev-pipeline`). |
 
-### 5. Gemini Prompt-Refinement State (`sync.gemini_web` & `.brightspace-sync/gemini_refinements/`)
-
-- Course workspaces store Gemini web bridge state (`thread_url`, `session_mode`, `status`, `last_refined_at`, `last_entry_id`, `last_prompt`, `default_triggers`) under `sync.gemini_web` inside `course_config.json` (non-course folders fall back to `.brightspace-sync/gemini_state.json`).
-- Handoff bundles (`*.handoff.md`) and logged responses (`*.json`) live under `.brightspace-sync/gemini_refinements/`, which is gitignored and excluded from `NOTEBOOKLM_FORBIDDEN_PATHS` so internal refinement logs never leak into NotebookLM Sources.
+Thin compatibility shims remain in `scripts/` during `v0.7.x` so legacy imports and CLI commands continue working until their planned removal in `v1.0.0`.

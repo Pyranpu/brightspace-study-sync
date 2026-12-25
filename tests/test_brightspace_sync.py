@@ -786,6 +786,96 @@ class CourseSyncTests(unittest.TestCase):
             "INFO_Mid-Term-Guidelines-Instructions.docx",
         )
 
+    def test_smart_classification_and_dated_board_renaming(self) -> None:
+        self.assertEqual(
+            course_sync.classify_material("", "CVG5175.Chalkboard.2026-09-23", "", "CVG5175.Chalkboard.2026-09-23.pdf"),
+            "01-Lectures",
+        )
+        self.assertEqual(
+            course_sync.classify_material("", "CVG5175.Workboard.2026-10-14", "", "CVG5175.Workboard.2026-10-14.xlsm"),
+            "01-Lectures",
+        )
+        self.assertEqual(
+            course_sync.classify_material("", "Table of Contents", "", "Table of Contents.html"),
+            "00-Course-Info",
+        )
+        self.assertEqual(
+            course_sync.classify_material("", "sand_dam", "", "sand_dam.csv"),
+            "02-Tutorials-Labs",
+        )
+        self.assertEqual(
+            course_sync.classify_material("", "Sand_Dam", "", "Sand_Dam.gsz"),
+            "02-Tutorials-Labs",
+        )
+        self.assertEqual(
+            course_sync.classify_material("", "VBA_IteratingSpreadsheet", "", "VBA_IteratingSpreadsheet.bas"),
+            "02-Tutorials-Labs",
+        )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "01-Lectures",
+                "CVG5175.Chalkboard.2026-09-23",
+                "",
+                "CVG5175.Chalkboard.2026-09-23.pdf",
+                "",
+            ),
+            "L_2026-09-23_Chalkboard.pdf",
+        )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "01-Lectures",
+                "Lesson_04_FDM.2025",
+                "",
+                "Lesson_04_FDM.2025.pdf",
+                "",
+            ),
+            "L04_FDM-2025.pdf",
+        )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "01-Lectures",
+                "Lesson_04_FDM.2025",
+                "Finite Difference Method",
+                "Lesson_04_FDM.2025.pdf",
+                "",
+            ),
+            "L04_Finite-Difference-Method-2025.pdf",
+        )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "01-Lectures",
+                "Chapter 3",
+                "Consolidation Theory",
+                "Chapter_03_2026.pdf",
+                "",
+            ),
+            "CH03_Consolidation-Theory-2026.pdf",
+        )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "01-Lectures",
+                "CVG5175.Chalkboard.2026-09-23",
+                "",
+                "CVG5175.Chalkboard.2026-09-23.pdf",
+                "",
+                parent_anchor="L03",
+                sub_index=1,
+            ),
+            "L03-1_Chalkboard-2026-09-23.pdf",
+        )
+        self.assertEqual(
+            course_sync.build_clean_filename(
+                "01-Lectures",
+                "Chalkboard 2026-10-07",
+                "",
+                "Chalkboard_2026-10-07.pdf",
+                "",
+                parent_anchor="CH03",
+                sub_index=1,
+            ),
+            "CH03-1_Chalkboard-2026-10-07.pdf",
+        )
+
     def test_v030_contentservice_bundle_preservation_drive_guard_and_two_way_nlm(self) -> None:
         course_dir = self._init_course("NLM300")
         cfg_path = course_dir / "course_config.json"
@@ -1217,6 +1307,7 @@ sys.exit(2)
                     "package",
                     "--workspace",
                     str(course_dir),
+                    "--allow-outside-workspace",
                     "--comments",
                     "Tighten intro and add verification",
                     "--output-text",
@@ -1260,6 +1351,7 @@ sys.exit(2)
                     "record-response",
                     "--workspace",
                     str(course_dir),
+                    "--allow-outside-workspace",
                     "--entry-id",
                     pkg["entry_id"],
                     "--response-text",
@@ -1288,6 +1380,7 @@ sys.exit(2)
                     "package",
                     "--workspace",
                     str(course_dir),
+                    "--allow-outside-workspace",
                     "--comments",
                     "Start fresh topic",
                     "--mode",
@@ -1308,6 +1401,7 @@ sys.exit(2)
                         "package",
                         "--workspace",
                         str(plain_dir),
+                        "--allow-outside-workspace",
                         "--comments",
                         "Refine section 2",
                         "--claude-fallback",
@@ -1541,10 +1635,10 @@ sys.exit(2)
         self.assertIn("NO backticks and NO quotation marks", quick_pkg["packet"])
         self.assertIn("Context: Quick Refine (No Folder Context)", quick_pkg["packet"])
 
-        # Manifest versions and zero em dashes across v0.7.2 files
+        # Manifest versions and zero em dashes across v0.7.3 files
         for mf in ("plugin.json", ".claude-plugin/plugin.json"):
             data = json.loads((REPO_ROOT / mf).read_text(encoding="utf-8"))
-            self.assertEqual(data["version"], "0.7.2")
+            self.assertEqual(data["version"], "0.7.5")
         mkt = json.loads((REPO_ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
         self.assertEqual(mkt["name"], "brightspace-study-sync")
         self.assertNotIn("version", mkt["plugins"][0])
