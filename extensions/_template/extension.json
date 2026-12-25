@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "id": "template-hello",
   "name": "Template Hello Extension",
-  "version": "0.7.5",
+  "version": "0.8.0",
   "description": "Minimal copy-paste starter extension demonstrating CLI commands, MCP tools, and Study Panel cards.",
   "category": "study",
   "tier": "community",

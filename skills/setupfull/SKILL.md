@@ -18,7 +18,16 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
 
 **Strict Agent-Only Guardrail:** Run pre-checks silently before replying. Never print internal branching notes, raw tool names, or parenthetical agent instructions in user-facing output.
 
-**Line-1-Only & Honest Model-Escalation Guardrails:** Keep any bare prompt/trigger handoffs on Line 1 only. `/setupfull` orchestrates multi-step installs and workspace scaffolding; if a sub-step needs a heavier reasoning model, tell the user honestly, and once heavy onboarding finishes, remind them to step back down to a lightweight model (such as Neon Low) for routine `/setup` checks and daily chat.
+**First-Line-Only & Honest Model-Escalation Guardrails:** Tell students to paste any suggested slash command as the **first line of a new chat message**. `/setupfull` orchestrates multi-step installs and workspace scaffolding; if a sub-step needs a heavier reasoning model, tell the user honestly, and once heavy onboarding finishes, remind them to step back down to a fast, lightweight model for routine `/setup` checks and daily chat.
+
+## Plain-English Quick Orientation
+
+- **What is the Study Panel?** Your local course dashboard where you pick which PDFs AI can read, copy pairing codes, build Studio prompts, and inspect Local vs. Drive counts. Open it anytime by asking `"Open the Study Sources panel"` or visiting `http://127.0.0.1:9495`.
+- **How to create a NotebookLM notebook (2 ways):**
+  1. **Automatic (MCP):** When NotebookLM is signed in, `/setupfull course` or `/course-cloud-sync` creates and links the notebook for you.
+  2. **Manual (Browser URL):** Open `notebooklm.google.com` -> click **+ New notebook** -> copy the web address from your browser bar -> open **Study Panel -> Settings** -> paste it into **NotebookLM URL** -> click **Save**.
+- **What is Configure Chat?** It tells NotebookLM how to answer and keeps your course rules out of Sources so citations stay clean.
+- **Out of AGY usage? Keep studying:** NotebookLM handles heavy reading on its own quota, and optional **FxckMcp** lets Gemini Web read and edit your **exact local study files** just like Antigravity while your AGY usage resets, then `/gemini-refine` brings your updates back cleanly.
 
 **Canonical Naming:** Always use **Cheat Sheet** when referring to condensed module reference sheets.
 
@@ -35,6 +44,8 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
 ---
 
 ## Flow 1: `plugins` (Full Environment & Companion Plugins)
+
+> **Plain-English Summary:** You do not need any add-on below to sort Brightspace ZIPs or study with NotebookLM. Only turn on optional helpers you actually want (for example: Anki flashcards, Zotero citations, Notion semester dashboard, or **FxckMcp** so Gemini Web can keep working on your local study files while your AGY usage resets).
 
 1. **Detect OS & Ask What to Toggle On:**
    - Detect OS (Windows PowerShell vs. macOS/Linux) and active runtime (Antigravity Gemini vs. Claude Code).
@@ -90,11 +101,21 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
 6. **Final Summary, Display Style Choice & Quota Step-Down Reminder:**
    - Run `python "<plugin>/scripts/course_sync.py" setup-check --workspace-dir "<active_workspace>"` and paste its stdout directly as live Markdown in your chat response (NEVER wrap the entire CLI output in an outer code block), then add any `Installed` / `Updated` / `Repaired` / `Skipped` notes.
    - Offer a quick display style choice saved outside Git: **Default** (cat banner + colored status dots), **Compact** (no mascot, tighter output), or **Plain Mode** (ASCII-only `[OK]`/`[!]` markers, no mascot or emoji). Persist any choice silently via `python "<plugin>/scripts/course_sync.py" style preset <cat_compact|minimal|plain> --global` without printing raw CLI commands unless asked.
-   - End with a clear **quota step-down reminder**: now that full environment onboarding is complete, switch back to a lightweight model (such as Neon Low) for routine `/setup` checks and everyday study Q&A.
+   - End with a clear **quota step-down reminder**: now that full environment onboarding is complete, switch back to a fast, lightweight model for routine `/setup` checks and everyday study Q&A.
 
 ---
 
 ## Flow 2: `course` (Course Onboarding & 3-Mode Selector)
+
+> **Plain-English Summary:** This connects one imported course to your preferred storage (local PC or Google Drive + local), builds your course index and NotebookLM instructions, and links your NotebookLM notebook with source rules so AI stays anchored to your professor's files.
+
+0. **Auto-Detect Existing Extension-Synced Course First:**
+   - Silently check `courses_root` (via `python "<plugin>/scripts/course_sync.py" status --json` or checking for `course_config.json` and `manifest.json`) to see whether the target course was already auto-initialized by the **Chrome Brightspace Bridge extension**.
+   - **If already synced via Chrome extension:** Confirm to the user that their sorted course files were detected, **skip Step 2 (`course_sync.py init`) and Step 3 manual ZIP unzipping**, and jump straight to:
+     1. Confirming their storage mode (**Local + Online (Hybrid)** vs. **Local Only (Private PC)**).
+     2. Generating `COURSE_INDEX.md` and `notebooklm_custom_instructions.txt` (`report` + `instructions build --summary --copy`).
+     3. Linking **NotebookLM** (`notebook_url`, auto-created via MCP or pasted from `notebooklm.google.com` -> `+ New notebook` -> copy URL -> **Study Panel -> Settings -> NotebookLM URL -> Save**) and choosing a source lock level (`level_2_research` or `level_3_locked`).
+   - **If not synced yet:** Offer **zero-extension Table of Contents ZIP** (Brightspace -> **Content** -> **Table of Contents** -> **Download**) as the simple first path, and mention the **Chrome Brightspace Bridge** as the optional 1-click path (open **Study Panel** via `"Open the Study Sources panel"` or `http://127.0.0.1:9495` -> **Settings -> Chrome Extension Bridge -> Copy Pair Code**, paste into the extension popup, then click **Sync to BSS** next to **Download**).
 
 1. **Present the 3 Workspace Modes Upfront:**
    Before downloading or organizing any files, present all three modes clearly and wait for the user's choice:
@@ -119,19 +140,22 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
      `python "<plugin>/scripts/course_sync.py" instructions --course-dir "<COURSE_DIR>" build --summary --copy`
 
 4. **NotebookLM Sync, Configure Chat & Custom Notebook Summary (Skip for Local Only):**
+   - If no notebook is linked yet, create one **automatically** (when signed in via NotebookLM MCP) or **manually** (`notebooklm.google.com` -> **+ New notebook** -> copy URL -> paste into **Study Panel -> Settings -> NotebookLM URL -> Save**).
    - Upload only primary course files (`sources/` and `pages/`, excluding `sources/03-Discovery-Reports/` and internal config files) to NotebookLM Sources.
-   - Apply course rules in **Configure Chat > Custom** (`<= 9,500` chars), clear stale chat history if sources changed, and then update the **Custom Notebook Summary** via the **Customize** modal **after Configure Chat** is saved.
+   - Apply course rules in **Configure Chat > Custom** (`<= 9,500` chars) so NotebookLM knows how to answer while keeping rules out of Sources and citations clean. Clear stale chat history if sources changed, and then update the **Custom Notebook Summary** via the **Customize** modal **after Configure Chat** is saved.
 
 ---
 
 ## Flow 3: `paper` (Multi-Stage Research Paper Onboarding)
+
+> **Plain-English Summary:** This sets up a strict literature-review folder so every paper you cite has a verified full-text PDF on disk, keeping AI search summaries separate from real peer-reviewed sources.
 
 1. **Scaffold Research Workspace & Set L2/L3 Lock:**
    - Scaffold the paper workspace directories (`sources/`, `sources/03-Discovery-Reports/`, `.sync_staging/gemini_handoff/`, `deliverables/`, `style-guides/`).
    - Set the strict citation lock mode to **`level_2_research`** or **`level_3_locked`** in `course_config.json` (and `profile-init --lock-mode strict_notebooklm` when NotebookLM is enabled) so no deliverable can cite unverified or missing full-text papers.
 
 2. **Stage 1: Scopus Discovery (Boolean Query & Top-20 Export):**
-   - Guide the user to run a **Scopus Advanced Boolean query** for their research topic.
+   - Guide the user to run a **Scopus Advanced Boolean query** (a keyword search using AND/OR filters) for their research topic.
    - Instruct them to sort results by **Date (newest)** first, then **Cited by (highest)**, and export the **top 20 abstracts as a PDF** into `sources/03-Discovery-Reports/`.
 
 3. **Stage 2: Gemini Screening (`screened_papers.json`):**
@@ -139,8 +163,18 @@ Use this skill when the user invokes `/setupfull` with `plugins`, `course`, or `
      `.sync_staging/gemini_handoff/screened_papers.json`
 
 4. **Stage 3: Gate 2 Validation & Full-Text PDF Retrieval (`paper_fetch.py`):**
-   - Run `python "<plugin>/scripts/paper_fetch.py"` against `.sync_staging/gemini_handoff/screened_papers.json` to perform **Gate 2 validation** and retrieve verified full-text PDFs into `sources/` across Open Access / DOI, configured `.brightspace-sync/extensions.json` providers (with optional `fallback_urls`), and the configurable `Sci-Primary` -> `Sci-Fallback-1`..`Sci-Fallback-4` fallback chain (placeholder links until replaced).
+   - Run `python "<plugin>/scripts/paper_fetch.py"` against `.sync_staging/gemini_handoff/screened_papers.json` to perform **Gate 2 validation** (verifying real DOIs and full-text PDF links before downloading) and retrieve verified full-text PDFs into `sources/` across Open Access / DOI, configured `.brightspace-sync/extensions.json` providers (with optional `fallback_urls`), and the configurable `Sci-Primary` -> `Sci-Fallback-1`..`Sci-Fallback-4` fallback chain (placeholder links until replaced).
 
 5. **Stage 4: Google Drive & NotebookLM Upload:**
    - Upload verified primary full-text PDFs from `sources/` to **Google Drive** and **NotebookLM** Sources.
    - Keep `sources/03-Discovery-Reports/` and `.sync_staging/` strictly quarantined out of NotebookLM Sources so citation chips stay clean and academic.
+
+---
+
+## What to do next
+
+Tell the student to paste the command they want as the first line of a new chat message:
+- **After `/setupfull plugins`:** Paste `/setupfull course` to link your first course (or `/features` to see what each add-on gives you).
+- **After `/setupfull course`:** Paste `/course-cloud-sync` to upload new files, or `/notebook-studio flashcards` to generate flashcards on NotebookLM's separate quota.
+- **Need to keep studying while AGY usage resets?** Paste `/gemini-refine` to hand off to Gemini Web (with FxckMcp reading/editing your exact local study files) and pull changes back later.
+- **After `/setupfull paper`:** Open your Study Panel (`"Open the Study Sources panel"` or `http://127.0.0.1:9495`) to verify your primary PDFs are locked, or run `/course-cloud-sync` to upload them to NotebookLM.

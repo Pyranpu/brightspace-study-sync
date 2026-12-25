@@ -99,3 +99,11 @@ If `profile_notion.notion_hub_page_id` is empty (and no existing hub is found vi
 ## Step 4: Deliver the Hub
 
 Share the Master Semester Hub URL, summarize how many courses, modules, and assessments were synced (noting any undated quizzes kept in `No Due Date`), and confirm that NotebookLM Sources remain strictly untouched.
+
+## What to do next
+
+Re-run `/notion-hub` anytime after a new weekly `/brightspace-sync` to update deadlines with zero duplicate rows. Offer these copy-ready commands to paste as the first line of a new chat message:
+- **Pull new weekly Brightspace items first:** Paste `/brightspace-sync`.
+- **Push primary slides to Drive & NotebookLM:** Paste `/course-cloud-sync`.
+- **Generate flashcards/quizzes on NotebookLM's quota:** Paste `/notebook-studio flashcards`.
+- **Explore all plugin features:** Paste `/features`.

@@ -67,7 +67,7 @@ def _http_get_json(url: str, *, timeout: int = 12) -> dict[str, Any]:
             pass
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": f"BrightspaceStudySync/0.7.5 (mailto:{contact})"},
+        headers={"User-Agent": f"BrightspaceStudySync/0.8.0 (mailto:{contact})"},
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))

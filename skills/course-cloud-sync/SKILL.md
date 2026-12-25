@@ -10,6 +10,12 @@ allowed_tools: Bash, Read
 
 Use this skill to sync a local Brightspace course workspace (`~/Documents/Brightspace-Courses/<COURSE_CODE>/`) to Google Drive and/or NotebookLM incrementally.
 
+> **Plain-English Quick Guide:**
+> - **Opt-In First:** Nothing uploads until you say Yes.
+> - **What is the Study Panel?** Your local course dashboard to pick which PDFs AI can read, copy pairing codes, build Studio prompts, and check Local vs. Drive counts. Open it anytime by asking `"Open the Study Sources panel"` or visiting `http://127.0.0.1:9495`.
+> - **Create a NotebookLM notebook (2 ways):** **Automatic** (when signed in via NotebookLM MCP, this skill creates it for you) or **Manual**: open `notebooklm.google.com` -> click **+ New notebook** -> copy the browser URL -> open **Study Panel -> Settings** -> paste it into **NotebookLM URL** -> click **Save**.
+> - **What is Configure Chat?** It tells NotebookLM how to answer and keeps your course rules out of Sources so every citation chip stays clean.
+
 ## Guardrails
 
 - **Opt-In Required:** Cloud sync is disabled by default. Never upload course materials to Google Drive or NotebookLM until the user explicitly confirms enabling that target in `<course_dir>/course_config.json`.
@@ -88,3 +94,11 @@ For courses with 15+ files, you can delegate Steps 2 and 3 to the `brightspace-s
 ## Step 4: Refresh Study Sources Panel
 
 Call `open_study_sources` with `{"course_dir": "<course_dir>"}` so the **Study Sources** side-pane tab updates the lock status, pending sync counts, and quota pool indicator.
+
+## What to do next
+
+Tell the student to paste the command they want as the first line of a new chat message:
+- **Make flashcards, quizzes, or mind maps (NotebookLM quota):** Paste `/notebook-studio flashcards` (or `/notebook-studio quiz`).
+- **Make local Cheat Sheets or practice drills:** Paste `/study-sets`.
+- **Inspect or toggle individual files:** Ask `"Open the Study Sources panel"` or visit `http://127.0.0.1:9495`.
+- **Need to keep studying while AGY usage resets?** Use NotebookLM directly or paste `/gemini-refine` to continue in Gemini Web.

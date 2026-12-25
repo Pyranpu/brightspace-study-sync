@@ -402,6 +402,7 @@ class CourseSyncTests(unittest.TestCase):
         # Enable both targets + strict_notebooklm
         config, manifest = course_sync.load_course_state(course_dir)
         config["source_lock_mode"] = "strict_notebooklm"
+        config["strictness_level"] = "level_3_locked"
         config["sync"]["google_drive"]["enabled"] = True
         config["sync"]["notebooklm"]["enabled"] = True
         config["sync"]["notebooklm"]["notebook_url"] = "https://notebooklm.google.com/notebook/abc"
@@ -881,6 +882,7 @@ class CourseSyncTests(unittest.TestCase):
         cfg_path = course_dir / "course_config.json"
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
         cfg["source_lock_mode"] = "strict_notebooklm"
+        cfg["strictness_level"] = "level_3_locked"
         cfg["sync"]["notebooklm"]["enabled"] = True
         cfg["sync"]["notebooklm"]["notebook_url"] = "https://notebooklm.google.com/notebook/test-300"
         cfg["sync"]["google_drive"]["enabled"] = True
@@ -1638,7 +1640,7 @@ sys.exit(2)
         # Manifest versions and zero em dashes across v0.7.3 files
         for mf in ("plugin.json", ".claude-plugin/plugin.json"):
             data = json.loads((REPO_ROOT / mf).read_text(encoding="utf-8"))
-            self.assertEqual(data["version"], "0.7.6")
+            self.assertEqual(data["version"], "0.8.0")
         mkt = json.loads((REPO_ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
         self.assertEqual(mkt["name"], "brightspace-study-sync")
         self.assertNotIn("version", mkt["plugins"][0])

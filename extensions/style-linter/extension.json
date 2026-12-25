@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "id": "style-linter",
   "name": "Transparent Style Linter",
-  "version": "0.7.5",
+  "version": "0.8.0",
   "description": "Pure-stdlib Markdown and LaTeX writing style linter with voice-card loading and quote-locked Style-Fix prompts.",
   "category": "study",
   "tier": "first_party",

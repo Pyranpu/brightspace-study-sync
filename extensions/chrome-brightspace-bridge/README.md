@@ -1,6 +1,6 @@
 # Chrome Brightspace Bridge (MV3 Extension)
 
-One-click Brightspace content sync from Chrome directly to the local Brightspace Study Sync Study Panel (`http://127.0.0.1:9495`).
+One-click Brightspace content sync from Chrome directly to the local Brightspace Study Sync Study Panel (`http://127.0.0.1:9495`, or your custom port) in `v0.8.0`.
 
 ## Setup
 
@@ -12,9 +12,9 @@ One-click Brightspace content sync from Chrome directly to the local Brightspace
 
 ## Pairing
 
-1. Open the Study Panel **Settings** drawer and locate **Chrome Extension Bridge**.
-2. Click **Copy Pair Code** (reads your local persistent token stored in `~/.brightspace-study-sync/extension_token.json`).
-3. Click the **Chrome Brightspace Bridge** toolbar icon in Chrome, paste the pair code, and click **Save & Test**.
+1. Open **Study Panel -> Settings -> Copy Pair Code** directly in Settings (reads your local persistent token stored in `~/.brightspace-study-sync/extension_token.json`).
+2. Click the **Chrome Brightspace Bridge** toolbar icon in Chrome, paste the pair code, and click **Save & Test**.
+3. If you run the Study Panel on a custom port, expand the collapsed custom port box inside the popup and update the port; the clickable **Open Study Panel** link in both the welcome guide and main popup card updates automatically to match your configured port.
 4. Confirm the status pill switches to **Connected**.
 
 ## Optional Custom Brightspace Domain

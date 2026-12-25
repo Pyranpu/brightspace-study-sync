@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "id": "chrome-brightspace-bridge",
   "name": "Chrome Brightspace Bridge",
-  "version": "0.7.6",
+  "version": "0.8.0",
   "description": "One-click MV3 Chrome extension that queues Brightspace downloads and syncs them directly to the local loopback Study Panel with SHA-256 deduplication and assessment blocking.",
   "category": "integration",
   "tier": "first_party",

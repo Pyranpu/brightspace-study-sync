@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "id": "research",
   "name": "Research & Literature Pipeline",
-  "version": "0.7.5",
+  "version": "0.8.0",
   "description": "Open Access paper retrieval with Gate 2 PDF validation, selective 3-tier Deep Research triage with quarantine, and local Zotero citation sync with Word OpenXML output.",
   "category": "research",
   "tier": "first_party",

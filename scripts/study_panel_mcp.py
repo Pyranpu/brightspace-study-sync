@@ -32,6 +32,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 from course_sync import (  # noqa: E402
     MAX_CUSTOM_INSTRUCTIONS_CHARS,
+    NOTEBOOKLM_ALLOWED_EXTENSIONS,
     NOTEBOOKLM_FORBIDDEN_PATHS,
     STRICTNESS_LEVELS,
     VALID_LENGTH_MODES,
@@ -44,6 +45,7 @@ from course_sync import (  # noqa: E402
     compute_sha256_file,
     is_discovery_quarantined,
     is_item_nlm_supported,
+    is_primary_local_path,
     load_course_state,
     load_user_profile,
     migrate_strictness_config,
@@ -56,6 +58,7 @@ from course_sync import (  # noqa: E402
     set_strictness_level,
     sniff_document_title,
     utc_now_iso,
+    validate_downloaded_file,
     write_custom_instructions_file,
 )
 from workspace_detect import (  # noqa: E402
@@ -101,7 +104,7 @@ import ui_style  # noqa: E402
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
 PANEL_HTML_PATH = SCRIPTS_DIR.parent / "ui" / "dist" / "panel.html"
 VALID_LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
-def _load_plugin_version(default: str = "0.7.6") -> str:
+def _load_plugin_version(default: str = "0.8.0") -> str:
     manifest_path = SCRIPTS_DIR.parent / "plugin.json"
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -243,7 +246,7 @@ def _is_excluded_extension_download(
     return False
 
 _EXT_HTML_WRAPPER_URL_RE = re.compile(
-    r"(?i)(?:/d2l/home(?:/\d+)?(?:[/?#]|$)|/d2l/le/(?:content|lessons)/\d+(?:/Home|/downloads/toc)?(?:[/?#]|$)|/d2l/lp/auth/login|/d2l/error)"
+    r"(?i)(?:/d2l/home(?:/\d+)?/?(?:[?#]|$)|/d2l/le/(?:content|lessons)/\d+(?:/Home|/downloads/toc)?/?(?:[?#]|$)|/d2l/lp/auth/login|/d2l/error)"
 )
 _EXT_HOME_HTML_NAME_RE = re.compile(r"(?i)^home(?:\s*\(\d+\))?\.html?$")
 _EXT_CONTENT_FILE_URL_RE = re.compile(
@@ -1021,7 +1024,6 @@ def build_state(
         selected = discovered_by_resolved.get(resolved_last, Path(courses[0]["course_dir"]))
     else:
         resolved_style = ui_style.load_style(workspace_dir=workspace_dir)
-        panel_cfg = resolved_style.get("panel") or {}
         if use_repo_gemini:
             repo_dir = Path(workspace_scope["root_dir"])
             gemini_state = load_gemini_state(repo_dir, ponytail_installed=companions["ponytail"])
@@ -1083,7 +1085,6 @@ def build_state(
             it["is_discovery_quarantined"] = is_discovery_quarantined(it)
 
     resolved_style = ui_style.load_style(workspace_dir=selected)
-    panel_cfg = resolved_style.get("panel") or {}
 
     return {
         "courses_root": str(root),
@@ -1678,7 +1679,7 @@ def _derive_course_code_from_zip(zip_path: Path, explicit_code: str = "") -> str
     raw = explicit_code.strip() if explicit_code.strip() else zip_path.stem
     raw = re.sub(r"(?i)(?:_?table[_ ]of[_ ]contents|_?toc|_?brightspace)$", "", raw).strip()
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", raw).strip("._-")
-    return (cleaned[:48] or "IMPORTED-COURSE").upper()
+    return sanitize_windows_segment((cleaned[:48] or "IMPORTED-COURSE").upper(), fallback="COURSE")
 
 
 def _tool_app_import_brightspace_zip(args: dict[str, Any]) -> dict[str, Any]:
@@ -1713,6 +1714,7 @@ def _tool_app_import_brightspace_zip(args: dict[str, Any]) -> dict[str, Any]:
             fallback_name=zip_path.name,
         )
     else:
+        course_code = sanitize_windows_segment(course_code, fallback="COURSE")
         course_dir = (dest_root / course_code).resolve()
         if not course_dir.is_relative_to(courses_root):
             raise ValueError("Invalid course_code path.")
@@ -1720,76 +1722,100 @@ def _tool_app_import_brightspace_zip(args: dict[str, Any]) -> dict[str, Any]:
     course_sync_py = SCRIPTS_DIR / "course_sync.py"
     with _get_course_import_lock(course_dir):
         if not (course_dir / "course_config.json").is_file():
-            init_proc = subprocess.run(
-                [sys.executable, str(course_sync_py), "init", "--course", course_code, "--root", str(course_dir.parent)],
+            _run_course_sync_init(course_dir.parent, course_code, course_title, org_unit_id)
+        if org_unit_id:
+            with _STATE_IO_LOCK:
+                cfg, _ = load_course_state(course_dir)
+                if str(cfg.get("org_unit_id") or "").strip() != org_unit_id:
+                    cfg["org_unit_id"] = org_unit_id
+                    save_json_atomic(course_dir / "course_config.json", cfg)
+
+        staging_root = course_dir / ".sync_staging"
+        staging_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="toc_unzipped_", dir=str(staging_root)) as tmp_extract:
+            sync_proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(course_sync_py),
+                    "sync",
+                    "--course-dir",
+                    str(course_dir),
+                    "--toc-zip-handoff",
+                    str(zip_path),
+                    "--extract-dir",
+                    tmp_extract,
+                ],
                 capture_output=True,
                 text=True,
-                timeout=60,
+                timeout=120,
             )
-            if init_proc.returncode != 0:
-                raise RuntimeError(init_proc.stderr.strip() or init_proc.stdout.strip() or "course_sync init failed")
+            if sync_proc.returncode != 0:
+                err_msg = sync_proc.stderr.strip() or sync_proc.stdout.strip() or "course_sync sync failed"
+                if any(
+                    marker in err_msg
+                    for marker in (
+                        "BadZipFile",
+                        "File is not a zip file",
+                        "Unsafe zip",
+                        "escapes extract_dir",
+                        "not a valid zip",
+                        "Bad CRC",
+                    )
+                ):
+                    raise ValueError(f"Invalid or unsafe ZIP archive: {err_msg}")
+                raise RuntimeError(err_msg)
 
-        sync_proc = subprocess.run(
-            [sys.executable, str(course_sync_py), "sync", "--course-dir", str(course_dir), "--toc-zip-handoff", str(zip_path)],
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        if sync_proc.returncode != 0:
-            err_msg = sync_proc.stderr.strip() or sync_proc.stdout.strip() or "course_sync sync failed"
-            if any(
-                marker in err_msg
-                for marker in (
-                    "BadZipFile",
-                    "File is not a zip file",
-                    "Unsafe zip",
-                    "escapes extract_dir",
-                    "not a valid zip",
-                    "Bad CRC",
+            try:
+                sync_summary = json.loads(sync_proc.stdout)
+            except ValueError:
+                sync_summary = {"raw_output": sync_proc.stdout.strip()}
+
+            extract_dir = Path(sync_summary.get("extract_dir") or tmp_extract)
+            toc_candidates = [p for p in extract_dir.rglob("toc.json")] if extract_dir.is_dir() else []
+            if toc_candidates:
+                ingest_proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(course_sync_py),
+                        "ingest",
+                        "--course-dir",
+                        str(course_dir),
+                        "--toc",
+                        str(toc_candidates[0]),
+                        "--downloads-dir",
+                        str(extract_dir),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
                 )
-            ):
-                raise ValueError(f"Invalid or unsafe ZIP archive: {err_msg}")
-            raise RuntimeError(err_msg)
-
-        try:
-            sync_summary = json.loads(sync_proc.stdout)
-        except ValueError:
-            sync_summary = {"raw_output": sync_proc.stdout.strip()}
-
-        extract_dir = Path(sync_summary.get("extract_dir") or (course_dir / ".sync_staging" / "toc_unzipped"))
-        toc_candidates = [p for p in extract_dir.rglob("toc.json")] if extract_dir.is_dir() else []
-        if toc_candidates:
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(course_sync_py),
-                    "ingest",
-                    "--course-dir",
-                    str(course_dir),
-                    "--toc",
-                    str(toc_candidates[0]),
-                    "--downloads-dir",
-                    str(extract_dir),
-                ],
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
-        elif extract_dir.is_dir():
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(course_sync_py),
-                    "ingest",
-                    "--course-dir",
-                    str(course_dir),
-                    "--from-dir",
-                    str(extract_dir),
-                ],
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
+                if ingest_proc.returncode != 0:
+                    raise RuntimeError(
+                        ingest_proc.stderr.strip()
+                        or ingest_proc.stdout.strip()
+                        or "course_sync ingest failed"
+                    )
+            elif extract_dir.is_dir():
+                ingest_proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(course_sync_py),
+                        "ingest",
+                        "--course-dir",
+                        str(course_dir),
+                        "--from-dir",
+                        str(extract_dir),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                if ingest_proc.returncode != 0:
+                    raise RuntimeError(
+                        ingest_proc.stderr.strip()
+                        or ingest_proc.stdout.strip()
+                        or "course_sync ingest failed"
+                    )
 
     _persist_last_course_dir(course_dir)
     state = build_state(str(course_dir), str(courses_root))
@@ -1851,7 +1877,7 @@ def _validate_download_file_path(file_raw: str) -> Path:
         raise PermissionError(
             f"file_path '{resolved}' is outside allowed Downloads directories."
         )
-    if resolved.is_symlink() or not resolved.exists():
+    if candidate.is_symlink() or not resolved.exists():
         raise FileNotFoundError(f"Downloaded file not found: {resolved}")
     if not stat.S_ISREG(resolved.lstat().st_mode):
         raise PermissionError(f"file_path is not a regular file: {resolved}")
@@ -1908,7 +1934,12 @@ def _find_matching_course_folder(courses_root: Path, clean_code: str) -> Path | 
     return two_level_matches[0] if two_level_matches else None
 
 
-def _run_course_sync_init(init_root: Path, init_course: str, course_title: str) -> None:
+def _run_course_sync_init(
+    init_root: Path,
+    init_course: str,
+    course_title: str,
+    org_unit_id: str = "",
+) -> None:
     course_sync_py = SCRIPTS_DIR / "course_sync.py"
     init_cmd = [
         sys.executable,
@@ -1921,6 +1952,8 @@ def _run_course_sync_init(init_root: Path, init_course: str, course_title: str) 
     ]
     if course_title:
         init_cmd.extend(["--title", course_title[:120]])
+    if org_unit_id:
+        init_cmd.extend(["--org-unit-id", org_unit_id])
     init_proc = subprocess.run(init_cmd, capture_output=True, text=True, timeout=60)
     if init_proc.returncode != 0:
         raise RuntimeError(init_proc.stderr.strip() or init_proc.stdout.strip() or "course_sync init failed")
@@ -1937,7 +1970,8 @@ def _resolve_or_init_extension_course(
         courses_root.mkdir(parents=True, exist_ok=True)
         existing = discover_courses(courses_root)
         clean_ou = str(org_unit_id or "").strip()
-        clean_code = re.sub(r"[^A-Za-z0-9._-]+", "-", str(course_code or "").strip()).strip("._-").upper()
+        raw_code = re.sub(r"[^A-Za-z0-9._-]+", "-", str(course_code or "").strip()).strip("._-").upper()
+        clean_code = sanitize_windows_segment(raw_code, fallback="COURSE") if raw_code else ""
         norm_code = _normalize_course_match_key(clean_code)
 
         # 1. Match by org_unit_id in course_config.json
@@ -1975,12 +2009,12 @@ def _resolve_or_init_extension_course(
             if not (matched_dir / "course_config.json").is_file():
                 sanitized_name = sanitize_windows_segment(matched_dir.name, fallback=clean_code or "COURSE")
                 if sanitized_name == matched_dir.name:
-                    _run_course_sync_init(matched_dir.parent, matched_dir.name, course_title)
+                    _run_course_sync_init(matched_dir.parent, matched_dir.name, course_title, clean_ou)
                 else:
                     # Preserve existing folder name (e.g. spaces like "CVG 5175") without leaving a sibling.
                     with tempfile.TemporaryDirectory() as stage_tmp:
                         stage_root = Path(stage_tmp)
-                        _run_course_sync_init(stage_root, clean_code or sanitized_name, course_title)
+                        _run_course_sync_init(stage_root, clean_code or sanitized_name, course_title, clean_ou)
                         staged_dir = stage_root / sanitize_windows_segment(clean_code or sanitized_name, fallback="COURSE")
                         for item in staged_dir.rglob("*"):
                             rel = item.relative_to(staged_dir)
@@ -1998,13 +2032,14 @@ def _resolve_or_init_extension_course(
             return matched_dir, resolved_code
 
         # 4. Initialize new course workspace
-        derived_code = clean_code or (f"OU-{clean_ou}" if clean_ou else _derive_course_code_from_zip(Path(fallback_name), ""))
+        raw_derived = clean_code or (f"OU-{clean_ou}" if clean_ou else _derive_course_code_from_zip(Path(fallback_name), ""))
+        derived_code = sanitize_windows_segment(raw_derived, fallback="COURSE")
         course_dir = (courses_root / derived_code).resolve()
         if not course_dir.is_relative_to(courses_root.resolve()):
             raise ValueError("Invalid course folder path.")
 
         if not (course_dir / "course_config.json").is_file():
-            _run_course_sync_init(courses_root, derived_code, course_title)
+            _run_course_sync_init(courses_root, derived_code, course_title, clean_ou)
 
         return course_dir, derived_code
 
@@ -2029,6 +2064,9 @@ def _tool_app_import_brightspace_file(args: dict[str, Any]) -> dict[str, Any]:
             "Rejected Brightspace HTML wrapper page (not a course file). "
             "Open the course -> Content -> Table of Contents -> Download."
         )
+    valid_ok, valid_reason = validate_downloaded_file(src_path)
+    if not valid_ok:
+        raise ValueError(f"Rejected invalid download ({valid_reason}).")
 
     courses_root = _resolve_effective_courses_root(args.get("courses_root")).resolve()
     course_dir, course_code = _resolve_or_init_extension_course(
@@ -2079,8 +2117,13 @@ def _tool_app_import_brightspace_file(args: dict[str, Any]) -> dict[str, Any]:
         rel_posix = dest_path.relative_to(course_dir).as_posix()
         topic_id = f"ext_{sha256[:12]}"
 
+        is_primary = is_primary_local_path(rel_posix) and not is_discovery_quarantined(
+            {"category": category, "local_path": rel_posix}
+        )
+        nlm_supported = is_primary and (dest_path.suffix.lower() in NOTEBOOKLM_ALLOWED_EXTENSIONS)
+
         with _STATE_IO_LOCK:
-            _, latest_manifest = load_course_state(course_dir)
+            latest_cfg, latest_manifest = load_course_state(course_dir)
             latest_items = latest_manifest.setdefault("items", {})
             latest_items[topic_id] = {
                 "topic_id": topic_id,
@@ -2090,6 +2133,8 @@ def _tool_app_import_brightspace_file(args: dict[str, Any]) -> dict[str, Any]:
                 "category": category,
                 "sha256": sha256,
                 "status": "synced",
+                "is_primary_source": is_primary,
+                "active_for_query": nlm_supported,
                 "source_url": source_url,
                 "module_title": module_title,
                 "org_unit_id": org_unit_id,
@@ -2097,6 +2142,8 @@ def _tool_app_import_brightspace_file(args: dict[str, Any]) -> dict[str, Any]:
                 "origin": "chrome_extension_bridge",
             }
             save_json_atomic(course_dir / "manifest.json", latest_manifest)
+            if nlm_supported:
+                _mark_dirty_if_nlm_enabled(course_dir, latest_cfg)
 
     _persist_last_course_dir(course_dir)
     return {
@@ -2181,6 +2228,35 @@ def _tool_app_get_extension_pair_code(args: dict[str, Any]) -> dict[str, Any]:
     })
 
 
+def _lint_style_or_default(file_path: Path, course_dir: Path | None) -> dict[str, Any]:
+    if style_linter is not None:
+        return style_linter.lint_file(file_path, course_dir=course_dir)
+    return {
+        "style_score": 100,
+        "style_status": "ok",
+        "findings_count": 0,
+        "findings": [],
+        "voice_card_active": False,
+        "voice_card_scope": "default",
+        "style_fix_prompt": "",
+    }
+
+
+def _persist_uploaded_compile_file(
+    file_path: Path,
+    course_dir: Path | None,
+    output_name: str,
+) -> str | None:
+    if not (course_dir and course_dir.is_dir()):
+        return None
+    persist_dir = course_dir / "notes" / "study-sets"
+    persist_dir.mkdir(parents=True, exist_ok=True)
+    safe_out, _ = _sanitize_upload_filename(output_name or file_path.name, ALLOWED_COMPILE_EXTS)
+    persist_path = persist_dir / safe_out
+    shutil.copy2(str(file_path), str(persist_path))
+    return str(persist_path)
+
+
 def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
     file_raw = str(args.get("file_path") or "").strip()
     if not file_raw:
@@ -2194,14 +2270,21 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
 
     course_dir_raw = str(args.get("course_dir") or "").strip()
     course_dir = Path(course_dir_raw).expanduser().resolve() if course_dir_raw else None
+    ephemeral_upload = bool(args.get("ephemeral_upload", False))
+    output_name = str(args.get("output_name") or "").strip()
     threshold_raw = float(args.get("threshold") if args.get("threshold") is not None else 80)
     threshold_ratio = threshold_raw / 100.0 if threshold_raw > 1.0 else threshold_raw
     compile_script = SCRIPTS_DIR / "compile_study_guide.py"
 
     if ext == ".md":
-        out_dir = (course_dir / "notes" / "study-sets") if course_dir and course_dir.is_dir() else file_path.parent
+        if course_dir and course_dir.is_dir():
+            out_dir = course_dir / "notes" / "study-sets"
+        elif ephemeral_upload:
+            out_dir = _resolve_effective_courses_root(args.get("courses_root")) / "_compiled"
+        else:
+            out_dir = file_path.parent
         out_dir.mkdir(parents=True, exist_ok=True)
-        out_stem = _smart_compile_stem(file_path, str(args.get("output_name") or ""))
+        out_stem = _smart_compile_stem(file_path, output_name)
         out_docx = out_dir / f"{out_stem}.docx"
         comp_proc = subprocess.run(
             [sys.executable, str(compile_script), "compile", "--input", str(file_path), "--docx", str(out_docx)],
@@ -2242,11 +2325,7 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
                 pass
         total_lines = max(1, skipped + flagged)
         af3_score = round(((total_lines - below) / total_lines) * 100) if flagged else 100
-        style_report = (
-            style_linter.lint_file(file_path, course_dir=course_dir)
-            if style_linter is not None
-            else {"style_score": 100, "style_status": "ok", "findings_count": 0, "findings": [], "voice_card_active": False, "voice_card_scope": "default", "style_fix_prompt": ""}
-        )
+        style_report = _lint_style_or_default(file_path, course_dir)
         return _ok_result({
             "ok": True,
             "file_type": "md",
@@ -2275,10 +2354,11 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
         except ValueError:
             lint_data = {"compliant": lint_proc.returncode == 0, "violations": []}
         compliant = bool(lint_data.get("compliant", False))
-        style_report = (
-            style_linter.lint_file(file_path, course_dir=course_dir)
-            if style_linter is not None
-            else {"style_score": 100, "style_status": "ok", "findings_count": 0, "findings": [], "voice_card_active": False, "voice_card_scope": "default", "style_fix_prompt": ""}
+        style_report = _lint_style_or_default(file_path, course_dir)
+        output_path_val = (
+            _persist_uploaded_compile_file(file_path, course_dir, output_name)
+            if ephemeral_upload
+            else str(file_path)
         )
         return _ok_result({
             "ok": True,
@@ -2286,7 +2366,7 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
             "af3_score": 100 if compliant else 70,
             "compliant": compliant,
             "violations": lint_data.get("violations", []),
-            "output_path": str(file_path),
+            "output_path": output_path_val,
             "status": "verified" if compliant else "review_needed",
             "style_score": style_report["style_score"],
             "style_status": style_report["style_status"],
@@ -2301,11 +2381,16 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
     import zipfile
     if not zipfile.is_zipfile(file_path):
         raise ValueError("Invalid .xlsx workbook archive.")
+    output_path_val = (
+        _persist_uploaded_compile_file(file_path, course_dir, output_name)
+        if ephemeral_upload
+        else str(file_path)
+    )
     return _ok_result({
         "ok": True,
         "file_type": "xlsx",
         "af3_score": 100,
-        "output_path": str(file_path),
+        "output_path": output_path_val,
         "status": "verified",
     })
 
@@ -2753,16 +2838,21 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _reject_extension_if_unsafe(self, require_token: bool = True) -> tuple[bool, str]:
+    def _reject_proxy_or_bad_host(self) -> bool:
         if (
             self.headers.get("X-Forwarded-For")
             or self.headers.get("Forwarded")
             or self.headers.get("X-Real-IP")
         ):
             self._send_json(403, {"error": "Proxy headers are forbidden on loopback server."})
-            return True, ""
+            return True
         if not _is_valid_loopback_host_header(self.headers.get("Host", ""), self.server.bound_port):
             self._send_json(403, {"error": "Invalid Host header."})
+            return True
+        return False
+
+    def _reject_extension_if_unsafe(self, require_token: bool = True) -> tuple[bool, str]:
+        if self._reject_proxy_or_bad_host():
             return True, ""
         origin = (self.headers.get("Origin") or "").strip()
         cors_origin = ""
@@ -2784,15 +2874,7 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
         if not path.startswith("/api/extension/"):
             self._send_json(404, {"error": f"Not found: {path}"})
             return
-        if (
-            self.headers.get("X-Forwarded-For")
-            or self.headers.get("Forwarded")
-            or self.headers.get("X-Real-IP")
-        ):
-            self._send_json(403, {"error": "Proxy headers are forbidden on loopback server."})
-            return
-        if not _is_valid_loopback_host_header(self.headers.get("Host", ""), self.server.bound_port):
-            self._send_json(403, {"error": "Invalid Host header."})
+        if self._reject_proxy_or_bad_host():
             return
         origin = (self.headers.get("Origin") or "").strip()
         if not origin or not _CHROME_EXT_ORIGIN_RE.fullmatch(origin):
@@ -2808,15 +2890,7 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _reject_if_unsafe(self, require_token: bool = False) -> bool:
-        if (
-            self.headers.get("X-Forwarded-For")
-            or self.headers.get("Forwarded")
-            or self.headers.get("X-Real-IP")
-        ):
-            self._send_json(403, {"error": "Proxy headers are forbidden on loopback server."})
-            return True
-        if not _is_valid_loopback_host_header(self.headers.get("Host", ""), self.server.bound_port):
-            self._send_json(403, {"error": "Invalid Host header."})
+        if self._reject_proxy_or_bad_host():
             return True
         origin = self.headers.get("Origin", "")
         if origin and not _is_valid_loopback_origin(origin):
@@ -3052,6 +3126,7 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
                     "output_name": safe_name,
                     "course_dir": (self.headers.get("X-BSS-Course-Dir") or "").strip(),
                     "threshold": float(self.headers.get("X-BSS-Threshold") or "80"),
+                    "ephemeral_upload": True,
                 })
             self._send_json(200, res)
         except (ValueError, FileNotFoundError, OSError, RuntimeError) as exc:

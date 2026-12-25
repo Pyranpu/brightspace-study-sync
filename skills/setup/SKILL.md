@@ -15,7 +15,7 @@ Use this skill when the user invokes `/setup` or asks to verify, fix, or configu
 
 **Strict Agent-Only Guardrail:** Everything inside Step A, Step C branching logic, and tool call notes is strictly internal to the agent. NEVER print internal instructions, tool names, conditional hints, or parenthetical branching notes (such as `(If no, launch...)`, `(Start syncing...)`, or `(Only suggest Anki if...)`) in your reply to the user. Run all checks silently first, then write a warm, clear, student-friendly response.
 
-**Line-1-Only & Honest Model-Escalation Guardrails:** Keep `/setup` lightweight (designed to run on lightweight/fast models). Detect Gemini vs. Claude statefully without asking survey questions, run Drive and NotebookLM pre-checks silently, and propose the default Drive study root cleanly. Keep any prompt/trigger handoff bare on Line 1 only. When a task needs heavy environment installation, full course bulk onboarding, or multi-stage research-paper setup, honestly recommend `/setupfull` or a higher-tier model rather than straining a lightweight session.
+**First-Line-Only & Honest Model-Escalation Guardrails:** Keep `/setup` lightweight (designed to run on lightweight/fast models). Detect Gemini vs. Claude statefully without asking survey questions, run Drive and NotebookLM pre-checks silently, and propose the default Drive study root cleanly. Tell students to paste any suggested slash command as the **first line of a new chat message** (never say "on Line 1"). When a task needs heavy environment installation, full course bulk onboarding, or multi-stage research-paper setup, honestly recommend `/setupfull` or a higher-tier model rather than straining a lightweight session.
 
 ## Step A: Mandatory Silent Checks (Before Printing Anything)
 
@@ -40,17 +40,26 @@ Run `python "<plugin>/scripts/course_sync.py" setup-check --workspace-dir "<acti
 
 Present a warm, readable, minimal menu-first response built from the real Step A findings. Keep raw folder paths, MCP config paths, companion plugin install URLs, and CLI flags hidden behind explicit user requests or `/setupfull` instead of printing them up front on first-time onboarding. Include these parts in order, keeping every line natural and free of developer jargon:
 
-1. **What would you like to do next?** (show a brief, uncluttered 3-choice plain-English menu right after the status snapshot, putting the zero-sign-in first win first):
-   - **Import your first Brightspace course (works right now, zero extra sign-ins):** Open your course in Brightspace -> **Table of Contents** -> click **Download** once, then drop or paste the ZIP path here and I will organize it locally in seconds.
+1. **What would you like to do next?** (show a brief, uncluttered 3-choice plain-English menu right after the status snapshot, putting the zero-extension, zero-sign-in first win first):
+   - **Import your first Brightspace course (works right now, zero extensions or extra sign-ins):** Open Brightspace -> **Content** -> **Table of Contents** -> click **Download**, then drop the ZIP or paste its path here. *(Optional faster method if you installed the **Chrome Brightspace Bridge** extension: click **Sync to BSS** right next to **Download**.)* After importing, paste `/setupfull course` as the first line of a new chat message to link NotebookLM and pick your source rules.
    - **Connect cloud study tools (optional 1-click upgrades):** Connect NotebookLM or Google Drive, one step at a time.
-   - **Choose display style:** Switch between **Default** (cat banner and colored status dots), **Compact** (no mascot, tighter output), or **Plain Mode** (ASCII-only `[OK]`/`[!]` markers, saved outside Git).
-2. **Brief Connection Notes (Only What Needs Attention):**
+   - **Tour features or choose display style:** Paste `/features` for a quick tour of everything this plugin can do, or switch between **Default** (cat banner and colored status dots), **Compact** (no mascot, tighter output), or **Plain Mode** (ASCII-only `[OK]`/`[!]` markers, saved outside Git).
+2. **Quick Plain-English Orientation (3 short bullets, only when helpful on first run):**
+   - **What is the Study Panel?** Your local course dashboard to pick which PDFs AI can read, copy pairing codes, build Studio prompts, and check style or grounding status. Open it anytime by asking `"Open the Study Sources panel"` or visiting `http://127.0.0.1:9495`.
+   - **Create a NotebookLM notebook (2 ways):** **Automatic** via `/setupfull course` when NotebookLM is signed in, or **Manual**: open `notebooklm.google.com` -> click **+ New notebook** -> copy the browser URL -> open **Study Panel -> Settings** -> paste it into **NotebookLM URL** -> click **Save**.
+   - **What is Configure Chat?** It tells NotebookLM how to answer and keeps your course rules out of Sources so citation chips stay clean.
+3. **Brief Connection Notes (Only What Needs Attention):**
    - Summarize only the items from Step A that actually need action (`NotebookLM`, `Google Drive`, `Style Reference`, or optional `Notion Master Semester Hub`), reminding the student that local course import works immediately even before connecting cloud tools.
    - Only share technical details (such as `notebooklm-mcp-cli`, `54yyyu/zotero-mcp`, `~/.claude.json` / `./.mcp.json` paths, companion plugin GitHub links for `usage-monitor`, `agy-fast`, or `ponytail`, or local `Brightspace-Courses/<COURSE_CODE>/` folder paths) when the user explicitly asks for them, runs `/setupfull`, or is on Claude Code.
-3. **Quota & Context Tip (2 short lines max, tailored to the detected runtime):**
+4. **Quota & Context Tip (2 short lines max, tailored to the detected runtime):**
    - **If Gemini on a Google plan is detected:** NotebookLM handles heavy course reading on its own quota while Antigravity manages your workspace; start a **new chat** or run `/compact` when context fills up.
    - **If Claude is detected:** Claude handles local course workspaces and study outputs; `/gemini-refine` packages feedback locally for Gemini web, and starting a fresh chat or running `/compact` keeps sessions lean.
-4. **Short Footer Line:** End with one brief line letting the student know they can reply in plain English with their choice, run `/setup` anytime for a fast status check, or run `/setupfull` for full plugin, course, or research-paper onboarding.
+5. **What to do next (Always End With Copy-Ready Commands):**
+   Show these exact commands and tell the student to paste the one they want as the first line of a new chat message:
+   - `/features` (quick tour of everything this plugin can do)
+   - `/setupfull course` (link an imported course, connect NotebookLM, and pick source lock rules)
+   - `/brightspace-sync` (import and screen a Brightspace course)
+   - `/setup` (re-check live connections anytime)
 
 **Agent Rule for Flashcards & Anki (Never Print as a Rule):**
 - Route flashcards to **NotebookLM** (`/notebook-studio`) by default.
@@ -63,7 +72,7 @@ Present a warm, readable, minimal menu-first response built from the real Step A
 Only guide the user through what they picked or what still needs attention from Step A. Handle **one clear step at a time**, waiting for their reply before moving to the next item:
 
 1. **If the user chooses to import a Brightspace course right away (First Win before OAuth):**
-   - Do not block them on NotebookLM or Google Drive sign-ins. Ask for their downloaded Brightspace Table of Contents ZIP path (or course code + title) and run local course initialization + ZIP extraction immediately (`course_sync.py init` + `sync --toc-zip-handoff` + `report` + `instructions build --summary --copy`), then celebrate the organized folder and offer to connect NotebookLM or Google Drive next.
+   - Do not block them on NotebookLM or Google Drive sign-ins. If they already synced via the **Chrome Brightspace Bridge extension**, detect the initialized folder and skip straight to offering `/setupfull course` for NotebookLM linking and source locking. Otherwise ask for their downloaded Brightspace Table of Contents ZIP path (or course code + title) and run local course initialization + ZIP extraction immediately (`course_sync.py init` + `sync --toc-zip-handoff` + `report` + `instructions build --summary --copy`), then celebrate the organized folder and offer `/setupfull course` to connect NotebookLM or Google Drive next.
 2. **If connecting NotebookLM (optional cloud upgrade):**
    - If the `notebooklm` MCP server is not installed/registered yet, offer to install `notebooklm-mcp-cli` immediately (`uv tool install notebooklm-mcp-cli` or `pip install notebooklm-mcp-cli`) and add its server entry (`~/.gemini/antigravity/mcp_config.json` on Antigravity, or `~/.claude.json` / `./.mcp.json` on Claude Code) once the user confirms.
    - Once `notebooklm` MCP is reachable, offer to open sign-in right now, call `auth_setup(show_browser=true)` when they say yes, and re-check `server_health` after they finish signing in.

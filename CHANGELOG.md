@@ -2,6 +2,38 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.8.0] - 2026-12-24
+
+### Added
+- **`/features` Interactive Tour (`skills/features/SKILL.md`):** Added a plain-English, outcome-first `/features` slash command with topic zoom-ins (`/features quota`, `/features notebooklm`, `/features study`, etc.), a Quick Command Cheat Sheet, and a copy-ready closing menu. Led `suggestedPrompts` in `plugin.json` with `/features`.
+- **Study Panel Onboarding Help & 6-Step Tour (`ui/src/index.html`, `ui/src/panel.js`, `ui/src/helpers.js`):** Added a dismissible NotebookLM setup banner, collapsible **What is this Study Panel?** help section, and **Launch 6-Step Tour** button so first-time users can orient themselves directly inside the dashboard.
+- **Dynamic `course_sync.py status` Next-Step Hints (`scripts/course_sync.py`):** Upgraded `status` output to print context-aware next-step hints matching each course's current sync and setup state.
+- **Isolated 5-Stage New-User E2E Audit Suite (`tests/test_new_user_e2e_audit.py`):** Added an end-to-end audit suite exercising fresh onboarding, import, screening, status discovery, and compilation paths without touching real student course folders.
+
+### Changed
+- **Full `v0.8.0` Version Alignment:** Updated version strings across manifests, UI handshake, installers, `README.md`, `docs/`, and release notes (`deliverables/RELEASE_NOTES_v0.8.0.md`) to `v0.8.0` (holding `1.0.0`).
+- **All 13 Slash Commands Upgraded (`skills/*/SKILL.md`):** Added plain-English **What to do next** sections across every slash command, added 2-way NotebookLM creation instructions (automatic via MCP or manual browser URL pasted in Study Panel Settings), added AGY -> Gemini Web -> back to AGY + FxckMcp quota-reset guides, and replaced `"Neon Low"` in `/setupfull` with `"a fast, lightweight model"`.
+- **Chrome Brightspace Bridge Popup (`extensions/chrome-brightspace-bridge/chrome-extension/popup.html`, `popup.js`):** Added a clickable dynamic-port **Open Study Panel** link in both the welcome guide and main card, clarified the Pair Code label (`Study Panel -> Settings -> Copy Pair Code`), and collapsed custom port settings inside an expandable box.
+- **Study Panel Labels & Pairing (`ui/src/index.html`, `ui/src/panel.js`):** Renamed strictness controls to **Source Rules (Strictness Level)**, updated the context copy notice to **Copy Context Packet** (removing legacy `"Neon Context Packet"` wording), and placed **Copy Pair Code** directly inside **Settings**.
+- **Docs & Release Storefront (`README.md`, `docs/SETUP_GUIDE.md`, `docs/USER_GUIDE.md`, `docs/FXCKMCP_BRIDGE.md`, `docs/EXTENSIONS.md`, `extensions/chrome-brightspace-bridge/README.md`):** Updated `USER_GUIDE.md` toggle label to **Gemini Web / Local**, added smart inside-file slide/chapter title extraction and `L03-1` chalkboard/workboard grouping details to Section 1, added candid **Honest Limits** to `README.md`, and published the ready-to-ship `v0.8.0` release kit.
+
+### Fixed
+- **Extension Toggle Wiring Bug (`ui/src/panel.js`):** Corrected `makeToggleSwitch` argument order in `renderExtensions` so extension switches in Settings render enabled and fire `onChange` cleanly instead of staying permanently disabled and throwing `TypeError`.
+- **Empty Folder Name `innerHTML` XSS (`ui/src/panel.js`):** Replaced raw string interpolation into `innerHTML` in `renderCourseLibrary` with DOM `createElement` + `textContent` so folder names containing HTML characters cannot execute scripts.
+- **Tutorial Step 5 Copy & Steps 4-6 View Switching (`ui/src/helpers.js`, `ui/src/panel.js`):** Updated Step 5 copy to match the `.md`, `.tex`, and `.xlsx` compile drop zone (instead of asking students to drop PDFs/slides), switched `renderTutorialStep` into `#course-workspace-modules` for Steps 4-6, and auto-opened parent `<details>` elements when highlighting anchors.
+- **Space, Underscore, and Windows Reserved Course-Code Import Crash (`scripts/study_panel_mcp.py`, `scripts/course_sync.py`):** Passed derived and explicit course codes through `sanitize_windows_segment` consistently so callers and `cmd_init` resolve the exact same folder name instead of failing with `FileNotFoundError`.
+- **Over-Broad Brightspace `.html` Wrapper Regex (`extensions/chrome-brightspace-bridge/chrome-extension/background.js`, `scripts/study_panel_mcp.py`):** Anchored homepage/wrapper URL matching so genuine `/viewContent/` and `/topics/files/download/` `.html` course files import cleanly while `Home.htm` shells stay blocked.
+- **Dirty ZIP Extraction Staging & Unchecked `ingest` Failures (`scripts/study_panel_mcp.py`, `scripts/course_sync.py`):** Cleared/isolated ZIP extraction staging per import so stale `toc.json` files never hijack later module imports, and checked `ingest` subprocess return codes so failures surface explicitly instead of reporting false success.
+- **Screen 2 Integrity Check on Single-File Extension Imports (`scripts/study_panel_mcp.py`):** Added Screen 2 validation on single-file Chrome extension imports to reject 0-byte files and HTML SSO login pages disguised under binary extensions.
+- **Multi-Tab Download Isolation & Fast/Redirected Download Race (`extensions/chrome-brightspace-bridge/chrome-extension/background.js`):** Isolated tab download context across concurrent tabs and handled fast or redirected downloads without dropping or misattributing files.
+- **Study Guide Comma-Bullet CSV Hijack & `anki_paper` DOCX Export (`extensions/study-compilers/scripts/compile_study_guide.py`):** Fixed study guide parsing so bullets containing commas are not misread as CSV rows, and fixed `anki_paper` DOCX export handling.
+- **2-Level `cmd_status` Discovery & `BRIGHTSPACE_COURSES_ROOT` (`scripts/course_sync.py`):** Updated `cmd_status` to scan 2-level `<Folder>/<Course>` course libraries and respect `BRIGHTSPACE_COURSES_ROOT`.
+- **`compute_lock_status` Migration, Drive-Only Quarantine/Forbidden Filtering & `.jpeg` (`scripts/course_sync.py`):** Ran `migrate_strictness_config` inside `compute_lock_status`, filtered quarantined discovery reports and forbidden internal filenames in `is_item_nlm_supported`, and added `.jpeg` to `NOTEBOOKLM_ALLOWED_EXTENSIONS`.
+- **`/api/upload` Temp Path Handling (`scripts/study_panel_mcp.py`):** Stopped returning deleted ephemeral temp paths as `output_path` for `.tex`/`.xlsx` compile-verify uploads and avoided writing `.md` DOCX outputs into OS temp folders when `course_dir` is omitted.
+- **Sandboxed Iframe Dismiss & Clipboard Fallbacks (`ui/src/panel.js`):** Added an in-memory fallback when `localStorage` throws inside opaque-origin sandboxed iframes so dismissing the NotebookLM setup banner sticks for the session, alongside safer clipboard copy fallbacks.
+- **Stale Banners & `.banner` Wrapping (`ui/src/panel.js`, `ui/src/panel.css`):** Cleared stale course banners when no course is selected and fixed `.banner` flex wrapping on narrower viewports.
+- **2-Column `.view-nav` & CSS Token Fixes (`ui/src/panel.css`):** Changed `.view-nav` from 3 columns to 2 to match the `Sources` and `Queue Studio` tabs, replaced undefined `--border-subtle` / `--surface-input` variables with defined `:root` tokens, and removed a shadowed duplicate `.btn-primary` rule.
+
 ## [0.7.6] - 2026-12-24
 
 ### Fixed

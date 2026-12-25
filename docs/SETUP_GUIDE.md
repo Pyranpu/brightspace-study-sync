@@ -6,7 +6,7 @@
 
 </div>
 
-This linear 15-minute tutorial takes you from zero to your first organized Brightspace course, NotebookLM hub, and Study Panel launch.
+This linear 15-minute tutorial (`v0.8.0`) takes you from zero to your first organized Brightspace course, NotebookLM hub, and Study Panel launch.
 
 ---
 
@@ -65,29 +65,37 @@ Run the printed `start-study-panel` command (or add `-InstallAutostart` / `--ins
 
 ## Step 2: Run `/setup` & Import Your First Course (Works Immediately, Zero Extra Sign-Ins)
 
-Start a new chat inside your `Brightspace-Courses` project and type:
+Start a new chat inside your `Brightspace-Courses` project and paste this as the first line of a new chat message:
 
 ```text
 /setup
 ```
 
-`/setup` runs silent checks and gives you a plain-English menu starting with **Import your first Brightspace course**:
+`/setup` runs silent checks and gives you a plain-English menu. Use **Path 1** below for zero extra setup:
 
-1. Open your course in Brightspace, go to **Table of Contents**, and click **Download** once to save the full-course ZIP.
-2. Tell `/setup` you want to import your first course and drop or paste the path to that ZIP.
-3. Antigravity unzips it locally in seconds, skips graded quizzes and external homework links, sorts your lecture PDFs and HTML pages cleanly into `sources/` and `pages/`, and builds your `COURSE_INDEX.md` and `notebooklm_custom_instructions.txt`.
+- **Path 1: Download Table of Contents ZIP (no extension needed):**
+  1. Open your course in Brightspace, go to **Table of Contents**, and click **Download** once to save the full-course `.zip`.
+  2. Tell `/setup` you want to import your first course and drop or paste the path to that `.zip`.
+  3. Antigravity unzips it locally in seconds, skips graded quizzes and external homework links, sorts your lecture PDFs and HTML pages cleanly into `sources/` and `pages/`, and builds your `COURSE_INDEX.md` and `notebooklm_custom_instructions.txt`.
+- **Path 2: Chrome Brightspace Bridge (optional faster 1-click method if installed):** Open **Study Panel -> Settings -> Copy Pair Code** directly in Settings, paste it into the Chrome extension popup (its clickable **Open Study Panel** link follows your custom port if you change it in the collapsed port box), then click **Sync to BSS** right next to a Brightspace **Download** button to sort single files automatically.
 
-*(For full multi-course setup or choosing between **Local + Online (Hybrid)**, **Local Only (Private PC)**, and **Online Only (Browser & Drive)**, you can also run `/setupfull course` on Line 1. Claude Code users: run `/course-init <COURSE_CODE>` followed by `/course-ingest`.)*
+*(For full course setup, choosing between **Local + Online (Hybrid)**, **Local Only (Private PC)**, and **Online Only (Browser & Drive)**, and linking NotebookLM in one go, paste `/setupfull course` as the first line of a new chat message. Want a quick tour of every feature first? Paste `/features` as the first line of a new chat message. Claude Code users: run `/course-init <COURSE_CODE>` followed by `/course-ingest`.)*
 
 ---
 
 ## Step 3: Optional 1-Click Upgrades (NotebookLM, Google Drive & Study Panel)
 
+> **What is the Study Panel?** The Study Panel is your local course dashboard (`http://127.0.0.1:9495` in Standalone mode, or opened inside Antigravity chat). It shows your imported classes as clickable cards, includes a collapsible **What is this Study Panel?** help section with **Launch 6-Step Tour**, lets you turn specific lecture files on or off for NotebookLM, copy your pairing code directly in Settings, and create flashcards or cheat sheets.
+
 Once your first course is organized locally, connect your cloud study tools whenever you are ready:
 
-1. **NotebookLM & Google Drive:** Ask `/setup` to connect **NotebookLM** or **Google Drive** one step at a time (it installs prerequisites and opens the single sign-in click for you). In NotebookLM, upload only primary files from `sources/` and `pages/` (never `COURSE_INDEX.md`, `DEADLINES.md`, or `03-Discovery-Reports/`) and paste `notebooklm_custom_instructions.txt` into **Configure Chat > Custom**.
-2. **Study Panel:** Ask Antigravity `"Open the Study Sources panel"` to view your clickable Course Tiles, check your strictness level (`Level 1`, `Level 2`, or `Level 3`), and copy grounded context packets or Studio presets.
-3. **Optional Companion Tools:** Run `/setupfull plugins` on Line 1 only if you later want AnkiConnect, Zotero, Notion, or the 24/7 Local Bridge.
+### Create a NotebookLM Notebook (2 Ways)
+- **Automatic (via MCP):** Paste `/setupfull course` as the first line of a new chat message. Antigravity handles the setup, opens the single sign-in click, and creates/links your NotebookLM notebook automatically.
+- **Manual (in your browser):** Open `notebooklm.google.com`, click **+ New notebook**, copy the web address at the top of your browser (`https://notebooklm.google.com/notebook/...`), open **Study Panel -> Settings**, paste it into **NotebookLM URL**, and click **Save**.
+
+1. **Upload clean files to NotebookLM & Google Drive:** Upload only primary files from `sources/` and `pages/` (never `COURSE_INDEX.md`, `DEADLINES.md`, or `03-Discovery-Reports/`). Paste `notebooklm_custom_instructions.txt` into **Configure Chat > Custom** so course rules never show up as fake citation chips.
+2. **Open Study Panel:** Ask Antigravity `"Open the Study Sources panel"` (or open `http://127.0.0.1:9495` in Standalone mode) to browse your clickable Course Tiles, adjust **Source Rules (Strictness Level)** (`Level 1`, `Level 2`, or `Level 3`), click **Copy Context Packet** when handing off context, or launch the 6-Step Tour anytime.
+3. **Optional Companion Tools:** Paste `/setupfull plugins` as the first line of a new chat message only if you later want AnkiConnect, Zotero, Notion, or the 24/7 FxckMcp Local Bridge.
 
 ![Brightspace Study Sync Course Library](../assets/screenshots/01-course-library.png)
 

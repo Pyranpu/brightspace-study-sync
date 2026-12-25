@@ -434,7 +434,8 @@ def _looks_like_csv_block(lines: list[str]) -> bool:
         return False
     col_counts: list[int] = []
     for line in lines:
-        if not line.strip() or line.strip().startswith("#") or "|" in line:
+        s = line.strip()
+        if not s or s.startswith(("#", "![", "$$")) or "|" in line or _BULLET_RE.match(line):
             return False
         if "," not in line:
             return False
@@ -822,6 +823,51 @@ def compile_study_guide(
     }
 
 
+def _append_segments_to_paragraph(p: Any, segments: list[dict[str, Any]], parse_xml: Any) -> None:
+    for seg in segments:
+        if seg.get("kind") == "math":
+            omml_xml = seg.get("omml") or (
+                latex_to_omml(str(seg.get("latex", "")), display=bool(seg.get("display", False)))
+                if seg.get("latex")
+                else ""
+            )
+            if omml_xml:
+                p._p.append(parse_xml(omml_xml))
+            else:
+                p.add_run(str(seg.get("latex") or ""))
+        else:
+            p.add_run(str(seg.get("value", "")))
+
+
+def _render_block_into_cell(cell: Any, blk: dict[str, Any], parse_xml: Any, first: bool) -> None:
+    p = cell.paragraphs[0] if first else cell.add_paragraph()
+    btype = blk.get("type")
+    if btype == "math_block":
+        omml_xml = blk.get("omml") or (
+            latex_to_omml(str(blk.get("latex", "")), display=True) if blk.get("latex") else ""
+        )
+        if omml_xml:
+            p._p.append(parse_xml(omml_xml))
+        elif blk.get("text"):
+            p.add_run(str(blk["text"]))
+    elif btype == "table":
+        headers = blk.get("headers", [])
+        rows = blk.get("rows", [])
+        lines = []
+        if headers:
+            lines.append(" | ".join(str(h) for h in headers))
+        for row in rows:
+            capped = row[: len(headers)] if headers else row
+            lines.append(" | ".join(str(v) for v in capped))
+        p.add_run("\n".join(lines))
+    elif btype == "image_slot":
+        p.add_run(f"[Image: {blk.get('caption') or blk.get('slot') or ''}]")
+    elif blk.get("segments"):
+        _append_segments_to_paragraph(p, blk["segments"], parse_xml)
+    else:
+        p.add_run(str(blk.get("text") or ""))
+
+
 def compile_to_docx(
     doc: dict[str, Any],
     output_path: Path,
@@ -847,8 +893,17 @@ def compile_to_docx(
         hdr[1].text = "Back (Answer / Mechanism)"
         for card in cards:
             row_cells = table.add_row().cells
-            row_cells[0].text = card["front"]
-            row_cells[1].text = card["back"]
+            row_cells[0].text = str(card.get("front") or "")
+            blocks = card.get("blocks") or []
+            back_text = str(card.get("back") or "")
+            if blocks and re.fullmatch(r"\d+\s+study\s+block\(s\)", back_text):
+                for b_idx, blk in enumerate(blocks):
+                    _render_block_into_cell(row_cells[1], blk, parse_xml, first=(b_idx == 0))
+            elif "$" in back_text:
+                segs, _ = _extract_inline_math_segments(back_text)
+                _append_segments_to_paragraph(row_cells[1].paragraphs[0], segs, parse_xml)
+            else:
+                row_cells[1].text = back_text
     else:
         for sec in doc.get("sections", []):
             lvl = min(max(int(sec.get("level", 1)), 1), 4)
@@ -857,17 +912,25 @@ def compile_to_docx(
                 btype = blk.get("type")
                 if btype == "math_block":
                     p = word_doc.add_paragraph()
-                    p._p.append(parse_xml(blk["omml"]))
+                    omml_xml = blk.get("omml") or (
+                        latex_to_omml(str(blk.get("latex", "")), display=True)
+                        if blk.get("latex")
+                        else ""
+                    )
+                    if omml_xml:
+                        p._p.append(parse_xml(omml_xml))
+                    elif blk.get("text"):
+                        p.add_run(str(blk["text"]))
                 elif btype == "table":
                     headers = blk.get("headers", [])
                     rows = blk.get("rows", [])
                     if headers:
                         t = word_doc.add_table(rows=1 + len(rows), cols=len(headers))
                         for c_idx, h_text in enumerate(headers):
-                            t.rows[0].cells[c_idx].text = h_text
+                            t.rows[0].cells[c_idx].text = str(h_text)
                         for r_idx, row in enumerate(rows, start=1):
-                            for c_idx, val in enumerate(row):
-                                t.rows[r_idx].cells[c_idx].text = val
+                            for c_idx, val in enumerate(row[: len(headers)]):
+                                t.rows[r_idx].cells[c_idx].text = str(val)
                 elif btype == "image_slot":
                     img_path = blk.get("path")
                     if img_path and Path(img_path).is_file():
@@ -876,11 +939,7 @@ def compile_to_docx(
                         word_doc.add_paragraph(f"[Image: {blk.get('caption') or blk.get('slot')}]")
                 else:
                     p = word_doc.add_paragraph(style="List Bullet" if btype == "bullet" else None)
-                    for seg in blk.get("segments", []):
-                        if seg.get("kind") == "math":
-                            p._p.append(parse_xml(seg["omml"]))
-                        else:
-                            p.add_run(seg.get("value", ""))
+                    _append_segments_to_paragraph(p, blk.get("segments", []), parse_xml)
 
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -1184,10 +1243,16 @@ def generate_cheat_sheet(
     if not re.fullmatch(r"[0-9A-F]{6}", clean_accent):
         raise ValueError(f"Invalid accent_hex color '{accent_hex}'. Expected a 6-digit hex color like #1A73E8.")
 
+    if not isinstance(sections, list):
+        raise ValueError("Cheat Sheet sections must be a list of section objects.")
     flat_lines: list[str] = []
-    for sec in sections:
+    for idx, sec in enumerate(sections):
+        if not isinstance(sec, dict):
+            raise ValueError(f"Cheat Sheet section at index {idx} must be a dict object.")
+        if "items" in sec and sec["items"] is not None and not isinstance(sec["items"], list):
+            raise ValueError(f"Cheat Sheet section at index {idx} field 'items' must be a list.")
         flat_lines.append(str(sec.get("title") or ""))
-        for item in sec.get("items", []):
+        for item in sec.get("items") or []:
             flat_lines.append(str(item))
         if sec.get("note"):
             flat_lines.append(str(sec["note"]))
@@ -1415,7 +1480,11 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "cheat-sheet":
             raw = json.loads(Path(args.input).read_text(encoding="utf-8"))
-            sections = raw.get("sections", raw) if isinstance(raw, dict) else raw
+            sections = raw.get("sections") if isinstance(raw, dict) else raw
+            if not isinstance(sections, list):
+                raise ValueError(
+                    "Cheat Sheet input JSON must be a list of sections or an object with a 'sections' list."
+                )
             res = generate_cheat_sheet(
                 course_code=args.course,
                 sections=sections,
@@ -1433,7 +1502,7 @@ def main(argv: list[str] | None = None) -> int:
             res = lint_exam_compliance(text)
             print(json.dumps(res, indent=2))
             return 0 if res["compliant"] else 2
-    except (FileNotFoundError, OSError, json.JSONDecodeError, ValueError) as exc:
+    except (FileNotFoundError, OSError, RuntimeError, json.JSONDecodeError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 

@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "id": "notion-hub",
   "name": "Master Notion Semester Hub",
-  "version": "0.7.5",
+  "version": "0.8.0",
   "description": "Build and incrementally sync a Master Notion Semester Hub across synced Brightspace courses using native Notion MCP styling and relational databases.",
   "category": "integration",
   "tier": "first_party",

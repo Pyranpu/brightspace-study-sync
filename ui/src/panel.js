@@ -38,6 +38,7 @@ import {
   matchesLocationMode,
   needsProvenanceConfirmation,
   parseSemesterCode,
+  shouldShowNotebookLmSetupBanner,
   syncStatusTag,
   toFileUri,
 } from "./helpers.js";
@@ -79,6 +80,8 @@ const els = {
   customizeRibbonMenu: $("customize-ribbon-menu"),
   customizeRibbonList: $("customize-ribbon-list"),
   tutorialLaunchBtn: $("tutorial-launch-btn"),
+  panelHelp: $("panel-help"),
+  panelHelpTourBtn: $("panel-help-tour-btn"),
   refreshStateBtn: $("refresh-state-btn"),
   settingsToggleBtn: $("settings-toggle-btn"),
   lockPill: $("lock-pill"),
@@ -95,6 +98,10 @@ const els = {
   studioBtn: $("studio-btn"),
   chatResetBanner: $("chat-reset-banner"),
   clearResetFlagBtn: $("clear-reset-flag-btn"),
+  nlmSetupBanner: $("nlm-setup-banner"),
+  nlmSetupOpenBtn: $("nlm-setup-open-btn"),
+  nlmSetupCopyCmdBtn: $("nlm-setup-copy-cmd-btn"),
+  nlmSetupDismissBtn: $("nlm-setup-dismiss-btn"),
   violationsBox: $("violations-box"),
   noticeBar: $("notice-bar"),
   settingsDrawer: $("settings-drawer"),
@@ -247,6 +254,7 @@ let chatResetPollTimer = null;
 let lastChatResetState = { courseDir: null, dirty: false };
 let autoIndexedCourses = new Set();
 let collapsedGroups = new Set();
+const dismissedNlmBanners = new Set();
 let activeViewer = { relPath: "", rawContent: "" };
 let activeView = "sources";
 let selectedSemester = "All";
@@ -371,6 +379,9 @@ function renderHeader(state) {
     els.drivePill.classList.add("hidden");
     els.reconnectBtn.classList.add("hidden");
     els.quotaPill.classList.add("hidden");
+    els.chatResetBanner?.classList.add("hidden");
+    els.nlmSetupBanner?.classList.add("hidden");
+    els.violationsBox?.classList.add("hidden");
     els.activeCount.textContent = "0 / 0 active";
     els.refreshNotebookBtn.disabled = true;
     els.studioBtn.disabled = true;
@@ -450,6 +461,13 @@ function renderHeader(state) {
   }
 
   els.chatResetBanner.classList.toggle("hidden", !nlm.sources_dirty_chat_reset_needed);
+  if (els.nlmSetupBanner) {
+    const showNlmSetup = shouldShowNotebookLmSetupBanner(
+      state,
+      isNlmBannerDismissed(state.course_dir),
+    );
+    els.nlmSetupBanner.classList.toggle("hidden", !showNlmSetup);
+  }
   const violations = lock.violations || [];
   if (!lock.is_securely_locked && violations.length > 0 && state.config.source_lock_mode === "strict_notebooklm") {
     els.violationsBox.textContent = violations.join(" ");
@@ -905,9 +923,15 @@ function renderCourseLibrary(state) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
     const isFolderEmpty = selectedSemester !== "All" && diskFolders.includes(selectedSemester);
-    empty.innerHTML = isFolderEmpty
-      ? `<p class="empty-title">Folder "${selectedSemester}" is empty</p><p class="empty-sub">Import a Brightspace ZIP or move a course into this folder.</p>`
-      : '<p class="empty-title">No courses found</p><p class="empty-sub">Sync a Brightspace course or import a Table of Contents ZIP to see course tiles here.</p>';
+    const emptyTitle = document.createElement("p");
+    emptyTitle.className = "empty-title";
+    emptyTitle.textContent = isFolderEmpty ? `Folder "${selectedSemester}" is empty` : "No courses found";
+    const emptySub = document.createElement("p");
+    emptySub.className = "empty-sub";
+    emptySub.textContent = isFolderEmpty
+      ? "Import a Brightspace ZIP or move a course into this folder."
+      : "Sync a Brightspace course or import a Table of Contents ZIP to see course tiles here.";
+    empty.append(emptyTitle, emptySub);
     els.courseTilesGrid.appendChild(empty);
     return;
   }
@@ -1373,14 +1397,19 @@ function renderExtensions(state) {
         desc.textContent = ext.valid === false ? "Invalid extension.json manifest" : (ext.description || "");
         meta.append(titleLine, desc);
 
-        const toggle = makeToggleSwitch(Boolean(ext.enabled), async (nextChecked) => {
-          const updated = await callAppTool("app_toggle_extension", {
-            ext_id: ext.id,
-            enabled: nextChecked,
-            course_dir: currentState?.course_dir || undefined,
-          });
-          if (updated) renderState(updated);
-        }, ext.valid === false, `Toggle ${ext.name || ext.id}`);
+        const toggle = makeToggleSwitch(
+          Boolean(ext.enabled),
+          ext.valid === false,
+          `Toggle ${ext.name || ext.id}`,
+          async (nextChecked) => {
+            const updated = await callAppTool("app_toggle_extension", {
+              ext_id: ext.id,
+              enabled: nextChecked,
+              course_dir: currentState?.course_dir || undefined,
+            });
+            if (updated) renderState(updated);
+          },
+        );
 
         row.append(meta, toggle);
         els.extensionsList.appendChild(row);
@@ -2014,8 +2043,8 @@ async function generateStudioArtifact() {
   });
   const mode = getHostMode();
   if (studioTarget === "gemini" || mode !== "chat") {
-    try {
-      await navigator.clipboard.writeText(prompt);
+    const ok = await copyTextToClipboard(prompt);
+    if (ok) {
       if (studioTarget === "gemini") {
         showNotice("Copied Studio prompt for Gemini Web.");
       } else if (mode === "standalone") {
@@ -2023,7 +2052,7 @@ async function generateStudioArtifact() {
       } else {
         showNotice("Copied prompt. Paste it into an Antigravity chat (or open Study Sources inside a chat to run in 1 click).");
       }
-    } catch {
+    } else {
       showNotice("Select and copy the Command Preview above.");
     }
     return;
@@ -2227,12 +2256,23 @@ function renderTutorialStep() {
     target = document.querySelector(step.selector);
   }
   if (target) {
-    if (els.courseAppLauncher?.contains(target) && sourcesSubView !== "launcher" && currentState?.course_dir) {
+    if (
+      (els.courseAppLauncher?.contains(target) || els.courseWorkspaceModules?.contains(target)) &&
+      sourcesSubView !== "launcher" &&
+      currentState?.course_dir
+    ) {
       sourcesSubView = "launcher";
       renderSourcesSubView();
     } else if (els.courseLibraryView?.contains(target) && sourcesSubView !== "library") {
       sourcesSubView = "library";
       renderSourcesSubView();
+    }
+    let ancestor = target.parentElement;
+    while (ancestor) {
+      if (ancestor.tagName === "DETAILS") {
+        ancestor.open = true;
+      }
+      ancestor = ancestor.parentElement;
     }
     target.classList.add("tutorial-highlight");
     if (typeof target.scrollIntoView === "function") {
@@ -2270,6 +2310,12 @@ if (els.tutorialLaunchBtn) {
   els.tutorialLaunchBtn.addEventListener("click", () =>
     tutorialIndex >= 0 ? closeTutorial() : openTutorial(0),
   );
+}
+if (els.panelHelpTourBtn) {
+  els.panelHelpTourBtn.addEventListener("click", () => {
+    els.panelHelp?.removeAttribute("open");
+    openTutorial(0);
+  });
 }
 if (els.tutorialCloseBtn) els.tutorialCloseBtn.addEventListener("click", closeTutorial);
 if (els.tutorialBackBtn) {
@@ -2327,7 +2373,7 @@ if (els.copyNeonPacketBtn) {
     if (currentState.voice_card?.summary) {
       lines.push(`Voice Card (${currentState.voice_card.scope || "default"}): ${currentState.voice_card.summary}`);
     }
-    copyTextWithNotice(lines.join("\n"), "Copied Neon Context Packet.", "Unable to copy Neon Context Packet.");
+    copyTextWithNotice(lines.join("\n"), "Copied Context Packet.", "Unable to copy Context Packet.");
   });
 }
 if (els.copyStyleFixBtn) {
@@ -2617,6 +2663,49 @@ els.nlmEnabled.addEventListener("change", () => saveSettings());
 els.clearResetFlagBtn.addEventListener("click", () =>
   saveSettings({ sources_dirty_chat_reset_needed: false }),
 );
+function isNlmBannerDismissed(courseDir) {
+  if (!courseDir) return false;
+  if (dismissedNlmBanners.has(courseDir)) return true;
+  try {
+    return localStorage.getItem(`bss_dismissed_nlm_banner:${courseDir}`) === "1";
+  } catch {
+    return false;
+  }
+}
+function dismissNlmBanner(courseDir) {
+  if (!courseDir) return;
+  dismissedNlmBanners.add(courseDir);
+  try {
+    localStorage.setItem(`bss_dismissed_nlm_banner:${courseDir}`, "1");
+  } catch {
+    // ignore storage errors
+  }
+}
+if (els.nlmSetupOpenBtn) {
+  els.nlmSetupOpenBtn.addEventListener("click", () => {
+    setActiveView("settings");
+    if (els.nlmUrl) {
+      els.nlmUrl.focus();
+      els.nlmUrl.scrollIntoView?.({ block: "center" });
+    }
+  });
+}
+if (els.nlmSetupCopyCmdBtn) {
+  els.nlmSetupCopyCmdBtn.addEventListener("click", async () => {
+    const copied = await copyTextToClipboard("/setupfull course");
+    if (copied) {
+      showNotice("Copied '/setupfull course'. Paste it as the first line of a new chat message in Antigravity or Claude Code to finish NotebookLM setup.");
+    } else {
+      showNotice("Paste /setupfull course as the first line of a new chat message in Antigravity or Claude Code to finish NotebookLM setup.");
+    }
+  });
+}
+if (els.nlmSetupDismissBtn) {
+  els.nlmSetupDismissBtn.addEventListener("click", () => {
+    dismissNlmBanner(currentState?.course_dir);
+    els.nlmSetupBanner?.classList.add("hidden");
+  });
+}
 els.refreshNotebookBtn.addEventListener("click", refreshNotebookFlow);
 els.reconnectBtn.addEventListener("click", reconnectAuth);
 els.studioBtn.addEventListener("click", () =>
@@ -2636,10 +2725,10 @@ els.instructionsBtn.addEventListener("click", openInstructionsDrawer);
 els.pinContextBtn.addEventListener("click", pinLockToChat);
 els.closeInstructionsBtn.addEventListener("click", () => setActiveView("settings"));
 els.copyInstructionsBtn.addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(els.instructionsText.value);
+  const ok = await copyTextToClipboard(els.instructionsText.value);
+  if (ok) {
     showNotice("Copied custom instructions.");
-  } catch {
+  } else {
     els.instructionsText.select();
     showNotice("Select all and copy from the box.");
   }
@@ -2678,12 +2767,8 @@ if (els.copyPairCodeBtn) {
 }
 els.viewerCloseBtn.addEventListener("click", () => setActiveView("sources"));
 els.viewerCopyBtn.addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(activeViewer.rawContent);
-    showNotice("Copied Studio output.");
-  } catch {
-    showNotice("Unable to copy to clipboard.");
-  }
+  const ok = await copyTextToClipboard(activeViewer.rawContent);
+  showNotice(ok ? "Copied Studio output." : "Unable to copy to clipboard.");
 });
 els.viewerOpenPaneBtn.addEventListener("click", () => {
   if (currentState?.course_dir && activeViewer.relPath) {
@@ -2698,7 +2783,7 @@ els.customChatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) sendCustomNotebookPrompt();
 });
 
-const app = new App({ name: "Notebook Hub", version: "0.7.5" }, {});
+const app = new App({ name: "Notebook Hub", version: "0.8.0" }, {});
 
 function initStandaloneTheme() {
   let saved = "";

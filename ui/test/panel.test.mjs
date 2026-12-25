@@ -38,6 +38,7 @@ import {
   normalizeWorkspaceModules,
   parseSemesterCode,
   sanitizeContextText,
+  shouldShowNotebookLmSetupBanner,
   syncStatusTag,
   validateAccentHex,
 } from "../src/helpers.js";
@@ -997,7 +998,7 @@ test("chrome bridge clears stale tab context, skips homepage links, isolates fil
           finalUrl: opts.url,
           filename: "C:\\Users\\demo\\Downloads\\Home.htm",
           mime: "text/html",
-          state: "complete",
+          state: "in_progress",
         });
         return id;
       },
@@ -1159,7 +1160,7 @@ test("chrome bridge clears stale tab context, skips homepage links, isolates fil
   assert.ok(pendingMeta);
   assert.equal(pendingMeta.org_unit_id, "605654");
   assert.equal(pendingMeta.course_code, "ITD7100");
-  assert.equal(pendingMeta.rewritten_from_homepage, false);
+  assert.equal("rewritten_from_homepage" in pendingMeta, false);
 
   // (4) Completing a Home.htm download from /d2l/home/605654 is rejected without fetch or removeFile,
   //     and an interrupted download clears pending_dl_<id> and logs an error toast/history.
@@ -1177,7 +1178,6 @@ test("chrome bridge clears stale tab context, skips homepage links, isolates fil
     source_url: "https://uottawa.brightspace.com/d2l/home/605654",
     org_unit_id: "605654",
     course_code: "ITD7100",
-    rewritten_from_homepage: false,
   });
   await downloadChangedListeners[0]({ id: 102, state: { current: "complete" } });
   assert.equal(fetchCalls.length, 0);
@@ -1250,4 +1250,411 @@ test("chrome bridge clears stale tab context, skips homepage links, isolates fil
   assert.ok(tocSent.some((m) => m.type === "BSS_ARM_NEXT_DOWNLOAD"));
   assert.equal(tocSent.some((m) => m.type === "BSS_SYNC_DOWNLOAD"), false);
   assert.equal(sessionStore.get("pending_tab_7").armed, true);
+});
+
+test("shouldShowNotebookLmSetupBanner shows only for unlinked non-local courses and respects dismiss", () => {
+  const freshState = {
+    course_dir: "D:/Courses/PHYS2101",
+    config: {
+      storage_mode: "google_drive",
+      sync: { notebooklm: { notebook_url: "" } },
+    },
+  };
+  assert.equal(shouldShowNotebookLmSetupBanner(freshState, false), true);
+  assert.equal(shouldShowNotebookLmSetupBanner(freshState, true), false);
+  assert.equal(
+    shouldShowNotebookLmSetupBanner({
+      ...freshState,
+      config: { ...freshState.config, storage_mode: "local" },
+    }),
+    false,
+  );
+  assert.equal(
+    shouldShowNotebookLmSetupBanner({
+      ...freshState,
+      config: { ...freshState.config, sync: { notebooklm: { notebook_url: "https://notebooklm.google.com/notebook/abc" } } },
+    }),
+    false,
+  );
+  assert.equal(shouldShowNotebookLmSetupBanner({ course_dir: null, config: freshState.config }), false);
+});
+
+test("bundled panel.html includes dismissible NotebookLM setup banner hooks", () => {
+  const raw = fs.readFileSync(distHtmlPath, "utf8");
+  for (const id of [
+    "nlm-setup-banner",
+    "nlm-setup-open-btn",
+    "nlm-setup-copy-cmd-btn",
+    "nlm-setup-dismiss-btn",
+  ]) {
+    assert.ok(raw.includes(id), `Missing NotebookLM setup banner hook: ${id}`);
+  }
+});
+
+test("beginner-friendly Study Panel help, NotebookLM 2-way hint, and popup.html link/details hooks", () => {
+  const raw = fs.readFileSync(distHtmlPath, "utf8");
+  for (const hook of [
+    "panel-help",
+    "panel-help-tour-btn",
+    "nlm-url-hint",
+    "settings-advanced",
+    "What is this Study Panel?",
+    "Launch 6-Step Tour",
+    "Auto-created via",
+    "first line of a new chat message",
+  ]) {
+    assert.ok(raw.includes(hook), `Missing beginner UI hook in dist/panel.html: ${hook}`);
+  }
+  const indexSrc = fs.readFileSync(path.resolve(__dirname, "../src/index.html"), "utf8");
+  const bridgeIdx = indexSrc.indexOf('id="extension-bridge-row"');
+  const advancedIdx = indexSrc.indexOf('id="settings-advanced"');
+  assert.ok(bridgeIdx > 0 && advancedIdx > bridgeIdx, "extension-bridge-row must appear before collapsed settings-advanced");
+
+  const popupPath = path.resolve(
+    __dirname,
+    "../../extensions/chrome-brightspace-bridge/chrome-extension/popup.html",
+  );
+  const popup = fs.readFileSync(popupPath, "utf8");
+  assert.ok(popup.includes('href="http://127.0.0.1:9495"'), "popup.html must link to Study Panel");
+  assert.ok(popup.includes("Open Study Panel"), "popup.html must show Open Study Panel link");
+  assert.ok(popup.includes("Advanced (custom port)"), "popup.html must collapse port inside details");
+  assert.ok(popup.includes("Study Panel -&gt; Settings -&gt; Copy Pair Code"), "popup.html must clarify Pair Code location");
+  assert.equal(popup.includes("\u2014"), false, "Em-dash found in popup.html");
+  assert.equal(popup.includes("\u2013"), false, "En-dash found in popup.html");
+});
+
+test("all TUTORIAL_STEPS anchors exist in index.html with updated Step 2/5/6 copy and launcher/details handling", () => {
+  const indexSrc = fs.readFileSync(path.resolve(__dirname, "../src/index.html"), "utf8");
+  for (const step of TUTORIAL_STEPS) {
+    assert.ok(
+      indexSrc.includes(`data-tutorial-step="${step.anchor}"`),
+      `Missing data-tutorial-step="${step.anchor}" in ui/src/index.html`,
+    );
+  }
+  assert.ok(
+    TUTORIAL_STEPS[1].body.includes(".zip") && TUTORIAL_STEPS[1].body.includes("#zip-import-zone"),
+    "Step 2 must mention Brightspace .zip imports / #zip-import-zone",
+  );
+  assert.ok(
+    TUTORIAL_STEPS[4].body.includes(".md") &&
+      TUTORIAL_STEPS[4].body.includes(".tex") &&
+      TUTORIAL_STEPS[4].body.includes(".xlsx"),
+    "Step 5 must explain compiling/verifying .md, .tex, or .xlsx files",
+  );
+  assert.ok(
+    TUTORIAL_STEPS[5].title.includes("Source Grounding (AF-3 Trust Bar)"),
+    "Step 6 title must clarify Source Grounding (AF-3 Trust Bar)",
+  );
+
+  const panelJs = fs.readFileSync(path.resolve(__dirname, "../src/panel.js"), "utf8");
+  assert.ok(
+    panelJs.includes("els.courseWorkspaceModules?.contains(target)"),
+    "renderTutorialStep must switch to launcher for targets inside courseWorkspaceModules",
+  );
+  assert.ok(
+    panelJs.includes('ancestor.tagName === "DETAILS"'),
+    "renderTutorialStep must open ancestor <details> elements before highlighting",
+  );
+});
+
+test("panel.js fixes makeToggleSwitch arg order, XSS sink, stale banner clearing, clipboard routing, and v0.8.0 labels", () => {
+  const panelJs = fs.readFileSync(path.resolve(__dirname, "../src/panel.js"), "utf8");
+  assert.match(
+    panelJs,
+    /makeToggleSwitch\(\s*Boolean\(ext\.enabled\),\s*ext\.valid === false,\s*`Toggle \$\{ext\.name \|\| ext\.id\}`\s*,\s*async \(nextChecked\) =>/,
+    "renderExtensions must pass (checked, disabled, ariaLabel, onChange) to makeToggleSwitch",
+  );
+  assert.equal(
+    /empty\.innerHTML\s*=[\s\S]{0,160}selectedSemester/.test(panelJs),
+    false,
+    "renderCourseLibrary must not inject selectedSemester via innerHTML",
+  );
+  assert.ok(panelJs.includes('els.chatResetBanner?.classList.add("hidden")'));
+  assert.ok(panelJs.includes('els.nlmSetupBanner?.classList.add("hidden")'));
+  assert.ok(panelJs.includes('els.violationsBox?.classList.add("hidden")'));
+  assert.equal(
+    panelJs.includes("navigator.clipboard.writeText(prompt)"),
+    false,
+    "generateStudioArtifact must use copyTextToClipboard",
+  );
+  assert.equal(
+    panelJs.includes("navigator.clipboard.writeText(els.instructionsText.value)"),
+    false,
+    "copyInstructionsBtn must use copyTextToClipboard",
+  );
+  assert.equal(
+    panelJs.includes("navigator.clipboard.writeText(activeViewer.rawContent)"),
+    false,
+    "viewerCopyBtn must use copyTextToClipboard",
+  );
+  assert.equal(panelJs.includes("Copied Neon Context Packet"), false);
+  assert.ok(panelJs.includes('version: "0.8.0"'));
+});
+
+test("background.js allows viewContent HTML, rejects Home.htm, isolates multi-tab armed intents, and handles fast completion race", async () => {
+  const extDir = path.resolve(__dirname, "../../extensions/chrome-brightspace-bridge/chrome-extension");
+  const backgroundSrc = fs.readFileSync(path.join(extDir, "background.js"), "utf8");
+
+  const sessionStore = new Map();
+  const localStore = {
+    pairToken: "tok_test_1234567890",
+    port: 9495,
+    autoSortEnabled: true,
+    cleanupExplicitSync: false,
+    cleanupNativeDownload: false,
+    customOrigins: [],
+    syncHistory: [],
+  };
+  const onCreatedListeners = [];
+  const onChangedListeners = [];
+  const fetchCalls = [];
+  const downloadsDb = new Map();
+  let activeTabId = 7;
+
+  const bgChrome = {
+    runtime: {
+      id: "bss-ext-id",
+      onInstalled: { addListener() {} },
+      onMessage: { addListener() {} },
+    },
+    contextMenus: { removeAll(cb) { if (cb) cb(); }, create() {}, onClicked: { addListener() {} } },
+    storage: {
+      local: {
+        async get(defaults) { return { ...defaults, ...localStore }; },
+        async set(obj) { Object.assign(localStore, obj); },
+      },
+      session: {
+        async get(keys) {
+          if (keys === null) return Object.fromEntries(sessionStore.entries());
+          if (typeof keys === "string") return { [keys]: sessionStore.get(keys) };
+          if (Array.isArray(keys)) return Object.fromEntries(keys.map((k) => [k, sessionStore.get(k)]));
+          return {};
+        },
+        async set(obj) { for (const [k, v] of Object.entries(obj)) sessionStore.set(k, v); },
+        async remove(keys) {
+          for (const k of Array.isArray(keys) ? keys : [keys]) sessionStore.delete(k);
+        },
+      },
+    },
+    downloads: {
+      async search({ id }) {
+        const hit = downloadsDb.get(id);
+        return hit ? [hit] : [];
+      },
+      onCreated: { addListener(fn) { onCreatedListeners.push(fn); } },
+      onChanged: { addListener(fn) { onChangedListeners.push(fn); } },
+    },
+    tabs: {
+      async query() { return [{ id: activeTabId }]; },
+      async sendMessage() {},
+    },
+    notifications: { async create() {} },
+    action: { async setBadgeText() {}, async setBadgeBackgroundColor() {} },
+    scripting: { async getRegisteredContentScripts() { return []; }, async registerContentScripts() {} },
+  };
+
+  vm.runInNewContext(backgroundSrc, {
+    chrome: bgChrome,
+    fetch: async (url, init) => {
+      fetchCalls.push({ url, body: JSON.parse(init.body) });
+      return { ok: true, status: 200, async json() { return { ok: true, status: "imported", course_code: "CVG4001" }; } };
+    },
+    URL,
+    Date,
+    Math,
+    Set,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    console,
+  });
+
+  // (1) Real viewContent HTML file is allowed, while /d2l/home/88421 Home.htm is rejected.
+  const viewContentUrl = "https://uottawa.brightspace.com/d2l/le/content/88421/viewContent/99123/View";
+  downloadsDb.set(201, {
+    id: 201,
+    url: viewContentUrl,
+    finalUrl: viewContentUrl,
+    filename: "C:\\Users\\demo\\Downloads\\notes.html",
+    mime: "text/html",
+    state: "complete",
+  });
+  sessionStore.set("pending_dl_201", {
+    explicit: true,
+    tabId: 7,
+    source_url: viewContentUrl,
+    org_unit_id: "88421",
+    course_code: "CVG4001",
+  });
+  await onChangedListeners[0]({ id: 201, state: { current: "complete" } });
+  assert.equal(fetchCalls.length, 1, "viewContent HTML topic must be synced");
+  assert.equal(fetchCalls[0].body.source_url, viewContentUrl);
+
+  const homeUrl = "https://uottawa.brightspace.com/d2l/home/88421";
+  downloadsDb.set(202, {
+    id: 202,
+    url: homeUrl,
+    finalUrl: homeUrl,
+    filename: "C:\\Users\\demo\\Downloads\\Home.htm",
+    mime: "text/html",
+    state: "complete",
+  });
+  sessionStore.set("pending_dl_202", {
+    explicit: true,
+    tabId: 7,
+    source_url: homeUrl,
+    org_unit_id: "88421",
+    course_code: "CVG4001",
+  });
+  await onChangedListeners[0]({ id: 202, state: { current: "complete" } });
+  assert.equal(fetchCalls.length, 1, "Home.htm wrapper from /d2l/home/88421 must be rejected");
+
+  // (2) Multi-tab armed intent isolation & urlOu mismatch clearing.
+  const now = Date.now();
+  sessionStore.set("pending_tab_8", {
+    armed: true,
+    expiresAt: now + 15000,
+    tabId: 8,
+    org_unit_id: "111",
+    course_code: "CVG1111",
+    course_title: "Course 111",
+    module_title: "Mod 111",
+    topic_title: "Topic 111",
+  });
+  sessionStore.set("tab_ctx_7", {
+    url: "https://uottawa.brightspace.com/d2l/le/content/111/Home",
+    org_unit_id: "111",
+    course_code: "CVG1111",
+    course_title: "Course 111",
+    module_title: "Mod 111",
+    topic_title: "Topic 111",
+  });
+  activeTabId = 7;
+
+  const dl203Url = "https://uottawa.brightspace.com/d2l/le/content/222/topics/files/download/1/file";
+  downloadsDb.set(203, { id: 203, url: dl203Url, finalUrl: dl203Url, filename: "slides.pdf", state: "in_progress" });
+  await onCreatedListeners[0]({ id: 203, url: dl203Url, finalUrl: dl203Url, filename: "slides.pdf" });
+  assert.equal(sessionStore.has("pending_tab_8"), true, "Unrelated armed tab 8 must NOT be consumed for OU 222");
+  const meta203 = sessionStore.get("pending_dl_203");
+  assert.ok(meta203);
+  assert.equal(meta203.org_unit_id, "222");
+  assert.equal(meta203.course_code, "", "Mismatched tab course metadata must be cleared");
+
+  // Matching OU consumes tab 8's armed intent.
+  const dl204Url = "https://uottawa.brightspace.com/d2l/le/content/111/topics/files/download/2/file";
+  downloadsDb.set(204, { id: 204, url: dl204Url, finalUrl: dl204Url, filename: "lec2.pdf", state: "in_progress" });
+  await onCreatedListeners[0]({ id: 204, url: dl204Url, finalUrl: dl204Url, filename: "lec2.pdf" });
+  assert.equal(sessionStore.has("pending_tab_8"), false, "Armed tab 8 should be consumed when urlOu matches 111");
+  const meta204 = sessionStore.get("pending_dl_204");
+  assert.ok(meta204 && meta204.explicit === true && meta204.course_code === "CVG1111");
+
+  // (3) Fast/redirected download completion race syncs exactly once.
+  const fastStart = "https://uottawa.brightspace.com/d2l/le/content/333/topics/files/download/3/start";
+  const fastFinal = "https://uottawa.brightspace.com/d2l/le/content/333/topics/files/download/3/final.pdf";
+  downloadsDb.set(205, { id: 205, url: fastStart, finalUrl: fastFinal, filename: "final.pdf", state: "complete" });
+  const fetchesBeforeFast = fetchCalls.length;
+  await onCreatedListeners[0]({ id: 205, url: fastStart, finalUrl: fastFinal, filename: "final.pdf" });
+  assert.equal(fetchCalls.length, fetchesBeforeFast + 1, "Already-complete download must sync immediately");
+  assert.equal(sessionStore.has("pending_dl_205"), false, "pending_dl_205 must be cleared after sync");
+  await onChangedListeners[0]({ id: 205, state: { current: "complete" } });
+  assert.equal(fetchCalls.length, fetchesBeforeFast + 1, "Late onChanged complete must not double-sync");
+});
+
+test("in-memory NLM banner dismiss fallback works when localStorage throws", () => {
+  const panelJs = fs.readFileSync(path.resolve(__dirname, "../src/panel.js"), "utf8");
+  const setMatch = panelJs.match(/const dismissedNlmBanners = new Set\(\);/);
+  const fnMatch = panelJs.match(
+    /function isNlmBannerDismissed\(courseDir\) \{[\s\S]*?\n\}\r?\nfunction dismissNlmBanner\(courseDir\) \{[\s\S]*?\n\}/,
+  );
+  assert.ok(setMatch, "panel.js must define dismissedNlmBanners Set");
+  assert.ok(fnMatch, "panel.js must define isNlmBannerDismissed and dismissNlmBanner");
+
+  const ctx = {
+    Set,
+    localStorage: {
+      getItem() { throw new Error("SecurityError"); },
+      setItem() { throw new Error("SecurityError"); },
+    },
+  };
+  vm.runInNewContext(`${setMatch[0]}\n${fnMatch[0]}`, ctx);
+  assert.equal(ctx.isNlmBannerDismissed("D:/Courses/A"), false);
+  ctx.dismissNlmBanner("D:/Courses/A");
+  assert.equal(ctx.isNlmBannerDismissed("D:/Courses/A"), true);
+  assert.equal(ctx.isNlmBannerDismissed("D:/Courses/B"), false);
+});
+
+test("popup.js updates all Open Study Panel links for custom port 9500", async () => {
+  const extDir = path.resolve(__dirname, "../../extensions/chrome-brightspace-bridge/chrome-extension");
+  const popupHtml = fs.readFileSync(path.join(extDir, "popup.html"), "utf8");
+  const popupSrc = fs.readFileSync(path.join(extDir, "popup.js"), "utf8");
+
+  const linkMatches = popupHtml.match(/data-open-panel-link="1"/g) || [];
+  assert.equal(linkMatches.length, 2, "popup.html must mark both Open Study Panel links");
+
+  const mkEl = (id) => {
+    const listeners = new Map();
+    const attrs = {};
+    return {
+      id,
+      value: "",
+      checked: false,
+      textContent: "",
+      className: "",
+      href: "http://127.0.0.1:9495",
+      classList: { toggle() {}, contains() { return false; } },
+      setAttribute(k, v) {
+        attrs[k] = String(v);
+        if (k === "href") this.href = String(v);
+      },
+      getAttribute(k) { return attrs[k] ?? null; },
+      addEventListener(type, fn) { listeners.set(type, fn); },
+      trigger(type) { return listeners.get(type)?.(); },
+      replaceChildren() {},
+      appendChild() {},
+    };
+  };
+
+  const els = new Map();
+  const getEl = (id) => {
+    if (!els.has(id)) els.set(id, mkEl(id));
+    return els.get(id);
+  };
+  const link1 = mkEl("guide-panel-link");
+  const link2 = mkEl("open-panel-link");
+  const localStore = { pairToken: "", port: 9500, welcomeDismissed: false, syncHistory: [] };
+
+  const fakeDoc = {
+    getElementById: getEl,
+    querySelectorAll(sel) {
+      return sel === "[data-open-panel-link]" ? [link1, link2] : [];
+    },
+    createElement: (tag) => mkEl(tag),
+    createTextNode: (t) => ({ textContent: t }),
+  };
+
+  const fakeChrome = {
+    storage: {
+      local: {
+        async get(defaults) { return { ...defaults, ...localStore }; },
+        async set(obj) { Object.assign(localStore, obj); },
+      },
+      onChanged: { addListener() {} },
+    },
+    tabs: { async query() { return []; } },
+    runtime: {
+      lastError: null,
+      sendMessage(_msg, cb) { cb({ ok: true, data: { port: localStore.port } }); },
+    },
+  };
+
+  vm.runInNewContext(popupSrc, { document: fakeDoc, chrome: fakeChrome, URL, Number });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(link1.href, "http://127.0.0.1:9500");
+  assert.equal(link2.href, "http://127.0.0.1:9500");
+
+  getEl("port-input").value = "9501";
+  await getEl("save-test-btn").trigger("click");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(link1.href, "http://127.0.0.1:9501");
+  assert.equal(link2.href, "http://127.0.0.1:9501");
 });

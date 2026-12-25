@@ -64,3 +64,11 @@ Keep high-level orientation strictly separated from cell-level formula steps:
   - Never omit `Maximum Change = 0.0001` or leave `Maximum Iterations` at Excel's default `100` when the walkthrough teaches step-by-step `F9` convergence.
   - Never skip `F9` / `Ctrl+Shift+F9` reminders on downstream summary or plotting tabs.
   - Keep generated walkthrough `.xlsx` files out of NotebookLM Sources (store under `<course_dir>/notes/study-sets/` or deliverables, not `sources/`).
+
+## What to do next
+
+Tell the student where both matching workbooks (`Unfilled` and `Solved`) were saved (`<course_dir>/notes/study-sets/` or their chosen deliverables folder) and remind them: open the `Unfilled` file first, turn on iterative calculation in Excel or LibreOffice Calc (listed on `0_START_HERE`), and press `F9` (`Ctrl+Shift+F9` in Calc) to step through the solver. Offer these copy-ready commands to paste as the first line of a new chat message:
+- **Pair this spreadsheet with a Cheat Sheet or practice drill:** Paste `/study-sets`.
+- **Generate flashcards or a quiz on NotebookLM's quota:** Paste `/notebook-studio flashcards`.
+- **Customize spreadsheet styling to a sample workbook (optional):** Paste `/build-course-style`.
+- **See all plugin features:** Paste `/features`.

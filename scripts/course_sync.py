@@ -117,6 +117,7 @@ NOTEBOOKLM_ALLOWED_EXTENSIONS = {
     ".mp3",
     ".m4a",
     ".jpg",
+    ".jpeg",
     ".png",
 }
 
@@ -285,6 +286,12 @@ def validate_downloaded_file(path: Path) -> tuple[bool, str]:
 
 def sanitize_windows_segment(name: str, fallback: str = "item") -> str:
     """Sanitize a filename stem or path segment for Windows and POSIX."""
+    raw_stripped = name.strip()
+    if (
+        raw_stripped.upper().endswith("_FILE")
+        and raw_stripped[:-5].upper() in WINDOWS_RESERVED_NAMES
+    ):
+        return f"{raw_stripped[:-5]}_file"
     cleaned = re.sub(r'[<>:"/\\|?*&\x00-\x1f]+', " ", name)
     cleaned = re.sub(r"[\s_]+", "-", cleaned.strip())
     cleaned = re.sub(r"-{2,}", "-", cleaned).strip(".- ")
@@ -2322,12 +2329,53 @@ def _render_gitignore() -> str:
     )
 
 
+def _resolve_courses_root_cli(
+    explicit_root: str = "",
+    profile: dict[str, Any] | None = None,
+) -> Path:
+    """Resolve courses root: explicit arg > BRIGHTSPACE_COURSES_ROOT > profile.json > default."""
+    for candidate in (explicit_root, os.environ.get("BRIGHTSPACE_COURSES_ROOT", "")):
+        trimmed = str(candidate or "").strip()
+        if trimmed and "${" not in trimmed:
+            return Path(trimmed).expanduser()
+    prof = profile if profile is not None else load_user_profile()
+    prof_root = str(prof.get("courses_root") or "").strip()
+    if prof_root and "${" not in prof_root:
+        return Path(prof_root).expanduser()
+    return Path.home() / "Documents" / "Brightspace-Courses"
+
+
+_IGNORED_SCAN_DIRS = {"node_modules", "__pycache__", ".git", ".sync_staging"}
+
+
+def _discover_course_dirs_2level(root: Path) -> list[Path]:
+    """Discover course workspaces up to 2 levels deep under root, skipping hidden/ignored dirs."""
+    found: list[Path] = []
+    if not root.is_dir():
+        return found
+    for child in sorted(root.iterdir(), key=lambda p: p.name.lower()):
+        if not child.is_dir() or child.name.startswith(".") or child.name in _IGNORED_SCAN_DIRS:
+            continue
+        if (child / "course_config.json").is_file() and (child / "manifest.json").is_file():
+            found.append(child)
+            continue
+        for grandchild in sorted(child.iterdir(), key=lambda p: p.name.lower()):
+            if (
+                not grandchild.is_dir()
+                or grandchild.name.startswith(".")
+                or grandchild.name in _IGNORED_SCAN_DIRS
+            ):
+                continue
+            if (grandchild / "course_config.json").is_file() and (grandchild / "manifest.json").is_file():
+                found.append(grandchild)
+    return found
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     """Scaffold an isolated per-course study workspace."""
     profile = load_user_profile()
     course_code = sanitize_windows_segment(args.course.strip(), fallback="COURSE")
-    raw_root = args.root or str(profile.get("courses_root") or "")
-    root = Path(raw_root).expanduser() if raw_root else (Path.home() / "Documents" / "Brightspace-Courses")
+    root = _resolve_courses_root_cli(args.root or "", profile)
     course_dir = root / course_code
     course_dir.mkdir(parents=True, exist_ok=True)
 
@@ -2491,6 +2539,8 @@ def is_item_nlm_supported(item: dict[str, Any]) -> tuple[bool, str]:
         return False, "Refusing to enable excluded_assessment item."
     if item.get("is_primary_source") is not True:
         return False, "Refusing to enable item with is_primary_source=False."
+    if is_discovery_quarantined(item):
+        return False, "Refusing to enable discovery-quarantined item."
     lp = item.get("local_path")
     if lp:
         if not is_primary_local_path(lp):
@@ -2500,7 +2550,12 @@ def is_item_nlm_supported(item: dict[str, Any]) -> tuple[bool, str]:
             return False, f"Extension {ext or '(none)'} is not supported by NotebookLM."
         return True, ""
     if item.get("drive_file_id"):
+        forbidden_low = {p.lower() for p in NOTEBOOKLM_FORBIDDEN_PATHS}
         name_hint = str(item.get("original_filename") or item.get("title") or "").strip()
+        for candidate in (name_hint, str(item.get("title") or "").strip()):
+            base_low = Path(candidate.replace("\\", "/")).name.lower()
+            if base_low and base_low in forbidden_low:
+                return False, f"Refusing to enable forbidden internal file '{candidate}'."
         ext = Path(name_hint).suffix.lower() if name_hint else ""
         if ext and ext not in NOTEBOOKLM_ALLOWED_EXTENSIONS:
             return False, f"Extension {ext} is not supported by NotebookLM."
@@ -2535,9 +2590,10 @@ def compute_lock_status(course_dir: Path) -> dict[str, Any]:
     """Compute NotebookLM source-lock verification status and policy violations."""
     cdir = Path(course_dir)
     config, manifest = load_course_state(cdir)
+    migrated_cfg = migrate_strictness_config(config)
     items = list(manifest.get("items", {}).values())
 
-    lock_mode = str(config.get("source_lock_mode", "local_only"))
+    lock_mode = str(migrated_cfg.get("source_lock_mode", "local_only"))
     nlm_cfg = config.get("sync", {}).get("notebooklm", {})
     notebooklm_enabled = bool(nlm_cfg.get("enabled", False))
     notebook_url = str(nlm_cfg.get("notebook_url") or "").strip()
@@ -2581,7 +2637,6 @@ def compute_lock_status(course_dir: Path) -> dict[str, Any]:
         status_label = "UNLOCKED \u00b7 Local / Mixed"
 
     max_sources = int(nlm_cfg.get("max_sources") or RECOMMENDED_MAX_NLM_SOURCES)
-    migrated_cfg = migrate_strictness_config(config)
     quota_status = evaluate_rubric_quotas(migrated_cfg, manifest)
 
     return {
@@ -3458,13 +3513,8 @@ def cmd_status(args: argparse.Namespace) -> int:
     if cdir_arg:
         targets = [Path(cdir_arg).expanduser()]
     else:
-        prof = load_user_profile()
-        root = Path(root_arg or str(prof.get("courses_root") or (Path.home() / "Documents" / "Brightspace-Courses"))).expanduser()
-        if root.is_dir():
-            targets = sorted(
-                p for p in root.iterdir()
-                if p.is_dir() and (p / "course_config.json").is_file() and (p / "manifest.json").is_file()
-            )
+        root = _resolve_courses_root_cli(root_arg)
+        targets = _discover_course_dirs_2level(root)
     rows: list[dict[str, Any]] = []
     for cdir in targets:
         config, manifest = load_course_state(cdir)
@@ -3480,6 +3530,9 @@ def cmd_status(args: argparse.Namespace) -> int:
                 "active_count": lock["active_count"],
                 "total_primary_count": lock["total_primary_count"],
                 "quota_status": lock["quota_status"],
+                "notebooklm_enabled": lock["notebooklm_enabled"],
+                "notebook_url": lock["notebook_url"],
+                "storage_mode": str(config.get("storage_mode") or ""),
                 "custom_instructions": {
                     "char_count": inst["char_count"],
                     "max_chars": inst["max_chars"],
@@ -3515,7 +3568,17 @@ def cmd_status(args: argparse.Namespace) -> int:
         table_rows.append({"name": str(r["course_code"]), "status": st_key, "detail": detail})
     banner = ui_style.render_banner("Brightspace Study Sync Status", f"{len(rows)} course workspace(s) checked", style)
     table = ui_style.render_table(table_rows, style)
-    footer = "> Next: Run `course_sync.py sources --course-dir <path> list` to inspect or toggle primary sources."
+    needs_nlm_link = any(
+        (not r["notebook_url"] or not r["notebooklm_enabled"]) and r["storage_mode"] != "local"
+        for r in rows
+    )
+    has_drift = any(r["custom_instructions"]["drift_detected"] for r in rows)
+    if needs_nlm_link:
+        footer = "> Next: Run `/setupfull course` to link NotebookLM and enable source locking (or `course_sync.py instructions --course-dir <path> build`)."
+    elif has_drift:
+        footer = "> Next: Run `course_sync.py instructions --course-dir <path> build --summary --copy` to refresh Configure Chat instructions."
+    else:
+        footer = "> Next: Run `course_sync.py sources --course-dir <path> list` to inspect or toggle primary sources."
     parts = [p for p in (banner, table, footer if style.get("show_footer", True) else "") if p]
     print(ui_style.sanitize_output("\n\n".join(parts), strip_ansi=bool(style.get("no_color"))))
     return 0

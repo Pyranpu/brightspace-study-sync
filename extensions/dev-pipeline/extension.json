@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "id": "dev-pipeline",
   "name": "Dev Pipeline & Gemini Handoff",
-  "version": "0.7.5",
+  "version": "0.8.0",
   "description": "Optional dev-pipeline sync CLI, Gemini prompt-refinement handoff packager, skills, and global sync templates spun out from core Brightspace Study Sync.",
   "category": "dev",
   "tier": "dev_optional",

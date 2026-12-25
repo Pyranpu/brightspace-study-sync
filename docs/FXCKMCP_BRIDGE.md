@@ -8,7 +8,7 @@
 
 ---
 
-Connect **Gemini Web** (`gemini.google.com`) directly to a jailed local PC course or project folder alongside **Google Drive** using [FxckMcp](https://github.com/zackruce/fxckmcp) and **Tailscale Funnel**.
+Connect **Gemini Web** (`gemini.google.com`) directly to a jailed local PC course or project folder alongside **Google Drive** using [FxckMcp](https://github.com/zackruce/fxckmcp) and **Tailscale Funnel** (compatible with Brightspace Study Sync `v0.8.0`).
 
 > **Strictly Optional:** Brightspace Study Sync works out of the box without FxckMcp. Enable this bridge only if you want Gemini Web to read and edit local course files directly in the same browser chat as Google Drive.
 
@@ -48,6 +48,11 @@ Gemini's built-in **Task-Folders** (native connected local folders) complement F
 ![Queue Studio with Live Local FxckMcp Bridge](../assets/screenshots/05-queue-studio-fxckmcp.png)
 
 ---
+
+> **Quick Switch When AGY Hits Its Limit (Already Set Up?):**
+> - **Keep Safe Read-Only ON for Q&A** (or flip briefly to **Jailed Coding** on your local `127.0.0.1:9494` dashboard when you want Gemini Web to edit files inside your course folder).
+> - **Open Gemini Web** and point it at your course folder (e.g., *"Read my `CVG4150` notes and help me finish my cheat sheet draft"*). It edits the exact same local files as Antigravity while your AGY quota resets. You can also toggle **Gemini Web / Local** in the Study Panel Queue Studio to build matching prompts.
+> - **Return to AGY once quota refreshes:** Reopen Antigravity and pick up from those updated local files for heavy builds like `.docx` compilation, Excel walkthroughs, or Anki pushes.
 
 ## 2. Step-by-Step 24/7 Headless Setup
 

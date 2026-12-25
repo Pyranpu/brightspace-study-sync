@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "id": "study-compilers",
   "name": "Study Compilers & Visual QA",
-  "version": "0.7.5",
+  "version": "0.8.0",
   "description": "Pure-stdlib study guide OMML compiler, PyMuPDF 2-up slide indexer, DOCX paragraph diff, visual whitespace QA, and interactive Excel walkthrough skill.",
   "category": "compiler",
   "tier": "first_party",

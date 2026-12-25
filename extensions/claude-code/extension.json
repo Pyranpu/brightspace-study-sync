@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "id": "claude-code",
   "name": "Claude Code Adapter",
-  "version": "0.7.5",
+  "version": "0.8.0",
   "description": "Use Brightspace Study Sync course workspaces, skills, and hooks directly inside Claude Code.",
   "category": "adapter",
   "tier": "first_party",

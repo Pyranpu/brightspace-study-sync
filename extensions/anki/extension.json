@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "id": "anki",
   "name": "Anki & Flashcards",
-  "version": "0.7.5",
+  "version": "0.8.0",
   "description": "Export, lint, and push strictness-aware Anki flashcards and image occlusion notes using the bundled BSS_Atomic_v1 note type.",
   "category": "study",
   "tier": "first_party",

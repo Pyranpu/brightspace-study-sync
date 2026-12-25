@@ -41,9 +41,24 @@
       </nav>
     </header>
 
+    <details id="panel-help" class="panel-help">
+      <summary>What is this Study Panel?</summary>
+      <p>Your local course dashboard. View your imported classes, turn specific lecture files on or off for NotebookLM, copy pairing codes, and create flashcards or cheat sheets.</p>
+      <button id="panel-help-tour-btn" class="btn btn-ghost btn-sm" type="button">Launch 6-Step Tour</button>
+    </details>
+
     <div id="chat-reset-banner" class="banner banner-warn hidden">
       <span>Sources updated. Clear stale NotebookLM chat history before asking.</span>
       <button id="clear-reset-flag-btn" class="btn btn-ghost btn-sm" type="button">Mark Cleared</button>
+    </div>
+
+    <div id="nlm-setup-banner" class="banner banner-info hidden">
+      <span>Course synced locally. Next: link NotebookLM and pick your source rules, or paste <code>/setupfull course</code> as the first line of a new chat message.</span>
+      <span class="banner-actions">
+        <button id="nlm-setup-open-btn" class="btn btn-primary btn-sm" type="button">Link NotebookLM</button>
+        <button id="nlm-setup-copy-cmd-btn" class="btn btn-ghost btn-sm" type="button" title="Copies /setupfull course. Paste it as the first line of a new chat message.">Copy /setupfull course</button>
+        <button id="nlm-setup-dismiss-btn" class="btn btn-ghost btn-sm" type="button">Dismiss</button>
+      </span>
     </div>
 
     <div id="violations-box" class="banner banner-info hidden"></div>
@@ -56,12 +71,13 @@
       </div>
       <div class="settings-grid">
         <label class="field">
-          <span class="field-label">Strictness Level</span>
+          <span class="field-label">Source Rules (Strictness Level)</span>
           <select id="strictness-level-select">
             <option value="level_1_open">Level 1: Open / Local Exploration</option>
             <option value="level_2_research">Level 2: Research + Full-Text Lock</option>
             <option value="level_3_locked">Level 3: Strict Rubric Lock</option>
           </select>
+          <span class="field-hint">How strictly AI sticks to your class files.</span>
         </label>
         <label class="field">
           <span class="field-label">Configure Chat Response Length</span>
@@ -70,24 +86,12 @@
             <option value="Longer">Longer</option>
             <option value="Shorter">Shorter</option>
           </select>
+          <span class="field-hint">Default reply length inside NotebookLM chat.</span>
         </label>
         <label class="field">
           <span class="field-label">Single Google Drive Folder ID</span>
           <input id="gdrive-folder-id" type="text" placeholder="Drive folder ID for this course">
-        </label>
-      </div>
-      <div class="quota-grid">
-        <label class="field">
-          <span class="field-label">Min Base Papers</span>
-          <input id="quota-min-base" type="number" min="0" value="1">
-        </label>
-        <label class="field">
-          <span class="field-label">Min Secondary</span>
-          <input id="quota-min-secondary" type="number" min="0" value="2">
-        </label>
-        <label class="field">
-          <span class="field-label">Min Total Primary</span>
-          <input id="quota-min-total" type="number" min="0" value="3">
+          <span class="field-hint">Optional ID from your Google Drive folder URL.</span>
         </label>
       </div>
       <div id="provenance-confirm-box" class="banner banner-warn hidden">
@@ -107,6 +111,53 @@
           <span>NotebookLM Sync</span>
         </label>
       </div>
+      <div class="field">
+        <span class="field-label">NotebookLM URL</span>
+        <div class="url-row">
+          <input id="nlm-url" type="url" placeholder="https://notebooklm.google.com/notebook/..." aria-label="NotebookLM URL">
+          <button id="save-settings-btn" class="btn btn-secondary btn-sm" type="button">Save</button>
+        </div>
+        <span id="nlm-url-hint" class="field-hint">Auto-created via <code>/setupfull course</code>, or open notebooklm.google.com, click + New notebook, copy the browser URL, and paste it here.</span>
+      </div>
+      <div id="extension-bridge-row" class="extension-bridge-row hidden">
+        <div class="extension-bridge-top">
+          <div class="extension-row-meta">
+            <div class="extension-row-title-line">
+              <span class="extension-row-name">Chrome Extension Bridge</span>
+              <span id="extension-bridge-status" class="sync-tag ok">Ready</span>
+            </div>
+            <span id="extension-bridge-hint" class="extension-row-desc">Pair on 127.0.0.1:9495</span>
+            <span class="field-hint">Optional 1-click Brightspace downloader pairing code.</span>
+          </div>
+          <button id="copy-pair-code-btn" class="btn btn-secondary btn-sm" type="button">Copy Pair Code</button>
+        </div>
+        <div id="extension-pair-code-fallback" class="extension-pair-code-fallback hidden">
+          <input id="extension-pair-code-input" type="text" readonly aria-label="Chrome Extension Pair Code">
+          <span class="extension-row-desc">Press Ctrl+C to copy</span>
+        </div>
+      </div>
+      <details id="settings-advanced" class="settings-advanced">
+        <summary>Advanced (research paper quotas)</summary>
+        <div class="settings-advanced-body">
+          <div class="quota-grid">
+            <label class="field">
+              <span class="field-label">Min Base Papers</span>
+              <input id="quota-min-base" type="number" min="0" value="1">
+              <span class="field-hint">Core papers required for Level 2/3 checks.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Min Secondary</span>
+              <input id="quota-min-secondary" type="number" min="0" value="2">
+              <span class="field-hint">Supporting peer-reviewed sources needed.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Min Total Primary</span>
+              <input id="quota-min-total" type="number" min="0" value="3">
+              <span class="field-hint">Minimum full-text sources before drafting.</span>
+            </label>
+          </div>
+        </div>
+      </details>
       <div class="appearance-card">
         <span class="section-eyebrow">APPEARANCE</span>
         <div class="appearance-grid">
@@ -131,26 +182,6 @@
             <span>Show Study Mascot</span>
           </label>
           <button id="save-appearance-btn" class="btn btn-secondary btn-sm" type="button">Save Appearance</button>
-        </div>
-      </div>
-      <div class="url-row">
-        <input id="nlm-url" type="url" placeholder="https://notebooklm.google.com/notebook/..." aria-label="NotebookLM URL">
-        <button id="save-settings-btn" class="btn btn-secondary btn-sm" type="button">Save</button>
-      </div>
-      <div id="extension-bridge-row" class="extension-bridge-row hidden">
-        <div class="extension-bridge-top">
-          <div class="extension-row-meta">
-            <div class="extension-row-title-line">
-              <span class="extension-row-name">Chrome Extension Bridge</span>
-              <span id="extension-bridge-status" class="sync-tag ok">Ready</span>
-            </div>
-            <span id="extension-bridge-hint" class="extension-row-desc">Pair on 127.0.0.1:9495</span>
-          </div>
-          <button id="copy-pair-code-btn" class="btn btn-secondary btn-sm" type="button">Copy Pair Code</button>
-        </div>
-        <div id="extension-pair-code-fallback" class="extension-pair-code-fallback hidden">
-          <input id="extension-pair-code-input" type="text" readonly aria-label="Chrome Extension Pair Code">
-          <span class="extension-row-desc">Press Ctrl+C to copy</span>
         </div>
       </div>
       <div id="extensions-manager" class="extensions-manager">
@@ -386,10 +417,10 @@
                 <span id="local-bridge-badge" class="sync-tag hidden">Local Bridge Live</span>
                 <span class="sync-tag">Web</span>
               </div>
-              <p class="app-card-desc">Copy grounded context packets for Gemini Web or jump to Queue Studio for presets and Cheat Sheet modes.</p>
+              <p class="app-card-desc">Copy a class summary with your active sources to paste into Gemini Web, or open Queue Studio for flashcard and cheat sheet templates.</p>
               <div class="app-btn-row">
                 <button id="copy-summary-btn" class="btn btn-secondary btn-sm" type="button">Copy Summary</button>
-                <button id="copy-neon-packet-btn" class="btn btn-secondary btn-sm" type="button">Copy Context Packet</button>
+                <button id="copy-neon-packet-btn" class="btn btn-secondary btn-sm" type="button" title="Copies your active course summary and source rules to paste into Gemini Web.">Copy Context Packet</button>
                 <button id="open-studio-shortcut-btn" class="btn btn-primary btn-sm" type="button" data-tutorial-step="studio-presets">Open Queue Studio</button>
               </div>
             </div>
@@ -407,8 +438,8 @@
             </summary>
             <div class="app-launcher-grid">
               <button id="app-sync-handoff-btn" class="app-tile-btn" type="button">
-                <span class="app-tile-title">1-Click Sync &amp; TOC ZIP Handoff</span>
-                <span class="app-tile-sub">Sync Brightspace files and import TOC ZIP exports</span>
+                <span class="app-tile-title">Import Course ZIP</span>
+                <span class="app-tile-sub">Import a Brightspace course .zip export or sync new lecture files</span>
               </button>
               <button id="app-drive-library-btn" class="app-tile-btn" type="button">
                 <span class="app-tile-title">Drive Sources Library</span>
@@ -458,6 +489,7 @@
                   <span class="field-label">Source Grounding Threshold</span>
                   <span id="af3-threshold-value" class="sync-tag ok">80%</span>
                 </div>
+                <span class="field-hint">Minimum share of notes matched to your real class files (80% default).</span>
                 <input id="af3-threshold-slider" type="range" min="0" max="100" step="5" value="80" aria-label="Source Grounding Threshold">
                 <p id="af3-trust-readout" class="af3-readout"></p>
               </div>

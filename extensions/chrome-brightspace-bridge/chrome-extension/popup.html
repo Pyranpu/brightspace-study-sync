@@ -176,6 +176,42 @@
       color: #ffffff;
     }
     button.full { width: 100%; }
+    a.btn-link {
+      display: inline-block;
+      text-align: center;
+      text-decoration: none;
+      cursor: pointer;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    a.inline-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    a.inline-link:hover { text-decoration: underline; }
+    details.advanced-box {
+      margin-bottom: 8px;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface-soft);
+    }
+    details.advanced-box summary {
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      user-select: none;
+    }
+    details.advanced-box .advanced-inner {
+      margin-top: 8px;
+    }
     .msg {
       margin-top: 6px;
       font-size: 11px;
@@ -215,17 +251,24 @@
       <li><strong>Smart sorting &amp; renaming:</strong> Files are renamed cleanly (with lecture numbers or dates), deduplicated by SHA-256, and sorted into 00-Course-Info (syllabi, TOC), 01-Lectures (slides, lessons, chalkboards, workboards), 02-Tutorials-Labs (labs, code, models, datasets), 03-Assignments-Projects, 04-Readings-References, and 05-Review.</li>
       <li><strong>Downloads cleanup:</strong> Clicking <strong>Sync to BSS</strong> removes the leftover copy from Downloads by default once saved. Clicking Brightspace's own Download button keeps the Downloads copy by default. Toggle either below anytime.</li>
       <li><strong>What it does NOT read:</strong> Never reads passwords, cookies, grades, or messages. Strictly blocks quizzes, exams, surveys, dropboxes, and graded LTI tools (Gradescope, Crowdmark, Mobius, WeBWorK).</li>
+      <li><strong>After syncing:</strong> Click <a class="inline-link" data-open-panel-link="1" href="http://127.0.0.1:9495" target="_blank" rel="noopener noreferrer">Open Study Panel</a> (127.0.0.1:9495) to review your sorted files, or paste <code>/setupfull course</code> as the first line of a new chat message in Antigravity or Claude Code to link NotebookLM and turn on source rules.</li>
     </ul>
     <button id="dismiss-guide-btn" class="primary full" type="button">Got it, hide guide</button>
   </section>
 
   <section class="card">
-    <label for="token-input">Pair Token (from Settings -> Copy Pair Code)</label>
+    <label for="token-input">Pair Code (from Study Panel -&gt; Settings -&gt; Copy Pair Code)</label>
     <input id="token-input" type="password" placeholder="Paste pair code here" autocomplete="off">
-    <label for="port-input">Loopback Port</label>
-    <input id="port-input" type="number" min="1024" max="65535" value="9495">
+    <details class="advanced-box">
+      <summary>Advanced (custom port)</summary>
+      <div class="advanced-inner">
+        <label for="port-input">Loopback Port</label>
+        <input id="port-input" type="number" min="1024" max="65535" value="9495">
+      </div>
+    </details>
     <div class="row">
       <button id="save-test-btn" class="primary" type="button">Save &amp; Test</button>
+      <a id="open-panel-link" data-open-panel-link="1" class="btn-link" href="http://127.0.0.1:9495" target="_blank" rel="noopener noreferrer">Open Study Panel</a>
     </div>
     <div id="status-msg" class="msg"></div>
   </section>

@@ -34,7 +34,7 @@ python -m unittest discover -s ~/.brightspace-study-sync/extensions/<your-id>/te
 | `schema_version` | Yes | Must be `"1.0"`. |
 | `id` | Yes | Lowercase slug matching `^[a-z0-9][a-z0-9-]{1,40}$`. |
 | `name` | Yes | Display name shown in the Study Panel Extensions Manager. |
-| `version` | Yes | Semantic version string (e.g. `"0.7.3"`). |
+| `version` | Yes | Semantic version string (e.g. `"0.8.0"`). |
 | `description` | Yes | Short plain-English summary. |
 | `category` | Yes | One of: `study`, `research`, `compiler`, `integration`, `adapter`, `dev`. |
 | `tier` | Yes | One of: `first_party`, `community`, `dev_optional`. |
@@ -69,11 +69,11 @@ python scripts/course_sync.py extensions disable <EXT_ID> [--course-dir <DIR>]
 python scripts/course_sync.py extensions run <EXT_ID> <CMD_NAME> -- [args...]
 ```
 
-## Bundled First-Party Extensions (v0.7.5)
+## Bundled First-Party Extensions (v0.8.0)
 
 | Extension ID | Category | Default | Notes |
 | :--- | :--- | :--- | :--- |
-| `chrome-brightspace-bridge` | `integration` | Enabled | MV3 Chrome extension (`chrome-extension/`) for one-click Brightspace download syncing to `127.0.0.1:9495` (Desktop only; excluded on Android). |
+| `chrome-brightspace-bridge` | `integration` | Enabled | MV3 Chrome extension (`chrome-extension/`) for one-click Brightspace download syncing to `127.0.0.1:9495` with dynamic custom-port `Open Study Panel` links (Desktop only; excluded on Android). |
 | `claude-code` | `adapter` | Enabled | Claude Code skills (`course-init`, `course-ingest`, `course-qa`, `course-sources`). |
 | `research` | `research` | Enabled | `paper_fetch.py`, `research_pipeline.py`, `zotero_sync.py` (strictly zero shadow-library defaults). |
 | `anki` | `study` | Enabled | `anki_sync.py`, `ext_anki_push` MCP handler, `BSS_Atomic_v1` card templates. |
@@ -82,4 +82,4 @@ python scripts/course_sync.py extensions run <EXT_ID> <CMD_NAME> -- [args...]
 | `style-linter` | `study` | Enabled | Transparent writing style linter, hardened LaTeX stripping, `ext_style_lint` MCP tool. |
 | `dev-pipeline` | `dev` | Disabled | Optional Gemini handoff and pipeline sync tooling (personal `everyday-voice` agent moved to standalone `bss-dev-pipeline`). |
 
-Thin compatibility shims remain in `scripts/` during `v0.7.x` so legacy imports and CLI commands continue working until their planned removal in `v1.0.0`.
+Thin compatibility shims remain in `scripts/` during `v0.8.x` so legacy imports and CLI commands continue working until their planned removal in `v1.0.0`.

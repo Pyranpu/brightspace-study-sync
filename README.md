@@ -12,12 +12,12 @@
 
 Turn messy Brightspace courses into exam-ready cheat sheets, flashcards, and source-checked NotebookLM study hubs.
 
-[![Release v0.7.5](https://img.shields.io/badge/RELEASE-V0.7.5-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
+[![Release v0.8.0](https://img.shields.io/badge/RELEASE-V0.8.0-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
 [![License: MIT](https://img.shields.io/badge/LICENSE-MIT-64748b?style=for-the-badge)](LICENSE)
 [![Platform: Windows | macOS | Linux](https://img.shields.io/badge/PLATFORM-WINDOWS%20%7C%20MACOS%20%7C%20LINUX-2563eb?style=for-the-badge)](docs/SETUP_GUIDE.md)
 [![Cost: Free & Open Source](https://img.shields.io/badge/COST-FREE%20%26%20OPEN%20SOURCE-0f172a?style=for-the-badge)](LICENSE)
 
-**[Setup Guide](docs/SETUP_GUIDE.md)** | **[Try the Live Demo](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[User Guide](docs/USER_GUIDE.md)** | **[Chrome Bridge](extensions/chrome-brightspace-bridge/README.md)** | **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md)** | **[Download Latest (v0.7.5)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Claude Code Guide](extensions/claude-code/CLAUDE.md)** | **[Android Edition](https://github.com/Pyranpu/brightspace-study-sync-android)**
+**[Setup Guide](docs/SETUP_GUIDE.md)** | **[Try the Live Demo](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[User Guide](docs/USER_GUIDE.md)** | **[Chrome Bridge](extensions/chrome-brightspace-bridge/README.md)** | **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md)** | **[Download Latest (v0.8.0)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Claude Code Guide](extensions/claude-code/CLAUDE.md)** | **[Android Edition](https://github.com/Pyranpu/brightspace-study-sync-android)**
 
 <br />
 
@@ -77,7 +77,7 @@ Pick one of the two ways to run it:
      ```
 3. **Turn it on and import your first course:**
    - Reload **Antigravity App**, open **Customizations / Plugins** in the left sidebar, and enable **Brightspace Study Sync**.
-   - Open `Documents\Brightspace-Courses` as a project (**Create New Project -> Add Folder**), start a new chat, and type `/setup`.
+   - Open `Documents\Brightspace-Courses` as a project (**Create New Project -> Add Folder**), start a new chat, and paste `/setup` as the first line of a new chat message (quick check and starter menu). Use `/setupfull course` when you are ready for full course setup and NotebookLM linking, or run `/features` for a quick tour of everything this plugin can do and why it helps.
    - In Brightspace, open **Table of Contents -> Download**, then drop the `.zip` into chat.
 
 ### Option B: Standalone Browser Mode (No Antigravity Needed)
@@ -94,17 +94,45 @@ Pick one of the two ways to run it:
      ```
 3. Open `http://127.0.0.1:9495` in your browser and drop your Brightspace `.zip` into **Course Library** (use with free **NotebookLM** and **Gemini Web**).
 
+**Brightspace -> Study Panel -> NotebookLM (3 quick steps):**
+- **Brightspace:** Open your course **Table of Contents -> Download** to save one `.zip` file (no Chrome extension required).
+- **Study Panel:** Drop that `.zip` onto **Import Brightspace ZIP** in `http://127.0.0.1:9495` to strip quizzes/fluff and sort clean files into `sources/` and `pages/`.
+- **NotebookLM (2 ways to create):** Run `/setupfull course` or `/course-cloud-sync` to create and link your notebook automatically via MCP, OR open `notebooklm.google.com`, click **+ New notebook**, and paste the URL into **Study Panel -> Settings -> NotebookLM URL -> Save**. Upload only the sorted files from `sources/` and `pages/`, and paste `notebooklm_custom_instructions.txt` into **Configure Chat > Custom** so citations stay clean.
+- **Study Panel clarity (`v0.8.0`):** Every view now keeps setup help close at hand with a dismissible NotebookLM setup banner, collapsible **What is this Study Panel?** help, **Launch 6-Step Tour**, clear **Source Rules (Strictness Level)** and **Copy Context Packet** labels, and **Copy Pair Code** right inside **Study Panel -> Settings** for the optional Chrome Brightspace Bridge (whose popup link follows your custom port automatically).
+
+### Quick Command Map
+
+Run any command below by pasting it as the first line of a new chat message inside Antigravity (or Claude Code for local commands). Every slash command now ends with a plain-English **What to do next** menu:
+
+| Command | When to Use It |
+| :--- | :--- |
+| **`/features`** | Quick tour of everything this plugin can do and why it helps. |
+| **`/setup`** | Quick first-time check and plain-English starter menu. |
+| **`/setupfull course`** | Full course setup, source rules, and NotebookLM linking. |
+| **`/brightspace-sync`** | Import a new Brightspace `.zip` or update an existing course. |
+| **`/course-cloud-sync`** | Sync your clean lecture files to Google Drive and NotebookLM. |
+| **`/notebook-studio`** | Generate flashcards, quizzes, mind maps, or audio on NotebookLM's free quota. |
+| **`/study-sets`** | Build page-indexed Cheat Sheets, practice drills, or study guides locally. |
+
+### Out of AGY Usage? Keep Working in Gemini Web (FxckMcp)
+
+When you hit Antigravity's free usage limit mid-exam week, you do not have to stop studying or copy-paste everything by hand:
+
+1. **Before quota runs out (AGY):** Save your current notes or run `/gemini-refine` to stage your next step.
+2. **While quota resets (Gemini Web + FxckMcp):** With the optional **[FxckMcp Local Bridge](docs/FXCKMCP_BRIDGE.md)** running, Gemini Web reads and edits your **exact same local study files** just like AGY, spending **zero Antigravity quota**. Keep studying in NotebookLM too (separate free quota pool).
+3. **Once quota refreshes (Back to AGY):** Open Antigravity again and pick up right where Gemini Web left off (no re-uploading, no lost progress). See the 3-step loop in **[User Guide Section 4](docs/USER_GUIDE.md#4-daily-send-to-antigravity-workflow)**.
+
 <details>
-<summary>Other Install Options (Windows Command Prompt, Pinned v0.7.5 Update, Claude Code & Styling)</summary>
+<summary>Other Install Options (Windows Command Prompt, Pinned v0.8.0 Update, Claude Code & Styling)</summary>
 
 - **Windows Command Prompt (`cmd.exe`):**
   ```cmd
   powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex"
   ```
 - **Standalone autostart / background controls:** Add `-InstallAutostart` / `--install-autostart` to launch silently on login, `-Open` / `--open` to open immediately, or run `python scripts/study_panel_mcp.py --serve --background` / `--stop`.
-- **Update / Reinstall (`v0.7.5` pinned):**
-  - Windows: `irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.5/install.ps1 | iex`
-  - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.5/install.sh | bash -s -- --ref v0.7.5`
+- **Update / Reinstall (`v0.8.0` pinned):**
+  - Windows: `irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.8.0/install.ps1 | iex`
+  - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.8.0/install.sh | bash -s -- --ref v0.8.0`
 - **Claude Code (limited terminal adapter):** See the [Claude Code Guide](extensions/claude-code/CLAUDE.md).
 - **Optional companion plugins:** Run `/setupfull plugins` inside Antigravity to toggle on AnkiConnect, Zotero, NotebookLM MCP, Notion, `tokrim` (no-hook), or the 24/7 Local Bridge.
 - **Custom CLI themes & mascots:** Uses neutral blue (`#1A73E8`) and `cat_compact` by default; see [Dual-Track Styling Defaults](docs/USER_GUIDE.md#7-dual-track-styling-defaults).
@@ -171,7 +199,7 @@ Every uploaded Brightspace slide and page stays cleanly isolated as a primary so
 | **9 Studio Output Formats** | **14 Supported Study Languages** |
 | ![9 Studio Output Formats](assets/screenshots/06-studio-formats.png)<br />Briefing Reports, Flashcards, Practice Quizzes, Mind Maps, Audio, Slides, Video, Infographics, and Data Tables. | ![14 Supported Languages](assets/screenshots/07-studio-languages.png)<br />Generate study guides and flashcards in English, French, Spanish, and 11 more languages. |
 | **Built-In Walkthrough (Step 1 of 6)** | **Built-In Walkthrough (Step 2 of 6)** |
-| ![Interactive Tutorial Step 1](assets/screenshots/09-tutorial-step1.png)<br />Interactive 6-step onboarding tour inside the dashboard. | ![Interactive Tutorial Step 2](assets/screenshots/10-tutorial-step2.png)<br />Step-by-step guidance for navigating course tiles and sources. |
+| ![Interactive Tutorial Step 1](assets/screenshots/09-tutorial-step1.png)<br />Interactive 6-step onboarding tour inside the dashboard. | ![Interactive Tutorial Step 2](assets/screenshots/10-tutorial-step2.png)<br />Step-by-step guidance for browsing course tiles and sources. |
 
 </details>
 
@@ -254,6 +282,17 @@ None of these add-ons are required to organize courses or study with NotebookLM.
 | **[Terminal Output Trimmer (`tokrim` Fork)](https://github.com/Pyranpu/tokrim.git)** | Optional, no-hook tool that trims noisy terminal, test, and git output locally (saving 67% to 97% in Brightspace Study Sync benchmarks) so AI coding quotas last longer. |
 | **AnkiConnect & Onigiri** | Pushes verified flashcard decks and image occlusion cards straight into Desktop Anki without resetting your FSRS review history. |
 | **Zotero MCP & Notion Hub** | Connects your local Zotero library for strict citation checks and builds an optional relational Notion semester hub. |
+
+---
+
+## Honest Limits
+
+- **School Brightspace differences & view-only PDFs:** Brightspace layouts and URL rules vary across universities. View-only PDFs with downloads disabled stay manual, and this tool does not bypass campus permissions.
+- **Speed numbers vs. real uploads:** Local ZIP screening and folder sorting typically finish in under a minute on a laptop; cloud uploads to Google Drive and NotebookLM still depend on your internet speed, file sizes, and Google rate limits.
+- **Google quotas & browser limits:** Free accounts share Google's standard rate limits, and Gemini Web's Drive reader still has a 10 MB per-file download cap (unzip locally first).
+- **Chrome extension setup:** The optional Chrome Brightspace Bridge uses Chrome Developer mode (**Load unpacked**). It runs on Desktop Chrome only and stays off mobile devices, alongside Desktop-only helpers like AnkiConnect and Zotero.
+- **Optional export tools:** Core sorting and NotebookLM instructions need only Python 3.10+. Word `.docx` and LaTeX PDF exports need `python-docx` (auto-installed when possible) or a local LaTeX compiler.
+- **Verify exam formulas yourself:** Fast AI models are great for drafting and practice drills. Always double-check final equations, units, and sign conventions against your professor's official formula sheet.
 
 ---
 

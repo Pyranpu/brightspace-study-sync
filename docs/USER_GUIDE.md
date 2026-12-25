@@ -8,6 +8,7 @@ This guide explains all 9 shipped modules in Brightspace Study Sync, how to pick
 
 | What You Want to Do | Where to Go |
 | :--- | :--- |
+| Get a quick tour of every feature & command | Paste `/features` as the first line of a new chat message |
 | Compare the 3 workspace modes | [Choose Your Workspace Mode](#choose-your-workspace-mode) |
 | Import and organize a new Brightspace course | [1. Course Import and Screening](#1-course-import-and-screening) / [How to Install a New Course Correctly](#2-how-to-install-a-new-course-correctly) |
 | Keep primary sources separate from AI summaries | [2. Course-Tile Sources Library](#2-course-tile-sources-library) |
@@ -42,7 +43,7 @@ Start with **Path 1: Browser-First Standalone** (`127.0.0.1:9495` + free Gemini 
 ### 1. Course Import and Screening
 - **When to use:** At the start of a semester, after a professor posts new modules, or right after downloading a Brightspace Table of Contents (TOC) ZIP.
 - **Why it exists:** Raw Brightspace downloads arrive with nested folders, duplicate filenames, and assessment links mixed into lecture slides. The sync pipeline screens every item, skips graded assessments and LTI links (`excluded_assessment`), and organizes primary files into a predictable course directory.
-- **How it works:** Point Brightspace Study Sync (`/brightspace-sync`) at your downloaded Brightspace Table of Contents `.zip` files (`--from-dir` fallback works without `toc.json` for bulk term setup) or `toc.json` to screen out graded assessments and sort files into `sources/` and `pages/`. On first setup, `/brightspace-sync` offers a 3-way choice: bulk term setup in Antigravity (followed by an opt-in Brightspace link auto-sync prompt), FxckMcp + Gemini Web quota handoff, or direct browser sync. Staging artifacts, pending sync plans, and handoff payloads live in `.sync_staging/`.
+- **How it works:** Point Brightspace Study Sync (`/brightspace-sync`) at your downloaded Brightspace Table of Contents `.zip` files (`--from-dir` fallback works without `toc.json` for bulk term setup) or `toc.json` to screen out graded assessments and sort files into `sources/` and `pages/`. Smart inside-file title extraction reads real slide and chapter headings from Page 1 and Page 2 (replacing vague filenames), and `Table of Contents.html` link order groups chalkboards, workboards, worked examples, code, and model files right under their parent lecture (for example, `L03-1_Chalkboard-2026-09-23.pdf`), alongside `CH##` / `CH##-1` chapter anchors with PDF bookmark outlines in `COURSE_INDEX.md`. If you use the optional Chrome Brightspace Bridge extension, pair it via **Study Panel -> Settings -> Copy Pair Code** directly in Settings; its popup includes a clickable **Open Study Panel** link that follows your custom port. On first setup, `/brightspace-sync` offers a 3-way choice: bulk term setup in Antigravity (followed by an opt-in Brightspace link auto-sync prompt), FxckMcp + Gemini Web quota handoff, or direct browser sync. Staging artifacts, pending sync plans, and handoff payloads live in `.sync_staging/`.
 
 <details>
 <summary>Under the hood (optional CLI commands)</summary>
@@ -61,7 +62,7 @@ python scripts/course_sync.py ingest --course-dir "<COURSE_DIR>" --from-dir "<UN
   - `sources/` holds primary course PDFs, slide decks, and downloaded readings. `sources/03-Discovery-Reports/` is quarantined for topic discovery only and is never treated as a primary citation source.
   - `pages/` holds extracted Brightspace HTML content pages.
   - Graded quizzes, exams, surveys, Gradescope, Crowdmark, Mobius, WeBWorK, and `/lti/` links are always skipped as `excluded_assessment`.
-  - **Strictness Levels:**
+  - **Source Rules (Strictness Level):**
     - **Level 1 (Flexible):** Allows course files plus general background explanations for concept review.
     - **Level 2 (Research):** Enforces rubric quotas and requires verified full-text PDFs before drafting deliverables.
     - **Level 3 (Locked):** Restricts answers strictly to active, checked primary sources and halts with a Missing Full-Text banner if required sources are absent.
@@ -83,9 +84,10 @@ python scripts/course_sync.py strictness --course-dir "<COURSE_DIR>" --set level
 - **When to use:** Whenever you create or update a NotebookLM notebook for a course.
 - **Why it exists:** NotebookLM's **Configure Chat > Custom** prompt accepts up to 10,000 characters, and Brightspace Study Sync caps generated instructions at `<= 9,500` characters. Putting course rules, strictness level, style cards, and study priorities into Configure Chat keeps your **Sources** panel clean so internal notes never appear as fake citation chips.
 - **How it works:**
-  - Generate and copy your course instructions block directly from the Study Panel or Antigravity.
+  - **2-way NotebookLM creation:** Create your notebook automatically via MCP when running `/setupfull course` or `/course-cloud-sync`, or create one manually in your browser (`notebooklm.google.com` -> **+ New notebook**), copy its URL, and paste it into **Study Panel -> Settings -> NotebookLM URL -> Save**. First-time courses also show a dismissible NotebookLM setup banner inside the Study Panel alongside collapsible **What is this Study Panel?** help and **Launch 6-Step Tour**.
+  - Generate and copy your course instructions block directly from the Study Panel (**Copy Context Packet** when handing off context) or Antigravity.
   - Paste the output into NotebookLM **Configure Chat > Custom** and clear stale chat history whenever source checkboxes change.
-  - Use **Queue Studio** in the Study Panel to check your active source mix bar, toggle between **NotebookLM Studio** and **Gemini Web / FxckMcp**, preview the exact prompt before queuing, and resize or collapse workspace sections using the **Workspace Layout Bar** (`Compact` / `Cozy` / `Grid`).
+  - Use **Queue Studio** in the Study Panel to check your active source mix bar, toggle between **NotebookLM Studio** and **Gemini Web / Local**, preview the exact prompt before queuing, and resize or collapse workspace sections using the **Workspace Layout Bar** (`Compact` / `Cozy` / `Grid`).
 
 ![Queue Studio in NotebookLM Mode](../assets/screenshots/04-queue-studio-notebooklm.png)
 
@@ -148,7 +150,8 @@ python scripts/anki_sync.py occlude -i diagram.png --boxes boxes.json --deck "Co
     1. **Default Zero-Redundancy Print-Ready 2-Page Landscape (`print_default`):** Strict uOttawa exam compliance. Symbolic formulas, decision trees, boundary conditions, and sign conventions only, with zero worked numerical examples and zero duplicated formula sheet equations.
     2. **Standalone Print-Ready:** Self-contained 2-page print layout when a course provides no official formula sheet.
     3. **Digital-Only Vertical (Portrait):** Multi-page screen-reading layout with expanded derivations and side-by-side notes for open-book or digital study.
-  - **Interactive Excel Walkthroughs:** Starter workbooks paired with a concept-only `0_START_HERE` tab, clear input/check cues, and live recalculation verification (`F9` / `Ctrl+Shift+F9`) so you see how intermediate numbers update across linked sheets rather than reading static screenshots.
+  - **Interactive Excel Walkthroughs (`/interactive-excel-walkthrough`):** Starter workbooks paired with a concept-only `0_START_HERE` tab, clear input/check cues, and live recalculation verification (`F9` / `Ctrl+Shift+F9`) so you see how intermediate numbers update across linked sheets rather than reading static screenshots.
+  - **What to do next:** Share the unfilled starter workbook for practice or TA labs, press `F9` after filling steps to verify live formulas match the solved sheet, or run `/notebook-studio` for review flashcards on the same topic.
 
 <details>
 <summary>Under the hood (optional CLI commands)</summary>
@@ -161,10 +164,10 @@ python scripts/compile_study_guide.py cheat-sheet --course CVG4181 --input secti
 
 ### 6. Local Slide Figure Extraction and Compile-and-Verify Drop-Zone
 - **When to use:** When turning dense lecture slide PDFs and Markdown study notes into clean, figure-backed Word (`.docx`) study guides.
-- **Why it exists:** Sending full slide decks or raw PDFs into an AI chat wastes context and invites hallucinated slide numbers. Extracting slide metadata and figures locally first delivers **88.1% local pre-match token savings** and verifies every figure reference against an **80%+ AF-3 Trust Bar** inside the Study Panel's Compile-and-Verify Drop-Zone.
+- **Why it exists:** Sending full slide decks or raw PDFs into an AI chat wastes context and invites hallucinated slide numbers. Extracting slide metadata and figures locally first delivers **88.1% local pre-match token savings** and verifies every figure reference against an **80%+ AF-3 Trust Bar** (the percentage of figure/citation references matched back to real slide pages) inside the Study Panel's Compile-and-Verify Drop-Zone.
 - **How it works:**
   - **Local Slide Figure Extraction (`scripts/pdf_slide_indexer.py`):** Indexes lecture slide PDFs locally, extracts figure crops and page anchors, and saves a deterministic JSON manifest.
-  - **Verified Word/OMML Study Guides (`scripts/compile_study_guide.py`):** Matches `[CHECK SLIDE #]` and figure placeholders locally against the slide manifest (skipping clean lines), converts LaTeX equations into native editable Word OMML equations, and displays the verified trust score in the Study Panel Drop-Zone.
+  - **Verified Word/OMML Study Guides (`scripts/compile_study_guide.py`):** Matches `[CHECK SLIDE #]` and figure placeholders locally against the slide manifest (skipping clean lines), converts LaTeX equations into native editable Word **OMML** (Office Math Markup Language, Microsoft Word's built-in equation format) equations, and displays the verified trust score in the Study Panel Drop-Zone.
 
 <details>
 <summary>Under the hood (optional CLI commands)</summary>
@@ -213,8 +216,9 @@ python scripts/zotero_sync.py --emit-xml
 - **When to use:** When you want one visual Notion semester dashboard across all synced courses, and automatically whenever you generate study aids or research drafts.
 - **Why it exists:** Students juggling four or five Brightspace courses need a single deadline and module overview, while University of Ottawa Academic Regulation A-4 and uOttawa Library AI guidelines expect transparent documentation of how AI tools were used.
 - **How it works:**
-  - **Optional Notion Master Semester Hub (`skills/notion-hub/`):** Incrementally syncs your `COURSE_INDEX.md` and `DEADLINES.md` into relational Courses, Modules, and Deadlines databases in Notion after explicit opt-in.
+  - **Optional Notion Master Semester Hub (`/notion-hub`, `skills/notion-hub/`):** Incrementally syncs your `COURSE_INDEX.md` and `DEADLINES.md` into relational Courses, Modules, and Deadlines databases in Notion after explicit opt-in.
   - **Auto AI Disclosure Log (`scripts/methodology_log.py`):** Appends timestamped, structured usage entries to your course methodology log, recording which tools, models, and verification steps ran without storing private passwords or raw copyrighted course files in the plugin repo.
+  - **What to do next:** Re-run `/notion-hub` after future `/brightspace-sync` updates to pull in new modules and deadlines, and run `methodology_log.py` (or check the log file) before submitting coursework that asks for an AI disclosure statement.
 
 <details>
 <summary>Under the hood (optional CLI / skill paths)</summary>
@@ -291,10 +295,15 @@ python scripts/course_sync.py deep-research --course-dir "<COURSE_DIR>" --topic 
 
 ## 4. Daily "Send to Antigravity" Workflow
 
+> **Out of AGY Quota? Keep Studying in 3 Steps (AGY -> Gemini Web -> Back to AGY + FxckMcp)**
+> 1. **Hand off from AGY:** If you are running low on Antigravity usage, run `/gemini-refine` (or save your work in your course folder) so your latest progress is saved locally.
+> 2. **Keep going in Gemini Web (with FxckMcp):** With the optional **[FxckMcp Local Bridge](FXCKMCP_BRIDGE.md)** active, Gemini Web can read and edit your **exact same local study files** just like Antigravity, using **zero Antigravity quota** while your usage resets. You can also keep quizzing yourself in NotebookLM (separate free quota pool).
+> 3. **Return to AGY:** Once your quota refreshes, reopen Antigravity and pick up directly from the updated local files (or `.sync_staging/response.md`) to run heavy builds like `.docx`/`.xlsx` compilation or Anki pushes.
+
 To keep weekly Antigravity quotas healthy while still getting fast local builds, run a 4-step daily loop between Gemini Web and Antigravity:
 
 1. **Plan & Stage in Gemini Web (Cap at 80% Context):** Scope your task, review course files, or write study notes inside Gemini Web (using FxckMcp across standard Gemini Web chats, or native local folders alongside FxckMcp inside Gemini Task chats, to stage specs into `.sync_staging/`). Stop adding new tasks to a Gemini planning chat once it reaches roughly **80% of its context window** so handoffs stay crisp.
-2. **Copy the Locked Line-1 Handoff Prompt:** Have Gemini Web emit one copy-ready Antigravity prompt with any slash commands (`/plan`, `/setupfull`, etc.) or `@` mentions (`@plugin`, `@file`) placed **strictly on Line 1**, and the task body starting on Line 2.
+2. **Copy the Locked Handoff Prompt:** Have Gemini Web emit one copy-ready Antigravity prompt with any slash commands (`/plan`, `/setupfull`, etc.) or `@` mentions (`@plugin`, `@file`) placed **as the first line of a new chat message**, and the task body starting on Line 2.
 3. **Run Deterministic Local Builds in Antigravity:** Paste the prompt into Antigravity to execute file sorting, Anki pushes, `compile_study_guide.py` builds, Zotero XML sync, or unit tests cleanly on your PC.
 4. **Return & Refresh:** Copy Antigravity's completion summary back into Gemini Web so it can log lessons learned and update your pipeline tracker via `learn` and `dev-pipeline-sync`.
 
@@ -321,7 +330,7 @@ Most students only need the local Brightspace Study Sync tools above. If you wan
 - **FxckMcp vs. Gemini Task-Folders:**
   - **FxckMcp (All Gemini Web chats):** Stays pinned to one jailed study/project root, adds dedicated Git tools (`status`, `diff`, `log`, `blame`, `branches`), Rust-accelerated search, batch file ops, and interactive background processes/REPLs, with no native Google Drive transfer bridge.
   - **Gemini Task-Folders (Task chats only):** Connects any local folder(s) on demand (such as `Downloads` or `Documents`), natively uploads/downloads binary files between your PC and Google Drive (zero base64 chunking), exports Google Docs/Sheets/Slides straight to local Office/PDF files, inspects local audio/video/Office/PDFs, and runs sandboxed PowerShell commands.
-  - **Best practice in Task chats:** Pair both - use FxckMcp for jailed repo work, Git, and `.sync_staging/` handoffs, and use Task-Folders for PC <-> Drive binary transfers and folders outside the jail.
+  - **Best practice in Task chats:** Pair both: use FxckMcp for jailed repo work, Git, and `.sync_staging/` handoffs, and use Task-Folders for PC <-> Drive binary transfers and folders outside the jail.
 - **Standalone Study Panel background mode & 3-mode clarity:** Run `python scripts/study_panel_mcp.py --serve --background --port 9495` to keep the local dashboard running silently without an open console window, and `--stop` to shut it down cleanly. The Study Panel header badge shows whether you are in **Standalone Dashboard** (`127.0.0.1:9495`), **In-Chat Panel** (interactive prompts), or **Sidebar (View-Only)** (browse, toggle, and copy prompts to paste into chat).
 - **2-level Course Library folders & Customize Modules:** Create folders (`+ New Folder`), move courses into folders or back to root (`(Unfiled)`), inspect `Local (N)` vs. `Drive (N)` counts with the Source Directory Context Bar, and show/hide or reorder workspace cards via **Customize Modules** and **Customize Ribbon**.
 

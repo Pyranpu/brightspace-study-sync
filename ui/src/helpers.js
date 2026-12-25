@@ -464,14 +464,14 @@ export const TUTORIAL_STEPS = [
   {
     step: 2,
     anchor: "course-tiles",
-    title: "Pick a Course",
-    body: "Select any course tile to inspect its synced files, sources, and study settings.",
+    title: "Pick or Import a Course",
+    body: "Select any course tile to inspect its synced files, sources, and study settings, or use the Import Brightspace ZIP box (#zip-import-zone) to import a course .zip export.",
   },
   {
     step: 3,
     anchor: "app-launcher",
-    title: "Open Course Tools",
-    body: "Use the app launcher to jump straight to your local folder, Google Drive, or NotebookLM.",
+    title: "Link NotebookLM & Open Tools",
+    body: "Jump to your local folder, Google Drive, or NotebookLM. Auto-create a notebook via /setupfull course, or open notebooklm.google.com, click + New notebook, and paste its URL in Settings.",
   },
   {
     step: 4,
@@ -482,14 +482,14 @@ export const TUTORIAL_STEPS = [
   {
     step: 5,
     anchor: "drop-zone",
-    title: "Drop New Files",
-    body: "Drag and drop PDFs, slides, or notes here to stage them into your course folder.",
+    title: "Compile & Verify Study Files",
+    body: "Drag and drop a .md, .tex, or .xlsx study file here to compile and verify it against your active course sources.",
   },
   {
     step: 6,
     anchor: "af3-trust-bar",
-    title: "Check Source Grounding",
-    body: "Review the AF-3 Trust Bar to confirm generated outputs meet your verification threshold.",
+    title: "Source Grounding (AF-3 Trust Bar)",
+    body: "Set Source Rules (Level 1/2/3) in Settings to keep AI strictly inside your class files, and check Source Grounding (AF-3 Trust Bar) to confirm outputs meet your grounding threshold.",
   },
 ];
 
@@ -791,4 +791,10 @@ export function formatStyleFindingPreview(findings, limit = 6) {
     const quote = String(item?.quote || "").trim().slice(0, 120);
     return { loc, rule, suggestion, quote };
   });
+}
+
+export function shouldShowNotebookLmSetupBanner(state, dismissed = false) {
+  if (dismissed || !state?.course_dir || !state?.config) return false;
+  if (state.config.storage_mode === "local") return false;
+  return !String(state.config?.sync?.notebooklm?.notebook_url || "").trim();
 }

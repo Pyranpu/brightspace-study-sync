@@ -79,12 +79,20 @@ Then run without `--dry-run`. If any items fail Screen 2 or remain in `sources/9
 ## Step 5: Summarize, Open Study Sources, and Optional Notion Course Hub
 
 1. Read `<course_dir>/sync_report.md` and present a concise summary of all 3 screening gates, `COURSE_INDEX.md`, `notes/summaries/`, and any `needs_manual_action` items.
-2. Call `open_study_sources` with `{"course_dir": "<course_dir>"}` so the **Study Sources** side-pane tab updates immediately. If the user is still working from the parent `Brightspace-Courses` setup folder, remind them to open `<course_dir>` (`<COURSE_CODE>/`) as its own Antigravity project so **Study Sources** tracks that course cleanly.
+2. Call `open_study_sources` with `{"course_dir": "<course_dir>"}` so the **Study Sources** side-pane tab updates immediately. Explain in one plain sentence: the **Study Panel** (`http://127.0.0.1:9495`, or ask `"Open the Study Sources panel"`) is your local course dashboard to pick which PDFs AI can read, copy pairing codes, build Studio prompts, and check Local vs. Drive counts. If the user is still working from the parent `Brightspace-Courses` setup folder, briefly reassure them that opening `<course_dir>` (`<COURSE_CODE>/`) as its own Antigravity project keeps that course's **Study Sources** isolated from other classes.
 3. **Optional Notion Master Semester Hub (`/notion-hub`):** If the Notion plugin (`antigravity-plugins-partners/plugin/notion`, hosted Notion MCP `https://mcp.notion.com/mcp`) is available and the student wants a visual dashboard across all courses, run `course_sync.py notion-plan --courses-root "<courses_root>"` and follow the `/notion-hub` workflow:
    - Uses native Notion MCP styling (`full_width: true`, `cover`, `icon`, relational `Courses` / `Assessments & Deadlines` / `Modules & Readings` databases, Gallery/Calendar/No Due Date views, and per-course filtered linked views) with built-in **Swamp / Frog Pond** or **Clean Minimal** presets, or clones an existing Marketplace starter template.
    - Persists synced IDs via `course_sync.py mark-synced --target notion` so weekly re-syncs never create duplicate rows.
    - Keeps **NotebookLM** strictly focused on active primary readings (never sync Notion hub exports or course trackers into NotebookLM Sources).
-4. Offer clear, student-friendly next steps in priority order:
-   - **Match your style first (`/build-course-style`):** If the course has rubrics, sample reports, or past assignments (or if the student wants notes, slides, figures, Word docs, or Excel sheets tailored to their own style), build a Style Card first before generating study deliverables.
-   - **Sync and study on NotebookLM (`/course-cloud-sync` + `/notebook-studio`):** Mirror primary files to Google Drive and lock a NotebookLM notebook (running `bundle-nlm` first if > 45 active sources), then generate flashcards, quizzes, mind maps, or audio overviews on NotebookLM's separate quota.
-   - **Anki fallback rule (agent-only):** Only suggest `/study-sets` for Anki flashcards if NotebookLM sync hits trouble and the user still wants flashcards, if the active runtime is Claude, or if the student specifically asks for an Anki deck.
+4. **NotebookLM Quick Note (Only If Not Linked Yet):**
+   - **2 ways to create your notebook:** Automatic (via `/setupfull course` when signed in to NotebookLM) or Manual (`notebooklm.google.com` -> **+ New notebook** -> copy browser URL -> open **Study Panel -> Settings** -> paste into **NotebookLM URL** -> click **Save**).
+   - **What is Configure Chat?** It tells NotebookLM how to answer and keeps your course rules out of Sources so citation chips stay clean.
+
+## What to do next
+
+Give the student these exact copy-ready options (tell them to paste one as the first line of a new chat message):
+- **Link NotebookLM & lock your source rules:** Paste `/setupfull course` (auto-detects your synced course so nothing gets re-downloaded).
+- **Push your clean slides to Drive & NotebookLM:** Paste `/course-cloud-sync`.
+- **Make flashcards/quizzes right after syncing (NotebookLM quota):** Paste `/notebook-studio flashcards`.
+- **Optional upgrades:** `/notion-hub` (semester dashboard), `/build-course-style` (match your own writing style), or `/features` (quick tour of everything).
+- **Anki fallback rule (agent-only):** Only suggest `/study-sets` for Anki flashcards if NotebookLM sync hits trouble and the user still wants flashcards, if the active runtime is Claude, or if the student specifically asks for an Anki deck.

@@ -30,7 +30,7 @@ class StyleLinterExtensionTests(unittest.TestCase):
         ok, errors, manifest = er.validate_extension_manifest(EXT_DIR)
         self.assertTrue(ok, errors)
         self.assertEqual(manifest["id"], "style-linter")
-        self.assertEqual(manifest["version"], "0.7.5")
+        self.assertEqual(manifest["version"], "0.8.0")
         self.assertEqual(manifest["category"], "study")
         self.assertEqual(manifest["tier"], "first_party")
         self.assertTrue(manifest["default_enabled"])

@@ -6,9 +6,22 @@ disable_model_invocation: true
 allowed_tools: Bash, Read, Write
 ---
 
-# Gemini Prompt-Refinement Bridge (`/gemini-refine`)
+# Gemini Handoff & Prompt Refinement (`/gemini-refine`)
 
-Use this skill when the user invokes `/gemini-refine` or clicks **Send to Gemini** in **Study Sources** to run a `handoff -> result -> iterate` cycle with Gemini Web without spending a paid Gemini API key or burning Antigravity planning budget.
+## Plain-English Quick Start (AGY -> Gemini Web -> Back to AGY + FxckMcp)
+
+Hit your Antigravity (AGY) usage limit mid-exam week? Keep studying without losing progress:
+1. **Save your place in AGY:** Run `/gemini-refine` with a quick note about what you were working on. It bundles your latest context into `.sync_staging/handoff.md`.
+2. **Keep working in Gemini Web (with FxckMcp):** Open Gemini Web and paste `.sync_staging/handoff.md` (or ask Gemini to read it). If you enabled **FxckMcp** (optional local bridge), Gemini Web can read and edit your **exact same local study files** just like AGY while your AGY usage quota resets.
+3. **Come back to AGY when quota resets:** Save Gemini Web's reply into `.sync_staging/response.md` (or let FxckMcp save it), run `/gemini-refine` again, review the preview, and choose **Run refined prompt**.
+
+> **Which command do I pick?** Use **`/gemini-refine`** for student study handoffs to Gemini Web. (`gemini-sync` is an alias; **`/pipeline-sync`** is only for advanced Doc/Sheet project tracker syncing.)
+
+---
+
+## Advanced / Dev Pipeline
+
+Use this skill when the user invokes `/gemini-refine` to run a `handoff -> result -> iterate` cycle with Gemini Web without spending a paid Gemini API key or burning Antigravity planning budget.
 
 > Plugin script path: use `~/.gemini/config/plugins/brightspace-study-sync/scripts/pipeline_sync.py` (and `gemini_refine.py` for legacy browser mode) on macOS/Linux or `"$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\pipeline_sync.py"` on Windows PowerShell.
 
@@ -56,3 +69,11 @@ Use `scripts/gemini_refine.py` + the `browser` subagent (`Model: "flash"`) **onl
 1. Run `gemini_refine.py package --workspace "<workspace_dir>" --comments "<user_comments>" --output-text "<trimmed_latest_output>" --mode "<continue|new>"` (or `--claude-fallback --copy` for manual paste).
 2. Send `handoff_packet` via `browser` subagent (`Model: "flash"`), handling `SIGN_IN_NEEDED` and 90s streaming completion.
 3. Persist via `gemini_refine.py record-response` and preview behind the same strict approval gate.
+
+## What to do next
+
+Tell the student clearly where their handoff file sits (`.sync_staging/handoff.md`) and offer these copy-ready next steps (paste as the first line of a new chat message):
+- **Continue in Gemini Web while AGY resets:** Open Gemini Web, paste `.sync_staging/handoff.md` (or let **FxckMcp** read/edit your local study folder directly).
+- **Save quota with NotebookLM too:** Use your linked notebook directly or paste `/notebook-studio flashcards` once quota refreshes.
+- **Return to AGY after Gemini Web replies:** Save the reply to `.sync_staging/response.md` and paste `/gemini-refine` to preview and approve it.
+- **See all quota-stretching options:** Paste `/features quota`.

@@ -8,6 +8,19 @@ allowed_tools: Bash, Read, Write
 
 # Dev Pipeline Sync (`/pipeline-sync`)
 
+## Plain-English Quick Start (AGY -> Gemini Web -> Back to AGY + FxckMcp)
+
+**Just trying to keep studying while your AGY usage limit resets?** You do not need the advanced tracker commands below! Use **`/gemini-refine`** instead:
+1. Run `/gemini-refine` to save your current study progress to `.sync_staging/handoff.md`.
+2. Open **Gemini Web** and keep working. With optional **FxckMcp**, Gemini Web reads and edits your **exact local study files** just like AGY while your AGY usage resets.
+3. When quota refreshes, return to AGY and run `/gemini-refine` to review and pull `.sync_staging/response.md` back in.
+
+Use the advanced section below **only** when syncing a Google Doc Dev Pipeline (`Spec Rev` / `LIVE_INBOX`) and Build Tracker Sheet.
+
+---
+
+## Advanced / Dev Pipeline
+
 Use this skill in any project or course workspace (e.g., `<PROJECTS_DIR>/*` or `<COURSES_DIR>/*`) to bind a Dev Pipeline Google Doc and Build Tracker Sheet, inspect local spec revisions offline, pull Part A deltas with Drive rate-limit fallback, and run the Doc-native and local-staging `handoff -> result -> iterate` loop.
 
 > Plugin script path: use `~/.gemini/config/plugins/brightspace-study-sync/scripts/pipeline_sync.py` on macOS/Linux or `"$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\pipeline_sync.py"` on Windows PowerShell.
@@ -69,3 +82,11 @@ Use this skill in any project or course workspace (e.g., `<PROJECTS_DIR>/*` or `
      --status-note "Ready for Gemini Web reconciliation"
    ```
    Writes `.sync_staging/drive_sync_payload.md` ready for Drive write-back or one-paste Gemini Web reconciliation.
+
+## What to do next
+
+Tell the user clearly what was written under `.sync_staging/` and offer these copy-ready commands to paste as the first line of a new chat message:
+- **Student-friendly AGY -> Gemini Web -> Back to AGY handoff:** Paste `/gemini-refine`.
+- **Check local binding/spec status offline:** Paste `/pipeline-sync status`.
+- **Read and review a saved Gemini reply:** Paste `/pipeline-sync read-response`.
+- **See how NotebookLM and FxckMcp stretch free quota:** Paste `/features quota`.

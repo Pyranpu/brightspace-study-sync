@@ -35,7 +35,7 @@ class ResearchExtensionTests(unittest.TestCase):
         self.assertTrue(ok, f"Manifest errors: {errors}")
         self.assertEqual(manifest["schema_version"], "1.0")
         self.assertEqual(manifest["id"], "research")
-        self.assertEqual(manifest["version"], "0.7.5")
+        self.assertEqual(manifest["version"], "0.8.0")
         self.assertEqual(manifest["category"], "research")
         self.assertEqual(manifest["tier"], "first_party")
         self.assertTrue(manifest["default_enabled"])

@@ -228,7 +228,7 @@ def resolve_polite_pool_email(
 
 def _user_agent(email: str | None = None) -> str:
     contact = resolve_polite_pool_email(email)
-    return f"BrightspaceStudySync/0.7.5 (mailto:{contact})"
+    return f"BrightspaceStudySync/0.8.0 (mailto:{contact})"
 
 
 def _http_get_json(

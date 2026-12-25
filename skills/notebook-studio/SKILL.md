@@ -12,7 +12,7 @@ Use this skill when generating flashcards, quizzes, mind maps, or multimedia stu
 
 ## Guardrails
 
-- **Style-First Prerequisite:** Before generating any study set, note, slide, figure, report, or Excel sheet, check whether the student has a custom Style Card (`<course_dir>/style-guides/*.md` or personal style plugin). If none exists yet, prompt the student to share a past assignment, rubric, or sample report via `/build-course-style` so outputs match their preferences first, or confirm using `skills/build-course-style/references/default-starter-style.md` (backed by the 5-area Anti-AI Reference Pack).
+- **Optional Style Customization (Never Blocks Quick Study):** If the student already has a custom Style Card (`<course_dir>/style-guides/*.md` or personal style plugin), apply it automatically. If not, proceed immediately with `skills/build-course-style/references/default-starter-style.md` (backed by the 5-area Anti-AI Reference Pack) and simply mention `/build-course-style` as an optional later upgrade if they want outputs tailored to a past report or rubric.
 - **NotebookLM-First Flashcards:** Prefer `generate_study_aid` (`kind: "flashcards"`) here over local Anki generation unless NotebookLM sync is failing, the student is on Claude, or they specifically request an Anki CSV.
 
 ## Step 1: Check & Cache Live NotebookLM Quota
@@ -49,3 +49,11 @@ Apply formatting rules from `<course_dir>/style-guides/*.md` (when present) or `
 
 - When downloading outputs with `content_download` (`audio_overview` -> MP3, `video` -> video, `infographic` -> image) or saving `report`/`flashcards` JSON/Markdown, write ONLY inside `<course_dir>/notes/study-sets/`.
 - Never add generated artifacts back into `sources/` or `pages/` (keeps NotebookLM citations strictly anchored to original professor files).
+
+## What to do next
+
+Tell the student clearly where to find their output (`<course_dir>/notes/study-sets/` and inside their NotebookLM **Studio** panel on the right) and offer these copy-ready commands to paste as the first line of a new chat message:
+- **Generate another format:** Paste `/notebook-studio quiz`, `/notebook-studio mind_map`, or `/notebook-studio report`.
+- **Build a printable Cheat Sheet or Anki CSV locally:** Paste `/study-sets`.
+- **View or toggle active sources:** Ask `"Open the Study Sources panel"` or visit `http://127.0.0.1:9495`.
+- **Optional personal voice/formatting:** Paste `/build-course-style` with a sample report or rubric.

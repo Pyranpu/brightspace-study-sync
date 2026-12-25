@@ -9,7 +9,7 @@ allowed_tools: Bash, Read, Write, Edit
 
 Use this skill before generating study materials whenever you want your outputs to match how you write and format coursework. Drop in a past lab report, assignment rubric, slide deck, or sample spreadsheet from `<course_dir>/sources/` (or any file you share), and this skill turns those habits into a reusable Style Card inside `<course_dir>/style-guides/` so future notes, slides, figures, Word docs, and Excel sheets stay consistent.
 
-> **Style-First Prerequisite:** Check for a custom Style Card (or run `/build-course-style` with a sample assignment or rubric) before generating new study sets, notes, slides, figures, reports, or spreadsheets. When no custom style files or course rubrics exist yet, apply [default-starter-style.md](references/default-starter-style.md), which covers prose, figures, spreadsheets, slides, typography, and flashcards using the 5-area Anti-AI Reference Pack.
+> **Optional Style Customization:** Running `/build-course-style` is optional and never blocks quick flashcards or cheat sheets. When no custom style files or course rubrics exist yet, skills automatically apply [default-starter-style.md](references/default-starter-style.md), which covers prose, figures, spreadsheets, slides, typography, and flashcards using the 5-area Anti-AI Reference Pack.
 >
 > **Optional Personal Voice Card (`voice_card.md`):** For automatic Transparent Style Score checks in the Study Panel, students can keep a gitignored personal voice card at `.brightspace-sync/voice_card.md` (global) or `<course_dir>/style-guides/voice_card.md` (per-course override). Public defaults stay 100% school-neutral and personal rules never enter Git.
 
@@ -71,3 +71,11 @@ python ~/.gemini/config/plugins/brightspace-study-sync/scripts/diff_docx.py "<or
 ```
 
 Report the printed summary (`Original`, `Revised`, `Unchanged`, `Modified`, `Added`, `Removed`) directly to the user. In format-only mode, `Modified`, `Added`, and `Removed` should be `0` unless explicit text fixes were approved.
+
+## What to do next
+
+Tell the student where their new Style Card was saved (`<course_dir>/style-guides/<style-id>.md`) and offer these copy-ready commands to paste as the first line of a new chat message:
+- **Use your new style for Cheat Sheets or drills:** Paste `/study-sets`.
+- **Use your new style in NotebookLM Studio:** Paste `/notebook-studio flashcards` or `/notebook-studio report`.
+- **Push updated rules to NotebookLM Configure Chat:** Paste `/course-cloud-sync`.
+- **Check your Style Score visually:** Ask `"Open the Study Sources panel"` or visit `http://127.0.0.1:9495`.
