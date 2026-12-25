@@ -1116,12 +1116,12 @@ def build_clean_filename(
     )
     year_tag = year_match.group(1) if (year_match and not iso_date_tag) else ""
 
-    # Strip redundant leading course code (e.g. "CVG5175.Chalkboard" -> "Chalkboard") when other words remain
+    # Strip redundant leading course code (e.g. "ENG2040.Chalkboard" -> "Chalkboard") when other words remain
     no_code = re.sub(r"^[A-Za-z]{2,5}[\s._-]*\d{3,5}[A-Za-z]?[\s._-]+", "", base_title).strip()
     if no_code:
         base_title = no_code
 
-    # Replace internal dots with spaces so "CVG5175.Chalkboard.2026-09-23" becomes clean hyphenated words
+    # Replace internal dots with spaces so "ENG2040.Chalkboard.2026-09-23" becomes clean hyphenated words
     base_title = re.sub(r"\.+", " ", base_title).strip()
 
     # Strip redundant leading category label + number without eating normal words like Activity or AI

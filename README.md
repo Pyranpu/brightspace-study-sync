@@ -12,12 +12,12 @@
 
 Turn messy Brightspace courses into exam-ready cheat sheets, flashcards, and source-checked NotebookLM study hubs.
 
-[![Release v0.7.2](https://img.shields.io/badge/RELEASE-V0.7.2-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
+[![Release v0.7.5](https://img.shields.io/badge/RELEASE-V0.7.5-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
 [![License: MIT](https://img.shields.io/badge/LICENSE-MIT-64748b?style=for-the-badge)](LICENSE)
 [![Platform: Windows | macOS | Linux](https://img.shields.io/badge/PLATFORM-WINDOWS%20%7C%20MACOS%20%7C%20LINUX-2563eb?style=for-the-badge)](docs/SETUP_GUIDE.md)
 [![Cost: Free & Open Source](https://img.shields.io/badge/COST-FREE%20%26%20OPEN%20SOURCE-0f172a?style=for-the-badge)](LICENSE)
 
-**[Setup Guide](docs/SETUP_GUIDE.md)** | **[Try the Live Demo](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[User Guide](docs/USER_GUIDE.md)** | **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md)** | **[Download Latest (v0.7.2)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Claude Code Guide](extensions/claude-code/CLAUDE.md)** | **[Android Edition](https://github.com/Pyranpu/brightspace-study-sync-android)**
+**[Setup Guide](docs/SETUP_GUIDE.md)** | **[Try the Live Demo](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[User Guide](docs/USER_GUIDE.md)** | **[Chrome Bridge](extensions/chrome-brightspace-bridge/README.md)** | **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md)** | **[Download Latest (v0.7.5)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Claude Code Guide](extensions/claude-code/CLAUDE.md)** | **[Android Edition](https://github.com/Pyranpu/brightspace-study-sync-android)**
 
 <br />
 
@@ -95,16 +95,16 @@ Pick one of the two ways to run it:
 3. Open `http://127.0.0.1:9495` in your browser and drop your Brightspace `.zip` into **Course Library** (use with free **NotebookLM** and **Gemini Web**).
 
 <details>
-<summary>Other Install Options (Windows Command Prompt, Pinned v0.7.2 Update, Claude Code & Styling)</summary>
+<summary>Other Install Options (Windows Command Prompt, Pinned v0.7.5 Update, Claude Code & Styling)</summary>
 
 - **Windows Command Prompt (`cmd.exe`):**
   ```cmd
   powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex"
   ```
 - **Standalone autostart / background controls:** Add `-InstallAutostart` / `--install-autostart` to launch silently on login, `-Open` / `--open` to open immediately, or run `python scripts/study_panel_mcp.py --serve --background` / `--stop`.
-- **Update / Reinstall (`v0.7.2` pinned):**
-  - Windows: `irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.2/install.ps1 | iex`
-  - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.2/install.sh | bash -s -- --ref v0.7.2`
+- **Update / Reinstall (`v0.7.5` pinned):**
+  - Windows: `irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.5/install.ps1 | iex`
+  - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.7.5/install.sh | bash -s -- --ref v0.7.5`
 - **Claude Code (limited terminal adapter):** See the [Claude Code Guide](extensions/claude-code/CLAUDE.md).
 - **Optional companion plugins:** Run `/setupfull plugins` inside Antigravity to toggle on AnkiConnect, Zotero, NotebookLM MCP, Notion, `tokrim` (no-hook), or the 24/7 Local Bridge.
 - **Custom CLI themes & mascots:** Uses neutral blue (`#1A73E8`) and `cat_compact` by default; see [Dual-Track Styling Defaults](docs/USER_GUIDE.md#7-dual-track-styling-defaults).
@@ -131,7 +131,7 @@ Open the public read-only demo notebook to see how a synced, source-locked works
 
 | Module | What It Does |
 | :--- | :--- |
-| **1-Click Course Library** | Organizes your Brightspace Table of Contents ZIP into clean 2-level semester/project folders locally and in Google Drive, skips graded quizzes and external homework portals, and lets you customize visible modules. |
+| **1-Click Course Library & Chrome Bridge** | Organizes Brightspace ZIP exports and single-click Chrome extension downloads (`extensions/chrome-brightspace-bridge/`) into clean 2-level semester folders with inside-file title extraction, `L##-1` / `CH##-1` companion grouping, SHA-256 deduplication, and strict quiz/LTI blocking. |
 | **Page-Indexed Exam Cheat Sheets** | Cross-references your professor's official formula sheet by exact page number (`(FS Pg. 3)`) and tags formulas to memorize (`[MEM]`) so you never waste space duplicating equations. |
 | **Word Study Guide Compilation** | Drop `.md` study notes straight into the dashboard to compile cleanly named `.docx` study guides automatically (using your document heading or filename, with `python-docx` handled during setup). |
 | **Cheat-Learn Active Practice** | Pairs your synced lecture PDFs with Google Drive's Ask Gemini side panel so you solve novel practice problems using only your cheat sheet, then patch weak spots. |
@@ -249,6 +249,7 @@ None of these add-ons are required to organize courses or study with NotebookLM.
 
 | Optional Add-On | What It Adds |
 | :--- | :--- |
+| **[Digital Life Planner (`bss-digital-life-planner`)](https://github.com/Pyranpu/bss-digital-life-planner)** | Standalone local browser schedule, seasonal themes, and 30 animated ASCII Study Buddies (`http://127.0.0.1:9496`), strictly isolated from NotebookLM sources. |
 | **[24/7 Local Bridge (`FxckMcp`)](docs/FXCKMCP_BRIDGE.md)** | Lets standard Gemini Web chats read and organize a jailed local study/project folder directly alongside Google Drive. |
 | **[Terminal Output Trimmer (`tokrim` Fork)](https://github.com/Pyranpu/tokrim.git)** | Optional, no-hook tool that trims noisy terminal, test, and git output locally (saving 67% to 97% in Brightspace Study Sync benchmarks) so AI coding quotas last longer. |
 | **AnkiConnect & Onigiri** | Pushes verified flashcard decks and image occlusion cards straight into Desktop Anki without resetting your FSRS review history. |

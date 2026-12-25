@@ -1947,7 +1947,7 @@ def _resolve_or_init_extension_course(
             if norm_match is not None:
                 return norm_match
 
-        # 3. Match existing 1-level or 2-level folder (e.g. Fall 2026/CVG5175) before creating a root duplicate
+        # 3. Match existing 1-level or 2-level folder (e.g. Fall 2026/ENG2040) before creating a root duplicate
         matched_dir = _find_matching_course_folder(courses_root, clean_code) if clean_code else None
         if matched_dir is not None:
             if not (matched_dir / "course_config.json").is_file():

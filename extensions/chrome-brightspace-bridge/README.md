@@ -26,7 +26,7 @@ The extension includes default permissions for `*.brightspace.com` and `*.d2l.co
 - **Loopback Only:** All API calls go strictly to `http://127.0.0.1:<port>/api/extension/*`. Zero cloud servers or external telemetry are used.
 - **Persistent Pair Token:** Stored locally at `~/.brightspace-study-sync/extension_token.json` (mode `0600` on POSIX). Requests require `X-BSS-Extension-Token`, validated via constant-time comparison.
 - **Strict Origin & Proxy Checks:** Only `chrome-extension://<id>` origins (or empty origin) are accepted. All `http://` and `https://` web origins and proxy headers (`X-Forwarded-For`, `Forwarded`) are rejected with HTTP `403`.
-- **Downloads Stay Intact:** Single files are **copied** from your Downloads directory into `sources/<category>/` with SHA-256 deduplication so Chrome's Downloads history stays intact. Files outside the allowed Downloads boundary (including symlink escapes) are rejected.
+- **Dual Downloads Cleanup Controls:** Files are copied safely into `sources/<category>/` with SHA-256 deduplication and verified `200 OK` before any cleanup runs. By default, clicking **Sync to BSS** removes the leftover copy from your Downloads folder (`cleanupExplicitSync: true`), while clicking Brightspace's native Download button keeps your Downloads copy intact (`cleanupNativeDownload: false`). Both toggles can be flipped anytime inside the extension popup alongside the built-in **Welcome & Walkthrough Guide**. Files outside the allowed Downloads boundary (including symlink escapes) are rejected.
 
 ## Assessment Blocking
 
