@@ -1396,7 +1396,11 @@ sys.exit(2)
         # Non-course workspace Claude Code fallback (--claude-fallback)
         plain_dir = self.tmp / "plain_repo"
         plain_dir.mkdir(parents=True, exist_ok=True)
-        with mock.patch.object(gemini_refine, "try_copy_to_clipboard", return_value=True):
+        delegate = getattr(gemini_refine, "_MODULE", gemini_refine)
+        with (
+            mock.patch.object(gemini_refine, "try_copy_to_clipboard", return_value=True),
+            mock.patch.object(delegate, "try_copy_to_clipboard", return_value=True),
+        ):
             with contextlib.redirect_stdout(io.StringIO()) as fb_buf:
                 rc_fb = gemini_refine.main(
                     [
