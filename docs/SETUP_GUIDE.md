@@ -59,13 +59,13 @@ Run the printed `start-study-panel` command (or add `-InstallAutostart` / `--ins
 **After installing (Antigravity App 2.x):**
 1. **Reload (or open) Antigravity App.**
 2. Open **Customizations / Plugins** in the left sidebar, switch to **Installed**, and enable **Brightspace Study Sync**.
-3. Open your starter folder (`Documents\Brightspace-Courses`) as a Project (**Create New Project -> Add Folder**).
+3. Start a new chat right away (no project folder needed) and paste `/setup` as the first line of a new chat message.
 
 ---
 
 ## Step 2: Run `/setup` & Import Your First Course (Works Immediately, Zero Extra Sign-Ins)
 
-Start a new chat inside your `Brightspace-Courses` project and paste this as the first line of a new chat message:
+Start a new chat (no project folder needed; the default downloads location is `~/Downloads` until you choose a custom folder) and paste this as the first line of a new chat message:
 
 ```text
 /setup

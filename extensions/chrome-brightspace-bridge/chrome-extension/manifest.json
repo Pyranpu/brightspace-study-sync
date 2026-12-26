@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Brightspace Study Sync Bridge",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "One-click Brightspace download sync to your local Brightspace Study Sync Study Panel (127.0.0.1:9495).",
   "permissions": [
     "downloads",

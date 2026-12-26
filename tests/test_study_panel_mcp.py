@@ -170,15 +170,30 @@ class StudyPanelMcpTests(unittest.TestCase):
     def test_resolve_courses_root_ignores_unexpanded_env(self):
         with mock.patch.dict(os.environ, {"BRIGHTSPACE_COURSES_ROOT": "${HOME}/Documents/Brightspace-Courses"}):
             resolved = spm.resolve_courses_root()
-            self.assertEqual(resolved, Path.home() / "Documents" / "Brightspace-Courses")
+            self.assertEqual(resolved, Path.home() / "Downloads")
 
         with mock.patch.dict(os.environ, {"BRIGHTSPACE_COURSES_ROOT": ""}):
             resolved = spm.resolve_courses_root()
-            self.assertEqual(resolved, Path.home() / "Documents" / "Brightspace-Courses")
+            self.assertEqual(resolved, Path.home() / "Downloads")
 
         with tempfile.TemporaryDirectory() as tmp:
             resolved = spm.resolve_courses_root(tmp)
             self.assertEqual(resolved, Path(tmp))
+
+    def test_effective_courses_root_respects_profile_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            custom_root = Path(tmp) / "CustomCourses"
+            custom_root.mkdir()
+            with (
+                mock.patch.dict(os.environ, {"BRIGHTSPACE_COURSES_ROOT": ""}),
+                mock.patch.object(spm, "load_user_profile", return_value={"courses_root": str(custom_root)}),
+            ):
+                self.assertEqual(spm._resolve_effective_courses_root(), custom_root)
+            with (
+                mock.patch.dict(os.environ, {"BRIGHTSPACE_COURSES_ROOT": ""}),
+                mock.patch.object(spm, "load_user_profile", return_value={}),
+            ):
+                self.assertEqual(spm._resolve_effective_courses_root(), Path.home() / "Downloads")
 
     def test_stdio_lsp_framing_and_capabilities(self):
         requests = [
@@ -923,7 +938,7 @@ class StudyPanelMcpTests(unittest.TestCase):
                         health = json.loads(resp.read().decode("utf-8"))
                     self.assertTrue(health["ok"])
                     self.assertEqual(health["mode"], "standalone")
-                    self.assertEqual(health["version"], "0.8.0")
+                    self.assertEqual(health["version"], "0.8.1")
 
                     # Reject missing token
                     req_no_tok = urllib.request.Request(

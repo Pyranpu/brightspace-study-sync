@@ -8,7 +8,7 @@ allowed_tools: Bash, Read
 
 # Course Cloud Sync
 
-Use this skill to sync a local Brightspace course workspace (`~/Documents/Brightspace-Courses/<COURSE_CODE>/`) to Google Drive and/or NotebookLM incrementally.
+Use this skill to sync a local Brightspace course workspace (`<COURSE_CODE>/` under `~/Downloads` by default, or their configured `courses_root`) to Google Drive and/or NotebookLM incrementally.
 
 > **Plain-English Quick Guide:**
 > - **Opt-In First:** Nothing uploads until you say Yes.

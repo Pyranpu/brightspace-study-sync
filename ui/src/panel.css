@@ -924,6 +924,30 @@ textarea:focus {
   background: var(--surface-subtle);
 }
 
+.viewer-body table,
+.viewer-body .md-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0 8px;
+  font-size: 11.5px;
+  white-space: normal;
+  display: block;
+  overflow-x: auto;
+}
+
+.viewer-body th,
+.viewer-body td {
+  border: 1px solid var(--border-hairline);
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.viewer-body th {
+  background: var(--surface-subtle);
+  font-weight: 600;
+}
+
 .empty-state {
   padding: 24px 14px;
   text-align: center;

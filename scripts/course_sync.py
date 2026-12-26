@@ -2342,7 +2342,7 @@ def _resolve_courses_root_cli(
     prof_root = str(prof.get("courses_root") or "").strip()
     if prof_root and "${" not in prof_root:
         return Path(prof_root).expanduser()
-    return Path.home() / "Documents" / "Brightspace-Courses"
+    return Path.home() / "Downloads"
 
 
 _IGNORED_SCAN_DIRS = {"node_modules", "__pycache__", ".git", ".sync_staging"}
@@ -2809,7 +2809,7 @@ def cmd_notion_plan(args: argparse.Namespace) -> int:
         course_dirs = [Path(args.course_dir)]
     else:
         raw_root = str(getattr(args, "courses_root", "") or profile.get("courses_root") or "")
-        root = Path(raw_root).expanduser() if raw_root else (Path.home() / "Documents" / "Brightspace-Courses")
+        root = Path(raw_root).expanduser() if raw_root else (Path.home() / "Downloads")
         if root.is_dir():
             for child in sorted(root.iterdir(), key=lambda p: p.name.lower()):
                 if child.is_dir() and (child / "course_config.json").is_file() and (child / "manifest.json").is_file():
@@ -3318,7 +3318,7 @@ def cmd_profile_init(args: argparse.Namespace) -> int:
     profile = {
         "schema_version": "1.0",
         "student_name": args.name or existing.get("student_name") or "",
-        "courses_root": args.root or existing.get("courses_root") or str(Path.home() / "Documents" / "Brightspace-Courses"),
+        "courses_root": args.root or existing.get("courses_root") or str(Path.home() / "Downloads"),
         "study_style": args.study_style or existing.get("study_style") or "balanced",
         "default_google_drive_enabled": bool(args.drive_enabled) if args.drive_enabled is not None else bool(existing.get("default_google_drive_enabled", False)),
         "drive_folder_id": args.drive_folder_id or existing.get("drive_folder_id") or "",
@@ -4127,8 +4127,12 @@ def cmd_setup_check(args: argparse.Namespace) -> int:
     style = _resolve_style_from_args(args, getattr(args, "workspace_dir", None))
     profile = load_user_profile()
     plugins_dir = Path.home() / ".gemini" / "config" / "plugins"
+    prof_root = str(profile.get("courses_root") or "").strip()
+    resolved_courses = _resolve_courses_root_cli(profile=profile)
+    courses_detail = str(resolved_courses) if prof_root else f"{resolved_courses} (default)"
     rows: list[dict[str, str]] = [
         {"name": "Python CLI", "status": "ready", "detail": f"Python {sys.version_info.major}.{sys.version_info.minor}"},
+        {"name": "Courses Folder", "status": "ready" if resolved_courses.is_dir() else "warn", "detail": courses_detail},
         {"name": "Google Drive Profile", "status": "ready" if profile.get("drive_folder_id") else "warn", "detail": str(profile.get("drive_folder_name") or profile.get("drive_folder_id") or "No root folder saved yet")},
         {"name": "NotebookLM Default", "status": "ready" if profile.get("default_notebooklm_enabled", profile.get("notebooklm_enabled")) else "warn", "detail": f"Lock mode: {profile.get('default_lock_mode', profile.get('lock_mode', 'local_only'))}"},
         {"name": "Display Theme", "status": "ready", "detail": f"Preset {style['preset']} (accent {style['panel']['accent_hex']})"},

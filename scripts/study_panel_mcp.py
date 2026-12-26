@@ -104,7 +104,7 @@ import ui_style  # noqa: E402
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
 PANEL_HTML_PATH = SCRIPTS_DIR.parent / "ui" / "dist" / "panel.html"
 VALID_LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
-def _load_plugin_version(default: str = "0.8.0") -> str:
+def _load_plugin_version(default: str = "0.8.1") -> str:
     manifest_path = SCRIPTS_DIR.parent / "plugin.json"
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -625,18 +625,21 @@ def resolve_courses_root(courses_root: str | None = None) -> Path:
             trimmed = candidate.strip()
             if trimmed and "${" not in trimmed:
                 return Path(trimmed).expanduser()
-    return Path.home() / "Documents" / "Brightspace-Courses"
+    return Path.home() / "Downloads"
 
 
 def _resolve_effective_courses_root(courses_root: str | None = None) -> Path:
-    root = resolve_courses_root(courses_root)
-    if courses_root is None and root == (Path.home() / "Documents" / "Brightspace-Courses"):
-        profile_root = str(load_user_profile().get("courses_root") or "").strip()
-        if profile_root:
-            cand_root = Path(profile_root).expanduser()
-            if cand_root.is_dir():
-                return cand_root
-    return root
+    for candidate in (courses_root, os.environ.get("BRIGHTSPACE_COURSES_ROOT")):
+        if isinstance(candidate, str):
+            trimmed = candidate.strip()
+            if trimmed and "${" not in trimmed:
+                return Path(trimmed).expanduser()
+    profile_root = str(load_user_profile().get("courses_root") or "").strip()
+    if profile_root and "${" not in profile_root:
+        cand_root = Path(profile_root).expanduser()
+        if cand_root.is_dir():
+            return cand_root
+    return Path.home() / "Downloads"
 
 
 _IGNORED_FOLDER_NAMES = {"node_modules", "__pycache__", ".git", ".sync_staging"}

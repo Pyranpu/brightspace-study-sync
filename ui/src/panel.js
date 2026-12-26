@@ -152,6 +152,7 @@ const els = {
   viewerKind: $("viewer-kind"),
   viewerTitle: $("viewer-title"),
   viewerCopyBtn: $("viewer-copy-btn"),
+  viewerRevealBtn: $("viewer-reveal-btn"),
   viewerOpenPaneBtn: $("viewer-open-pane-btn"),
   viewerCloseBtn: $("viewer-close-btn"),
   viewerBody: $("viewer-body"),
@@ -741,14 +742,58 @@ function renderStudioOutputs(state) {
   }
 }
 
+function parseTableCells(line) {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split("|").map((cell) => cell.trim());
+}
+
+function isTableSeparatorRow(line) {
+  return /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(String(line || ""));
+}
+
 function renderMarkdownSafe(container, text) {
   container.replaceChildren();
   const lines = String(text || "").split(/\r?\n/);
   let ul = null;
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
     const trimmed = line.trim();
     if (!trimmed) {
       ul = null;
+      continue;
+    }
+    if (
+      trimmed.includes("|") &&
+      i + 1 < lines.length &&
+      isTableSeparatorRow(lines[i + 1])
+    ) {
+      ul = null;
+      const table = document.createElement("table");
+      table.className = "md-table";
+      const thead = document.createElement("thead");
+      const headRow = document.createElement("tr");
+      for (const cellText of parseTableCells(line)) {
+        const th = document.createElement("th");
+        th.textContent = cellText;
+        headRow.appendChild(th);
+      }
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+      const tbody = document.createElement("tbody");
+      i += 2;
+      while (i < lines.length && lines[i].trim().includes("|")) {
+        const tr = document.createElement("tr");
+        for (const cellText of parseTableCells(lines[i])) {
+          const td = document.createElement("td");
+          td.textContent = cellText;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+        i += 1;
+      }
+      i -= 1;
+      table.appendChild(tbody);
+      container.appendChild(table);
       continue;
     }
     const heading = trimmed.match(/^(#{1,3})\s+(.*)$/);
@@ -2770,6 +2815,11 @@ els.viewerCopyBtn.addEventListener("click", async () => {
   const ok = await copyTextToClipboard(activeViewer.rawContent);
   showNotice(ok ? "Copied Studio output." : "Unable to copy to clipboard.");
 });
+els.viewerRevealBtn?.addEventListener("click", () => {
+  if (currentState?.course_dir && activeViewer.relPath) {
+    revealSourceFile(currentState.course_dir, "local", { local_path: activeViewer.relPath });
+  }
+});
 els.viewerOpenPaneBtn.addEventListener("click", () => {
   if (currentState?.course_dir && activeViewer.relPath) {
     openCourseFile(currentState.course_dir, activeViewer.relPath);
@@ -2783,7 +2833,7 @@ els.customChatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) sendCustomNotebookPrompt();
 });
 
-const app = new App({ name: "Notebook Hub", version: "0.8.0" }, {});
+const app = new App({ name: "Notebook Hub", version: "0.8.1" }, {});
 
 function initStandaloneTheme() {
   let saved = "";

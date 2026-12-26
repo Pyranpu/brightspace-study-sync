@@ -458,9 +458,12 @@ if ($resolvedTarget -eq "standalone") {
     }
 }
 
+$hasCustomCoursesRoot = $false
 $StarterDir = if ($CoursesRoot -and $CoursesRoot.Trim()) {
+    $hasCustomCoursesRoot = $true
     $CoursesRoot.Trim()
 } elseif ($env:BRIGHTSPACE_COURSES_ROOT -and $env:BRIGHTSPACE_COURSES_ROOT.Trim()) {
+    $hasCustomCoursesRoot = $true
     $env:BRIGHTSPACE_COURSES_ROOT.Trim()
 } else {
     $profileJson = Join-Path $HOME ".brightspace-study-sync\profile.json"
@@ -472,9 +475,16 @@ $StarterDir = if ($CoursesRoot -and $CoursesRoot.Trim()) {
             $fromProfile = ""
         }
     }
-    if ($fromProfile -and $fromProfile.Trim()) { $fromProfile.Trim() } else { Join-Path $HOME "Documents\Brightspace-Courses" }
+    if ($fromProfile -and $fromProfile.Trim()) {
+        $hasCustomCoursesRoot = $true
+        $fromProfile.Trim()
+    } else {
+        Join-Path $HOME "Downloads"
+    }
 }
-New-Item -ItemType Directory -Force -Path $StarterDir | Out-Null
+if ($hasCustomCoursesRoot) {
+    New-Item -ItemType Directory -Force -Path $StarterDir | Out-Null
+}
 
 $skillSearchDir = if ($resolvedTarget -in @("antigravity", "both")) {
     Join-Path $PluginDir "skills"
@@ -535,8 +545,7 @@ if ($resolvedTarget -in @("antigravity", "both")) {
     Write-Host "Next in Antigravity:" -ForegroundColor Yellow
     Write-Host "  1. Reload (or open) Antigravity App" -ForegroundColor White
     Write-Host "  2. Open Customizations / Plugins (Installed) and enable 'Brightspace Study Sync'" -ForegroundColor White
-    Write-Host "  3. Open '$StarterDir' as a Project (Create New Project -> Add Folder)" -ForegroundColor White
-    Write-Host "  4. Start a new chat and type /setup to import your first Brightspace ZIP" -ForegroundColor White
+    Write-Host "  3. Start a new chat right away (no project folder needed) and paste /setup as the first line" -ForegroundColor White
 }
 if ($resolvedTarget -in @("claude", "both")) {
     Write-Host "3-Step Liftoff (Claude Code):" -ForegroundColor Yellow
@@ -545,7 +554,7 @@ if ($resolvedTarget -in @("claude", "both")) {
     Write-Host "  2. Install     : " -ForegroundColor Cyan -NoNewline
     Write-Host "/plugin install brightspace-study-sync@brightspace-study-sync" -ForegroundColor White
     Write-Host "  3. Or run      : " -ForegroundColor Cyan -NoNewline
-    Write-Host "claude in $StarterDir, then /course-init" -ForegroundColor White
+    Write-Host "claude (no folder needed), then /course-init or /setup" -ForegroundColor White
 }
 if ($resolvedTarget -eq "standalone") {
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)

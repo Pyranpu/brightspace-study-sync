@@ -105,46 +105,63 @@ curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.8
 
 ### English
 
-**Brightspace Study Sync v0.8.0 is out.**
+> **What it does:** Turns a messy Brightspace course download into a clean study folder and a personal AI study space that only uses your real professor's notes.
 
-If you opened the plugin before and wondered what to click first, this release fixes that:
-- New **`/features`** command: paste it as line 1 of a chat for a plain-English map of every feature, quick zoom-ins (`/features quota`, `/features notebooklm`, `/features study`), and copy-ready next steps.
-- **Clearer Study Panel:** NotebookLM setup banner, collapsible **What is this Study Panel?** help, **Launch 6-Step Tour**, clearer labels (**Source Rules (Strictness Level)**, **Copy Context Packet**), and **Copy Pair Code** right inside **Settings**.
-- **2-way NotebookLM setup:** create a notebook automatically via MCP, or paste your manual browser URL straight into Study Panel Settings.
-- **Quota-reset loop spelled out:** run out of free Antigravity usage mid-exam week? Keep reading and editing the same local files in Gemini Web via FxckMcp, then jump back into AGY once usage resets.
-- **15+ bug and security fixes:** fixed extension toggles, an empty-folder XSS bug, Tutorial Step 5 copy, spaces/underscores in course ZIP imports, real Brightspace `.html` files getting blocked, stale ZIP staging, multi-tab Chrome downloads, and study guide CSV/DOCX quirks.
+If you have ever dug through randomly named course files at midnight or gotten made-up answers from generic AI chat, this free tool handles the boring setup for you:
 
-Free and open source (Python 3.10+). Honest note: Chrome Bridge still loads in Developer mode on Desktop, view-only PDFs stay manual, and always double-check exam formulas against your professor's official sheet.
+- 📂 **Auto-organized folders:** Downloads your course files, gives them readable names, sorts lectures/labs/assignments into clean folders, and automatically skips quizzes and graded homework links.
+- 🎛️ **Simple visual dashboard:** Pick exactly which lectures you want the AI to read so answers stay focused on what is actually on your midterm.
+- 🧭 **Built-in step-by-step tour:** New update adds a friendly walkthrough and feature guide so you always know what to click next, even on your very first try.
+- 📝 **Exam-ready study tools:** Make flashcards, quizzes, and compact cheat sheets pulled straight from your professor's slides.
 
-Download & changelog: https://github.com/Pyranpu/brightspace-study-sync/releases/latest
+Try the live demo first (no install needed): https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c
+Get it free on GitHub: https://github.com/Pyranpu/brightspace-study-sync
+
+Free and open source. Always double-check exam formulas against your professor's official sheet.
+Reply or DM if you want help setting it up.
 
 ---
 
 ### Français
 
-**Brightspace Study Sync v0.8.0 est disponible.**
+> **Ce que ça fait :** Transforme un téléchargement Brightspace en désordre en dossier d'étude bien rangé et en espace d'étude IA qui utilise seulement les vraies notes de ton prof.
 
-Si vous avez déjà ouvert le plugin en vous demandant par où commencer, cette mise à jour règle le problème :
-- Nouvelle commande **`/features`** : collez-la à la première ligne d'un chat pour voir un résumé simple de chaque outil, des guides rapides (`/features quota`, `/features notebooklm`, `/features study`) et les prochaines commandes prêtes à copier.
-- **Study Panel plus clair :** bannière de configuration NotebookLM, aide repliable **What is this Study Panel?**, bouton **Launch 6-Step Tour**, libellés plus clairs (**Source Rules (Strictness Level)**, **Copy Context Packet**) et **Copy Pair Code** directement dans **Settings**.
-- **Création NotebookLM en 2 façons :** création automatique via MCP, ou collage manuel de l'URL de votre navigateur dans les réglages du Study Panel.
-- **Continuer quand votre quota AGY atteint la limite :** la boucle AGY -> Gemini Web -> retour sur AGY avec FxckMcp est maintenant expliquée étape par étape pour continuer sur les mêmes fichiers locaux en attendant la réinitialisation du quota.
-- **Plus de 15 correctifs et durcissements sécurité :** interrupteurs d'extensions réparés, faille XSS sur noms de dossiers vides corrigée, texte de l'étape 5 du tutoriel mis à jour, imports ZIP avec espaces/tirets bas réparés, vraies pages `.html` Brightspace acceptées, téléchargements Chrome multi-onglets isolés et correctifs CSV/DOCX sur les guides d'étude.
+Si tu as déjà perdu du temps à chercher des fichiers mal nommés à minuit ou reçu des réponses inventées par une IA générique, cet outil gratuit fait le ménage à ta place :
 
-Gratuit et open source (Python 3.10+). Note honnête : l'extension Chrome reste en mode développeur sur ordinateur, les PDF en lecture seule demeurent manuels et vérifiez toujours vos formules d'examen avec la feuille officielle du prof.
+- 📂 **Dossiers triés automatiquement :** Range tes cours, labos et devoirs dans des dossiers clairs avec des noms lisibles, et ignore automatiquement les quiz et travaux notés.
+- 🎛️ **Tableau de bord simple :** Choisis exactement quels cours l'IA peut lire pour garder tes réponses centrées sur la matière de ton examen.
+- 🧭 **Visite guidée intégrée :** Cette mise à jour ajoute un guide étape par étape pour que tu saches toujours quoi cliquer ensuite, même dès la toute première utilisation.
+- 📝 **Outils prêts pour l'examen :** Crée des cartes mémoire, des quiz et des feuilles de triche basés directement sur les diapositives de ton prof.
 
-Téléchargement et notes de version : https://github.com/Pyranpu/brightspace-study-sync/releases/latest
+Essaie la démo en ligne (sans installation) : https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c
+Téléchargement gratuit sur GitHub : https://github.com/Pyranpu/brightspace-study-sync
+
+Gratuit et open source. Vérifie toujours tes formules d'examen avec la feuille officielle du prof.
+Réponds ici ou envoie un DM si tu veux de l'aide pour l'installer.
 
 ---
 
 ## 4. Discord Status & Bio Hook
 
-**Discord Status** (117 characters, strictly under 128):
+**Discord Status** (`110` characters, strictly under `128`):
 ```text
-Brightspace Study Sync v0.8.0 is live: /features tour, 6-step setup, 15+ fixes, and zero wasted AGY quota when you...
+🫵 See BIO | Turn any Brightspace course... [FREE] into your new study method. Uses only your real class notes.
+```
+
+**Alternate Discord Statuses** (both under `128` characters):
+```text
+🫵 See BIO | Stop digging through Brightspace... [FREE] tool sorts your classes and builds study guides from real notes.
+```
+```text
+🫵 See BIO | Tired of AI making up answers?... [FREE] study setup that only reads your real professor notes.
 ```
 
 **Discord Bio Hook:**
 ```text
-☆ Brightspace Study Sync v0.8.0 | Clean courses & cheat sheets w/ /features + free quota loop ➜ https://github.com/Pyranpu/brightspace-study-sync
+☆ Brightspace Study Sync | [FREE] w/ Built-In Tour & Real Course Notes ➜ https://github.com/Pyranpu/brightspace-study-sync
+```
+
+**Alternate Bio Hook:**
+```text
+☆ Free Study Setup | Brightspace Study Sync w/ Step-by-Step Guide & Real Notes ➜ https://github.com/Pyranpu/brightspace-study-sync
 ```

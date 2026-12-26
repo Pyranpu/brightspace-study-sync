@@ -43,7 +43,7 @@ while [ "$#" -gt 0 ]; do
       ;;
     --ref)
       if [ "$#" -lt 2 ]; then
-        echo "Error: --ref requires a branch or tag name (e.g. v0.8.0)." >&2
+        echo "Error: --ref requires a branch or tag name (e.g. v0.8.1)." >&2
         exit 1
       fi
       REF="$2"
@@ -66,7 +66,7 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: install.sh [--target antigravity|claude|both|standalone] [--ref main|v0.8.0] [--courses-root <path>] [--install-dir <path>] [--install-autostart] [--open]"
+      echo "Usage: install.sh [--target antigravity|claude|both|standalone] [--ref main|v0.8.1] [--courses-root <path>] [--install-dir <path>] [--install-autostart] [--open]"
       exit 0
       ;;
     *)
@@ -359,8 +359,14 @@ EOF
   fi
 fi
 
+HAS_CUSTOM_COURSES_ROOT=0
 STARTER_DIR="${COURSES_ROOT}"
-if [ -z "${STARTER_DIR}" ] && [ -f "${HOME}/.brightspace-study-sync/profile.json" ]; then
+if [ -n "${STARTER_DIR}" ]; then
+  HAS_CUSTOM_COURSES_ROOT=1
+elif [ -n "${BRIGHTSPACE_COURSES_ROOT:-}" ]; then
+  STARTER_DIR="${BRIGHTSPACE_COURSES_ROOT}"
+  HAS_CUSTOM_COURSES_ROOT=1
+elif [ -f "${HOME}/.brightspace-study-sync/profile.json" ]; then
   STARTER_DIR="$("${PY_CMD}" - "${HOME}/.brightspace-study-sync/profile.json" <<'EOF'
 import json, sys
 from pathlib import Path
@@ -370,11 +376,16 @@ except Exception:
     print("")
 EOF
 )"
+  if [ -n "${STARTER_DIR}" ]; then
+    HAS_CUSTOM_COURSES_ROOT=1
+  fi
 fi
 if [ -z "${STARTER_DIR}" ]; then
-  STARTER_DIR="${HOME}/Documents/Brightspace-Courses"
+  STARTER_DIR="${HOME}/Downloads"
 fi
-mkdir -p "${STARTER_DIR}"
+if [ "${HAS_CUSTOM_COURSES_ROOT}" -eq 1 ]; then
+  mkdir -p "${STARTER_DIR}"
+fi
 
 SKILL_SEARCH_DIR="${PLUGIN_DIR}/skills"
 if [ "${TARGET}" = "claude" ]; then
@@ -439,13 +450,12 @@ if [ "${TARGET}" = "antigravity" ] || [ "${TARGET}" = "both" ]; then
   printf "${C_YELLOW}Next in Antigravity:${C_RESET}\n"
   printf "${C_WHITE}  1. Reload (or open) Antigravity App${C_RESET}\n"
   printf "${C_WHITE}  2. Open Customizations / Plugins (Installed) and enable 'Brightspace Study Sync'${C_RESET}\n"
-  printf "${C_WHITE}  3. Open '%s' as a Project (Create New Project -> Add Folder)${C_RESET}\n" "${STARTER_DIR}"
-  printf "${C_WHITE}  4. Start a new chat and type /setup to import your first Brightspace ZIP${C_RESET}\n"
+  printf "${C_WHITE}  3. Start a new chat right away (no project folder needed) and paste /setup as the first line${C_RESET}\n"
 fi
 if [ "${TARGET}" = "claude" ] || [ "${TARGET}" = "both" ]; then
   printf "${C_YELLOW}Next in Claude Code:${C_RESET}\n"
   printf "${C_CYAN}  1. Installed   : ${C_WHITE}Skills already synced to ~/.claude/skills/${C_RESET}\n"
-  printf "${C_CYAN}  2. Start       : ${C_WHITE}cd %s && claude, then run /course-init${C_RESET}\n" "${STARTER_DIR}"
+  printf "${C_CYAN}  2. Start       : ${C_WHITE}Run claude (no folder needed), then /course-init or /setup${C_RESET}\n"
   printf "${C_CYAN}  3. Marketplace : ${C_WHITE}(Alternative) /plugin marketplace add Pyranpu/brightspace-study-sync${C_RESET}\n"
 fi
 if [ "${TARGET}" = "standalone" ]; then

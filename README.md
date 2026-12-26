@@ -77,7 +77,7 @@ Pick one of the two ways to run it:
      ```
 3. **Turn it on and import your first course:**
    - Reload **Antigravity App**, open **Customizations / Plugins** in the left sidebar, and enable **Brightspace Study Sync**.
-   - Open `Documents\Brightspace-Courses` as a project (**Create New Project -> Add Folder**), start a new chat, and paste `/setup` as the first line of a new chat message (quick check and starter menu). Use `/setupfull course` when you are ready for full course setup and NotebookLM linking, or run `/features` for a quick tour of everything this plugin can do and why it helps.
+   - Start a new chat right away (no project folder needed; defaults to `~/Downloads` unless you pick a custom folder during `/setup`), and paste `/setup` as the first line of a new chat message (quick check and starter menu). Use `/setupfull course` when you are ready for full course setup and NotebookLM linking, or run `/features` for a quick tour of everything this plugin can do and why it helps.
    - In Brightspace, open **Table of Contents -> Download**, then drop the `.zip` into chat.
 
 ### Option B: Standalone Browser Mode (No Antigravity Needed)

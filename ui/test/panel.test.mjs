@@ -1357,7 +1357,7 @@ test("all TUTORIAL_STEPS anchors exist in index.html with updated Step 2/5/6 cop
   );
 });
 
-test("panel.js fixes makeToggleSwitch arg order, XSS sink, stale banner clearing, clipboard routing, and v0.8.0 labels", () => {
+test("panel.js fixes makeToggleSwitch arg order, XSS sink, stale banner clearing, clipboard routing, and v0.8.1 labels", () => {
   const panelJs = fs.readFileSync(path.resolve(__dirname, "../src/panel.js"), "utf8");
   assert.match(
     panelJs,
@@ -1388,7 +1388,50 @@ test("panel.js fixes makeToggleSwitch arg order, XSS sink, stale banner clearing
     "viewerCopyBtn must use copyTextToClipboard",
   );
   assert.equal(panelJs.includes("Copied Neon Context Packet"), false);
-  assert.ok(panelJs.includes('version: "0.8.0"'));
+  assert.ok(panelJs.includes('version: "0.8.1"'));
+  assert.ok(panelJs.includes("viewerRevealBtn"));
+  assert.ok(panelJs.includes("isTableSeparatorRow"));
+});
+
+test("viewer-drawer includes Reveal in Folder button and table styles", () => {
+  const html = fs.readFileSync(path.resolve(__dirname, "../src/index.html"), "utf8");
+  const css = fs.readFileSync(path.resolve(__dirname, "../src/panel.css"), "utf8");
+  assert.ok(html.includes('id="viewer-reveal-btn"'));
+  assert.ok(html.includes("Reveal in Folder"));
+  assert.ok(css.includes(".viewer-body .md-table"));
+});
+
+test("renderMarkdownSafe renders pipe tables safely via textContent", () => {
+  const panelJs = fs.readFileSync(path.resolve(__dirname, "../src/panel.js"), "utf8");
+  const start = panelJs.indexOf("function parseTableCells(");
+  const end = panelJs.indexOf("function scheduleDrivePollIfSyncing(");
+  assert.ok(start >= 0 && end > start);
+  const snippet = panelJs.slice(start, end);
+  function makeEl(tag) {
+    return {
+      tagName: tag.toUpperCase(),
+      className: "",
+      textContent: "",
+      children: [],
+      appendChild(c) { this.children.push(c); return c; },
+      replaceChildren() { this.children = []; },
+    };
+  }
+  const document = { createElement: makeEl };
+  const container = makeEl("div");
+  vm.runInNewContext(`${snippet}\nrenderMarkdownSafe(container, md);`, {
+    document,
+    container,
+    md: "# Results\n\n| Metric | Value |\n| --- | --- |\n| Score | <img src=x onerror=1> |\n| Grade | A+ |\n",
+  });
+  assert.equal(container.children.length, 2);
+  assert.equal(container.children[0].tagName, "H1");
+  const table = container.children[1];
+  assert.equal(table.tagName, "TABLE");
+  assert.equal(table.className, "md-table");
+  assert.equal(table.children[0].children[0].children[0].textContent, "Metric");
+  assert.equal(table.children[1].children[0].children[1].textContent, "<img src=x onerror=1>");
+  assert.equal(table.children[1].children[1].children[1].textContent, "A+");
 });
 
 test("background.js allows viewContent HTML, rejects Home.htm, isolates multi-tab armed intents, and handles fast completion race", async () => {

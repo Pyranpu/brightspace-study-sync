@@ -2,6 +2,16 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.8.1] - 2026-12-25
+
+### Added
+- **Zero-Friction First-Time Install & `~/Downloads` Default (BSS-054):** Removed unconditional `Documents/Brightspace-Courses` creation from `install.ps1` and `install.sh`. Fresh installs now default to `~/Downloads` and let users run `/setup` immediately without opening a project folder first, while keeping existing `profile.json` `courses_root` and `BRIGHTSPACE_COURSES_ROOT` precedence unchanged.
+- **Studio Outputs `Reveal in Folder` & Markdown Pipe Tables (BSS-040):** Added a `Reveal in Folder` button next to `Open File` in the Studio Outputs viewer (`ui/src/index.html`, `ui/src/panel.js`), upgraded `renderMarkdownSafe` to render Markdown pipe tables safely via `textContent` with `.md-table` styling (`ui/src/panel.css`), and rebuilt `ui/dist/panel.html`.
+- **Automated Slash-Command Audit Suite (BSS-042):** Added `tests/test_slash_commands.py` to validate YAML frontmatter, zero em/en dashes, script references, phrasing, and default folder rules across every `skills/*/SKILL.md`.
+
+### Changed
+- **Setup Check & Skills:** Added a `Courses Folder` row to `course_sync.py setup-check`, updated `skills/setup/SKILL.md`, `skills/brightspace-sync/SKILL.md`, `skills/course-cloud-sync/SKILL.md`, `README.md`, `docs/SETUP_GUIDE.md`, and `docs/MANIFEST_SCHEMA.md` for zero-folder startup, and aligned manifests and tests to `v0.8.1`.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added

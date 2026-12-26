@@ -1,6 +1,6 @@
 # Chrome Brightspace Bridge (MV3 Extension)
 
-One-click Brightspace content sync from Chrome directly to the local Brightspace Study Sync Study Panel (`http://127.0.0.1:9495`, or your custom port) in `v0.8.0`.
+One-click Brightspace content sync from Chrome directly to the local Brightspace Study Sync Study Panel (`http://127.0.0.1:9495`, or your custom port) in `v0.8.1`.
 
 ## Setup
 

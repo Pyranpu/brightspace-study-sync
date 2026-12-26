@@ -8,7 +8,7 @@ allowed_tools: Bash, Read, Write, Edit
 
 # Brightspace Sync
 
-Use this skill whenever a student pastes a Brightspace course URL to build a clean, isolated study workspace (`~/Documents/Brightspace-Courses/<COURSE_CODE>/`, or their configured `courses_root`).
+Use this skill whenever a student pastes a Brightspace course URL to build a clean, isolated study workspace (`<COURSE_CODE>/` under `~/Downloads` by default, or their configured `courses_root`).
 
 > Plugin script path: use `~/.gemini/config/plugins/brightspace-study-sync/scripts/course_sync.py` on macOS/Linux or `"$HOME\.gemini\config\plugins\brightspace-study-sync\scripts\course_sync.py"` on Windows PowerShell. (Do not rely on `${PLUGIN_ROOT}` inside shell commands; Antigravity only expands it inside `mcp_config.json`.)
 
