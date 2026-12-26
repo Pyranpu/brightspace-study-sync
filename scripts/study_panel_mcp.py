@@ -642,7 +642,26 @@ def _resolve_effective_courses_root(courses_root: str | None = None) -> Path:
     return Path.home() / "Downloads"
 
 
+def _is_explicit_courses_root(courses_root: str | None = None) -> bool:
+    for candidate in (courses_root, os.environ.get("BRIGHTSPACE_COURSES_ROOT")):
+        if isinstance(candidate, str):
+            trimmed = candidate.strip()
+            if trimmed and "${" not in trimmed:
+                return True
+    profile_root = str(load_user_profile().get("courses_root") or "").strip()
+    if profile_root and "${" not in profile_root:
+        cand_root = Path(profile_root).expanduser()
+        if cand_root.is_dir():
+            return True
+    return False
+
+
 _IGNORED_FOLDER_NAMES = {"node_modules", "__pycache__", ".git", ".sync_staging"}
+_SEMESTER_FOLDER_RE = re.compile(
+    r"(?:^|[^a-z])(?:winter|summer|fall|spring|term|semester|courses?|brightspace)(?:$|[^a-z])"
+    r"|(?:^|[^0-9])20\d{2}[159](?:$|[^0-9])",
+    re.IGNORECASE,
+)
 
 
 def _validate_folder_name(raw: str) -> str:
@@ -899,13 +918,40 @@ def discover_courses(
     return found
 
 
+def _has_course_or_semester_marker(
+    child: Path,
+    courses: list[dict[str, Any]] | None = None,
+) -> bool:
+    """Return True if a subfolder holds a course or matches a course/semester name marker."""
+    child_low = child.name.lower()
+    if any(str(c.get("folder") or "").lower() == child_low for c in (courses or [])):
+        return True
+    if _SEMESTER_FOLDER_RE.search(child.name):
+        return True
+    try:
+        return any(
+            (grand / "course_config.json").is_file()
+            for grand in child.iterdir()
+            if grand.is_dir()
+        )
+    except OSError:
+        return False
+
+
 def discover_course_folders(
     courses_root: Path,
     courses: list[dict[str, Any]] | None = None,
+    explicit_root: bool | None = None,
 ) -> list[str]:
     """Return top-level non-course subdirectories (including empty folders) plus Projects if present."""
     folders: list[str] = []
     seen_lower: set[str] = set()
+
+    if explicit_root is None:
+        try:
+            explicit_root = courses_root.resolve() != (Path.home() / "Downloads").resolve()
+        except OSError:
+            explicit_root = True
 
     def _push(name: str) -> None:
         key = name.lower()
@@ -925,7 +971,8 @@ def discover_course_folders(
             if child.name.startswith(".") or child.name in _IGNORED_FOLDER_NAMES:
                 continue
             if not (child / "course_config.json").is_file():
-                _push(child.name)
+                if explicit_root or _has_course_or_semester_marker(child, courses):
+                    _push(child.name)
 
     if any(c.get("folder") == "Projects" for c in (courses or [])):
         _push("Projects")
@@ -998,7 +1045,11 @@ def build_state(
         if (cand_ws / "course_config.json").is_file():
             workspace_course = cand_ws
     courses = discover_courses(root, requested or workspace_course)
-    course_folders = discover_course_folders(root, courses)
+    course_folders = discover_course_folders(
+        root,
+        courses,
+        explicit_root=_is_explicit_courses_root(courses_root),
+    )
     companions = detect_companion_plugins(Path(plugins_root) if plugins_root else None)
     bridge_probe = probe_local_bridge()
     local_bridge = {"available": bool(bridge_probe.get("available")), "port": int(bridge_probe.get("port", 9494))}
@@ -2839,7 +2890,8 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", cors_origin)
             self.send_header("Vary", "Origin")
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _reject_proxy_or_bad_host(self) -> bool:
         if (
@@ -2906,7 +2958,13 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
                 return True
         return False
 
+    def do_HEAD(self) -> None:  # noqa: N802
+        self._serve_get(send_body=False)
+
     def do_GET(self) -> None:  # noqa: N802
+        self._serve_get(send_body=True)
+
+    def _serve_get(self, send_body: bool = True) -> None:
         path = urlparse(self.path).path
         if path == "/api/extension/status":
             rejected, cors_origin = self._reject_extension_if_unsafe(require_token=True)
@@ -2948,7 +3006,8 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(body)
+            if send_body:
+                self.wfile.write(body)
             return
         self._send_json(404, {"error": f"Not found: {path}"})
 
@@ -3055,12 +3114,33 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
             return
         name = payload.get("name")
         args = payload.get("arguments") or {}
-        handler = TOOL_HANDLERS.get(name)
-        if handler is None:
-            self._send_json(404, {"error": f"Unknown tool: {name}"})
-            return
         if not isinstance(args, dict):
             self._send_json(400, {"error": "Tool arguments must be an object."})
+            return
+        handler = TOOL_HANDLERS.get(name)
+        if handler is None:
+            try:
+                ext_res = extension_registry.invoke_mcp_tool(
+                    str(name or ""),
+                    args,
+                    repo_root=SCRIPTS_DIR.parent,
+                    course_dir=args.get("course_dir") or None,
+                )
+                self._send_json(
+                    200,
+                    _ok_result(ext_res if isinstance(ext_res, dict) else {"ok": True, "result": ext_res}),
+                )
+            except LookupError:
+                self._send_json(404, {"error": f"Unknown tool: {name}"})
+            except (ValueError, FileNotFoundError, OSError, RuntimeError) as exc:
+                self._send_json(
+                    200,
+                    {
+                        "content": [{"type": "text", "text": str(exc)}],
+                        "structuredContent": {"error": str(exc)},
+                        "isError": True,
+                    },
+                )
             return
         try:
             res = handler(args)

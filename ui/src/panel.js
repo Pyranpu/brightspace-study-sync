@@ -59,6 +59,13 @@ function readSessionToken() {
 function detectStandaloneMode() {
   if (readSessionToken()) return true;
   try {
+    if (new URLSearchParams(window.location.search).get("standalone") === "1") {
+      return true;
+    }
+  } catch {
+    // ignore invalid location
+  }
+  try {
     return window.self === window.top;
   } catch {
     return false;
@@ -264,6 +271,7 @@ let sourcesSubView = "library";
 let driveLibraryOpen = true;
 let sourceViewMode = "local";
 let tutorialIndex = -1;
+let tutorialRevealedNodes = [];
 let studioTarget = "notebooklm";
 let pendingLauncherAction = null;
 
@@ -273,9 +281,13 @@ function getHostMode() {
   return "sidebar_readonly";
 }
 
+function getBridgePort() {
+  return Number(currentState?.extension_bridge?.port) || 9495;
+}
+
 function renderHostModePill() {
   if (!els.hostModePill) return;
-  const info = describeHostMode(getHostMode());
+  const info = describeHostMode(getHostMode(), getBridgePort());
   els.hostModePill.className = `status-pill ${info.cls}`;
   if (els.hostModePillText) els.hostModePillText.textContent = info.text;
   els.hostModePill.title = info.tooltip;
@@ -320,8 +332,12 @@ function showNotice(text) {
 
 function applyThemeContext(ctx) {
   if (!ctx) return;
-  if (ctx.theme) applyDocumentTheme(ctx.theme);
+  if (ctx.theme) {
+    applyDocumentTheme(ctx.theme);
+    document.documentElement.setAttribute("data-color-scheme", ctx.theme);
+  }
   if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+  applyPanelStyle(document.documentElement, getEffectivePanelStyle(currentState), ctx.theme);
 }
 
 function makeToggleSwitch(checked, disabled, ariaLabel, onChange) {
@@ -946,7 +962,7 @@ function renderCourseLibrary(state) {
     const hostMode = getHostMode();
     if (hostMode !== "standalone") {
       els.zipImportStatus.textContent =
-        "Direct ZIP upload runs in Standalone Dashboard (127.0.0.1:9495). Click to send or copy TOC ZIP Handoff.";
+        `Direct ZIP upload runs in Standalone Dashboard (127.0.0.1:${getBridgePort()}). Click to send or copy TOC ZIP Handoff.`;
     } else if (writableFolders.includes(selectedSemester)) {
       els.zipImportStatus.textContent = `Drop a Brightspace .zip here to import into "${selectedSemester}"`;
     } else {
@@ -1446,13 +1462,18 @@ function renderExtensions(state) {
           Boolean(ext.enabled),
           ext.valid === false,
           `Toggle ${ext.name || ext.id}`,
-          async (nextChecked) => {
-            const updated = await callAppTool("app_toggle_extension", {
-              ext_id: ext.id,
-              enabled: nextChecked,
-              course_dir: currentState?.course_dir || undefined,
-            });
-            if (updated) renderState(updated);
+          async (nextChecked, inputEl) => {
+            try {
+              const updated = await callAppTool("app_toggle_extension", {
+                ext_id: ext.id,
+                enabled: nextChecked,
+                course_dir: currentState?.course_dir || undefined,
+              });
+              if (updated) renderState(updated);
+              else if (inputEl) inputEl.checked = !nextChecked;
+            } catch {
+              if (inputEl) inputEl.checked = !nextChecked;
+            }
           },
         );
 
@@ -1554,18 +1575,22 @@ function syncAppearanceControls(panelStyle) {
   }
 }
 
+let inMemoryRibbonConfig = null;
+
 function loadRibbonConfig() {
   try {
     const raw = localStorage.getItem("bss-ribbon-config");
-    return normalizeRibbonConfig(raw ? JSON.parse(raw) : null);
+    return normalizeRibbonConfig(raw ? JSON.parse(raw) : inMemoryRibbonConfig);
   } catch {
-    return normalizeRibbonConfig(null);
+    return normalizeRibbonConfig(inMemoryRibbonConfig);
   }
 }
 
 function saveRibbonConfig(cfg) {
+  const normalized = normalizeRibbonConfig(cfg);
+  inMemoryRibbonConfig = normalized;
   try {
-    localStorage.setItem("bss-ribbon-config", JSON.stringify(cfg));
+    localStorage.setItem("bss-ribbon-config", JSON.stringify(normalized));
   } catch {
     // ignore storage restriction
   }
@@ -1597,6 +1622,11 @@ function loadWorkspaceModules(state) {
 }
 
 async function saveWorkspaceModules(cfg) {
+  if (currentState) {
+    currentState.style = currentState.style || {};
+    currentState.style.panel = currentState.style.panel || {};
+    currentState.style.panel.workspaceModules = cfg;
+  }
   try {
     localStorage.setItem("bss-workspace-modules", JSON.stringify(cfg));
   } catch {
@@ -1800,6 +1830,38 @@ function renderState(state) {
   }
 }
 
+async function parseStandaloneResponse(resp, fallbackMsg) {
+  const ct = String(resp.headers?.get("content-type") || "").toLowerCase();
+  const isJson = ct.includes("application/json");
+  let data = null;
+  let snippet = "";
+  if (isJson) {
+    try {
+      data = await resp.json();
+    } catch {
+      snippet = "invalid JSON body";
+    }
+  } else {
+    try {
+      snippet = (await resp.text()).replace(/\s+/g, " ").trim().slice(0, 120);
+    } catch {
+      snippet = "";
+    }
+  }
+  if (!resp.ok) {
+    const errText =
+      (data && (data.error || data.content?.[0]?.text || data.structuredContent?.error)) ||
+      `HTTP ${resp.status}${snippet ? `: ${snippet}` : resp.statusText ? `: ${resp.statusText}` : ""}`;
+    showNotice(errText || fallbackMsg);
+    return null;
+  }
+  if (!isJson || data === null) {
+    showNotice(`HTTP ${resp.status}: Expected JSON response${snippet ? ` (${snippet})` : ""}`);
+    return null;
+  }
+  return data;
+}
+
 async function callAppTool(name, args) {
   let res;
   if (isStandalone) {
@@ -1812,11 +1874,8 @@ async function callAppTool(name, args) {
       },
       body: JSON.stringify({ name, arguments: args || {} }),
     });
-    res = await resp.json();
-    if (!resp.ok) {
-      showNotice(res?.error || `Server error (${resp.status})`);
-      return null;
-    }
+    res = await parseStandaloneResponse(resp, `Server error (${resp.status})`);
+    if (!res) return null;
   } else {
     res = await app.callServerTool({ name, arguments: args });
   }
@@ -1849,9 +1908,10 @@ async function uploadStandaloneFile(action, file, extraHeaders = {}) {
     },
     body: file,
   });
-  const res = await resp.json();
-  if (!resp.ok || res.isError) {
-    const msg = res?.error || res?.content?.[0]?.text || res?.structuredContent?.error || "Upload failed";
+  const res = await parseStandaloneResponse(resp, "Upload failed");
+  if (!res) return null;
+  if (res.isError) {
+    const msg = res.error || res.content?.[0]?.text || res.structuredContent?.error || "Upload failed";
     showNotice(msg);
     return null;
   }
@@ -2269,6 +2329,11 @@ function clearTutorialHighlight() {
   for (const el of document.querySelectorAll(".tutorial-highlight")) {
     el.classList.remove("tutorial-highlight");
   }
+  while (tutorialRevealedNodes.length > 0) {
+    const entry = tutorialRevealedNodes.pop();
+    if (!entry || !entry.el) continue;
+    if (entry.hadHidden) entry.el.classList.add("hidden");
+  }
 }
 
 function renderTutorialStep() {
@@ -2301,21 +2366,31 @@ function renderTutorialStep() {
     target = document.querySelector(step.selector);
   }
   if (target) {
-    if (
-      (els.courseAppLauncher?.contains(target) || els.courseWorkspaceModules?.contains(target)) &&
-      sourcesSubView !== "launcher" &&
-      currentState?.course_dir
-    ) {
+    const inCourseWorkspace = Boolean(
+      els.courseAppLauncher?.contains(target) || els.courseWorkspaceModules?.contains(target),
+    );
+    if (inCourseWorkspace && !currentState?.course_dir) {
+      if (els.tutorialStepBody) {
+        const baseText = step.body || step.description || step.text || "";
+        els.tutorialStepBody.textContent = `${baseText} (Select or import a course first to highlight this control.)`.trim();
+      }
+      return;
+    }
+    if (inCourseWorkspace && sourcesSubView !== "launcher" && currentState?.course_dir) {
       sourcesSubView = "launcher";
       renderSourcesSubView();
     } else if (els.courseLibraryView?.contains(target) && sourcesSubView !== "library") {
       sourcesSubView = "library";
       renderSourcesSubView();
     }
-    let ancestor = target.parentElement;
+    let ancestor = target;
     while (ancestor) {
-      if (ancestor.tagName === "DETAILS") {
+      if (ancestor !== target && ancestor.tagName === "DETAILS") {
         ancestor.open = true;
+      }
+      if (ancestor.classList?.contains("ws-module") && ancestor.classList.contains("hidden")) {
+        tutorialRevealedNodes.push({ el: ancestor, hadHidden: true });
+        ancestor.classList.remove("hidden");
       }
       ancestor = ancestor.parentElement;
     }
@@ -2572,7 +2647,7 @@ if (els.zipImportZone && els.zipImportInput) {
     const rootHint = currentState?.courses_root || "Brightspace-Courses";
     showLauncherActionPreview(
       "Import Brightspace TOC ZIP",
-      `Run brightspace-sync TOC ZIP handoff into "${rootHint}" or open the Standalone Dashboard at http://127.0.0.1:9495 for direct ZIP drag-and-drop.`,
+      `Run brightspace-sync TOC ZIP handoff into "${rootHint}" or open the Standalone Dashboard at http://127.0.0.1:${getBridgePort()} for direct ZIP drag-and-drop.`,
       "Queued TOC ZIP handoff.",
     );
   };
@@ -2847,12 +2922,14 @@ function initStandaloneTheme() {
     window.matchMedia("(prefers-color-scheme: light)").matches;
   const theme = saved === "light" || saved === "dark" ? saved : prefersLight ? "light" : "dark";
   document.documentElement.setAttribute("data-color-scheme", theme);
+  applyDocumentTheme(theme);
 }
 
 function toggleStandaloneTheme() {
   const current = document.documentElement.getAttribute("data-color-scheme") || "dark";
   const next = current === "light" ? "dark" : "light";
   document.documentElement.setAttribute("data-color-scheme", next);
+  applyDocumentTheme(next);
   try {
     localStorage.setItem("bss-theme", next);
   } catch {
@@ -2923,6 +3000,9 @@ app.ontoolcancelled = () => showNotice("Tool call cancelled.");
 app.onhostcontextchanged = (ctx) => applyThemeContext(ctx);
 
 async function init() {
+  if (els.appearanceThemeBtn) {
+    els.appearanceThemeBtn.classList.toggle("hidden", !isStandalone);
+  }
   if (isStandalone) {
     document.body.classList.add("standalone-mode");
     if (els.themeToggleBtn) els.themeToggleBtn.classList.remove("hidden");

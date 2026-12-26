@@ -1361,7 +1361,7 @@ test("panel.js fixes makeToggleSwitch arg order, XSS sink, stale banner clearing
   const panelJs = fs.readFileSync(path.resolve(__dirname, "../src/panel.js"), "utf8");
   assert.match(
     panelJs,
-    /makeToggleSwitch\(\s*Boolean\(ext\.enabled\),\s*ext\.valid === false,\s*`Toggle \$\{ext\.name \|\| ext\.id\}`\s*,\s*async \(nextChecked\) =>/,
+    /makeToggleSwitch\(\s*Boolean\(ext\.enabled\),\s*ext\.valid === false,\s*`Toggle \$\{ext\.name \|\| ext\.id\}`\s*,\s*async \(nextChecked,\s*inputEl\) =>/,
     "renderExtensions must pass (checked, disabled, ariaLabel, onChange) to makeToggleSwitch",
   );
   assert.equal(
@@ -1700,4 +1700,165 @@ test("popup.js updates all Open Study Panel links for custom port 9500", async (
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(link1.href, "http://127.0.0.1:9501");
   assert.equal(link2.href, "http://127.0.0.1:9501");
+});
+
+test("in-memory ribbon config fallback and optimistic workspaceModules update work when localStorage throws", () => {
+  const panelJs = fs.readFileSync(path.resolve(__dirname, "../src/panel.js"), "utf8");
+  const ribbonMatch = panelJs.match(
+    /let inMemoryRibbonConfig = null;[\s\S]*?function saveRibbonConfig\(cfg\) \{[\s\S]*?\n\}/,
+  );
+  assert.ok(ribbonMatch, "panel.js must define inMemoryRibbonConfig, loadRibbonConfig, and saveRibbonConfig");
+
+  const wmMatch = panelJs.match(
+    /function loadWorkspaceModules\(state\) \{[\s\S]*?async function saveWorkspaceModules\(cfg\) \{[\s\S]*?\n\}/,
+  );
+  assert.ok(wmMatch, "panel.js must define loadWorkspaceModules and saveWorkspaceModules");
+
+  const ctx = {
+    normalizeRibbonConfig,
+    normalizeWorkspaceModules,
+    currentState: { course_dir: "D:/Courses/CVG5175" },
+    callAppTool: () => new Promise(() => {}),
+    localStorage: {
+      getItem() { throw new Error("SecurityError"); },
+      setItem() { throw new Error("SecurityError"); },
+    },
+  };
+  vm.runInNewContext(`${ribbonMatch[0]}\n${wmMatch[0]}`, ctx);
+
+  ctx.saveRibbonConfig({ order: ["anki-push", "cheat-sheet"], pinned: ["anki-push"] });
+  const loadedRibbon = ctx.loadRibbonConfig();
+  assert.equal(loadedRibbon.order[0], "anki-push");
+  assert.deepEqual(loadedRibbon.pinned, ["anki-push"]);
+
+  const nextModules = normalizeWorkspaceModules({
+    order: ["course-sources", "quick-presets"],
+    hidden: ["studio-outputs"],
+  });
+  ctx.saveWorkspaceModules(nextModules);
+  assert.deepEqual(ctx.currentState.style.panel.workspaceModules, nextModules);
+  assert.deepEqual(ctx.loadWorkspaceModules(ctx.currentState), nextModules);
+});
+
+test("applyThemeContext re-applies panel style with dynamic host theme to re-derive --bss-accent-fg", () => {
+  const panelJs = fs.readFileSync(path.resolve(__dirname, "../src/panel.js"), "utf8");
+  const fnMatch = panelJs.match(/function applyThemeContext\(ctx\) \{[\s\S]*?\n\}/);
+  assert.ok(fnMatch, "panel.js must define applyThemeContext");
+
+  const props = {};
+  const attrs = { "data-color-scheme": "dark" };
+  const classes = new Set();
+  const docEl = {
+    style: { setProperty: (k, v) => { props[k] = v; } },
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+    },
+    getAttribute: (k) => attrs[k] ?? null,
+    setAttribute: (k, v) => { attrs[k] = String(v); },
+  };
+
+  let lastDocTheme = "";
+  let lastHostVars = null;
+  const ctx = {
+    document: { documentElement: docEl },
+    currentState: { style: { panel: { accentHex: "#38BDF8" } } },
+    getEffectivePanelStyle: (st) => st?.style?.panel || {},
+    applyDocumentTheme: (t) => { lastDocTheme = t; },
+    applyHostStyleVariables: (v) => { lastHostVars = v; },
+    applyPanelStyle,
+  };
+  vm.runInNewContext(fnMatch[0], ctx);
+
+  ctx.applyThemeContext({
+    theme: "light",
+    styles: { variables: { "--color-background-primary": "#FFFFFF" } },
+  });
+  assert.equal(lastDocTheme, "light");
+  assert.equal(lastHostVars["--color-background-primary"], "#FFFFFF");
+  assert.ok(
+    contrastRatio(props["--bss-accent-fg"], "#FFFFFF") >= 4.5,
+    `Expected light-mode --bss-accent-fg contrast >= 4.5, got ${contrastRatio(props["--bss-accent-fg"], "#FFFFFF")}`,
+  );
+  const lightFg = props["--bss-accent-fg"];
+
+  ctx.applyThemeContext({ theme: "dark" });
+  assert.equal(lastDocTheme, "dark");
+  assert.notEqual(props["--bss-accent-fg"], lightFg);
+  assert.ok(
+    contrastRatio(props["--bss-accent-fg"], "#16181D") >= 4.5,
+    `Expected dark-mode --bss-accent-fg contrast >= 4.5, got ${contrastRatio(props["--bss-accent-fg"], "#16181D")}`,
+  );
+});
+
+test("extension toggle reverts inputEl.checked when app_toggle_extension returns null or throws", async () => {
+  const panelJs = fs.readFileSync(path.resolve(__dirname, "../src/panel.js"), "utf8");
+  const fnMatch = panelJs.match(
+    /function renderExtensions\(state\) \{[\s\S]*?\n\}\r?\n\r?\nfunction loadLocalAppearance/,
+  );
+  assert.ok(fnMatch, "panel.js must define renderExtensions before loadLocalAppearance");
+  const renderExtensionsSrc = fnMatch[0].replace(/\r?\n\r?\nfunction loadLocalAppearance$/, "");
+
+  const captured = [];
+  const makeEl = (tag) => ({
+    tagName: tag.toUpperCase(),
+    className: "",
+    textContent: "",
+    children: [],
+    classList: { add() {}, remove() {} },
+    append(...nodes) { this.children.push(...nodes); },
+    appendChild(n) { this.children.push(n); return n; },
+    replaceChildren() { this.children = []; },
+    addEventListener() {},
+  });
+
+  let callBehavior = async () => null;
+  let renderedCount = 0;
+  const ctx = {
+    els: {
+      extensionsCount: makeEl("span"),
+      extensionsList: makeEl("div"),
+      extensionCardsWrap: null,
+      extensionCardsGrid: null,
+    },
+    currentState: { course_dir: "D:/Courses/CVG5175" },
+    document: { createElement: makeEl },
+    formatExtensionTierLabel,
+    collectEnabledExtensionCards,
+    makeToggleSwitch: (checked, disabled, label, onChange) => {
+      captured.push({ checked, disabled, label, onChange });
+      return makeEl("label");
+    },
+    callAppTool: (...args) => callBehavior(...args),
+    renderState: () => { renderedCount += 1; },
+  };
+  vm.runInNewContext(renderExtensionsSrc, ctx);
+  ctx.renderExtensions({
+    extensions: [{ id: "anki", name: "Anki", tier: "first_party", enabled: false, valid: true }],
+  });
+  assert.equal(captured.length, 1);
+
+  // Null return reverts checked back to false
+  const inputNull = { checked: true };
+  callBehavior = async () => null;
+  await captured[0].onChange(true, inputNull);
+  assert.equal(inputNull.checked, false);
+  assert.equal(renderedCount, 0);
+
+  // Thrown error reverts checked back to true
+  const inputErr = { checked: false };
+  callBehavior = async () => { throw new Error("network error"); };
+  await captured[0].onChange(false, inputErr);
+  assert.equal(inputErr.checked, true);
+  assert.equal(renderedCount, 0);
+});
+
+test("panel.css uses --accent-fg for active icon button, source hover, and active semester tab", () => {
+  const panelCss = fs.readFileSync(path.resolve(__dirname, "../src/panel.css"), "utf8");
+  for (const selector of [".icon-btn.is-active", ".source-title-btn:hover", ".semester-tab.is-active"]) {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const block = panelCss.match(new RegExp(`${escaped}\\s*\\{[^}]*\\}`));
+    assert.ok(block, `Missing CSS block for ${selector}`);
+    assert.ok(block[0].includes("color: var(--accent-fg);"), `${selector} must use var(--accent-fg)`);
+  }
 });

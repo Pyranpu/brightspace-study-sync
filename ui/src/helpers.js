@@ -544,13 +544,14 @@ export function normalizeWorkspaceModules(saved) {
   return { order, hidden };
 }
 
-export function describeHostMode(mode) {
+export function describeHostMode(mode, port = 9495) {
+  const safePort = Number(port) || 9495;
   if (mode === "standalone") {
     return {
       cls: "pill-ok",
       text: "Standalone Dashboard",
       tooltip:
-        "Local browser dashboard on 127.0.0.1:9495. ZIP import, Compile & Verify, Anki Push, and folder tools run locally; prompts copy to clipboard for Gemini Web or NotebookLM.",
+        `Local browser dashboard on 127.0.0.1:${safePort}. ZIP import, Compile & Verify, Anki Push, and folder tools run locally; prompts copy to clipboard for Gemini Web or NotebookLM.`,
     };
   }
   if (mode === "chat") {
@@ -627,7 +628,7 @@ export function contrastRatio(hexA, hexB) {
 export function deriveAccessibleAccentTokens(accentHex, theme = "dark") {
   const base = validateAccentHex(accentHex) || "#1A73E8";
   const isLight = String(theme).toLowerCase() === "light";
-  const surfaceBg = isLight ? "#FFFFFF" : "#16181D";
+  const surfaceBg = isLight ? "#f7f8fa" : "#1b1e24";
   const targetRgb = isLight ? { r: 0, g: 0, b: 0 } : { r: 255, g: 255, b: 255 };
   const baseRgb = hexToRgb(base);
 

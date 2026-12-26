@@ -14,7 +14,7 @@
   --text-muted: color-mix(in srgb, var(--text-secondary) 75%, var(--surface-bg) 25%);
 
   --accent-primary: var(--bss-accent, var(--color-ring-primary, #1A73E8));
-  --accent-fg: var(--bss-accent-fg, var(--accent-primary));
+  --accent-fg: var(--bss-accent-fg, #60a5fa);
   --accent-on-solid: var(--bss-accent-on-solid, #ffffff);
   --accent-soft: color-mix(in srgb, var(--accent-primary) 15%, transparent);
   --accent-border: color-mix(in srgb, var(--accent-primary) 42%, transparent);
@@ -34,12 +34,15 @@
   --ease-fast: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-:root[data-color-scheme="light"] {
+:root[data-color-scheme="light"],
+:root[data-theme="light"] {
   --surface-bg: var(--color-background-primary, #f7f8fa);
   --surface-panel: var(--color-background-secondary, #ffffff);
   --border-hairline: color-mix(in srgb, #0f172a 11%, transparent);
   --text-primary: var(--color-text-primary, #111827);
   --text-secondary: var(--color-text-secondary, #6b7280);
+  --accent-fg: var(--bss-accent-fg, #1558b0);
+  --metric-ok: #166534;
 }
 
 * {
@@ -60,6 +63,18 @@ body {
 
 .hidden {
   display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .hub-shell {
@@ -146,7 +161,7 @@ body {
 .icon-btn.is-active {
   background: var(--accent-soft);
   border-color: var(--accent-border);
-  color: var(--accent-primary);
+  color: var(--accent-fg);
 }
 
 .view-nav {
@@ -318,7 +333,8 @@ body {
 }
 
 .btn-sm {
-  height: 22px;
+  height: auto;
+  min-height: 24px;
   padding: 0 8px;
   font-size: 11px;
 }
@@ -522,6 +538,7 @@ textarea:focus {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-height: 24px;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -543,6 +560,7 @@ textarea:focus {
 /* Directory Toolbar */
 .directory-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -785,7 +803,7 @@ textarea:focus {
 }
 
 .source-title-btn:hover {
-  color: var(--accent-primary);
+  color: var(--accent-fg);
   text-decoration: underline;
 }
 
@@ -1081,7 +1099,7 @@ textarea:focus {
 .semester-tab.is-active {
   background: var(--accent-soft);
   border-color: var(--accent-border);
-  color: var(--accent-primary);
+  color: var(--accent-fg);
 }
 
 .course-tiles-grid {
@@ -1157,6 +1175,12 @@ textarea:focus {
   background: var(--surface-panel);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
+}
+
+.launcher-header > .btn,
+.launcher-header > .sync-tag {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .launcher-course-meta {
@@ -1535,6 +1559,7 @@ body.standalone-mode #pin-context-btn {
 }
 
 .layout-pill {
+  min-height: 24px;
   padding: 3px 8px;
   font-size: 10.5px;
   font-weight: 600;
@@ -1898,6 +1923,12 @@ body.standalone-mode #pin-context-btn {
   gap: 3px;
 }
 
+.ribbon-menu-move .btn-sm {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 4px;
+}
+
 .studio-preview-details summary {
   cursor: pointer;
   font-size: 11.5px;
@@ -2099,4 +2130,11 @@ body.standalone-mode #pin-context-btn {
   flex-wrap: wrap;
   gap: 4px;
   margin-top: auto;
+}
+
+@media (max-width: 380px) {
+  .settings-grid,
+  .studio-grid {
+    grid-template-columns: 1fr;
+  }
 }

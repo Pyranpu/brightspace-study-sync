@@ -933,6 +933,11 @@ class StudyPanelMcpTests(unittest.TestCase):
                         self.assertEqual(resp.status, 200)
                         served_html = resp.read().decode("utf-8")
                     self.assertIn(f'<meta name="bss-session-token" content="{server.session_token}">', served_html)
+                    self.assertRegex(served_html, r':root\[data-color-scheme="?light"?\]')
+                    self.assertRegex(served_html, r':root\[data-theme="?light"?\]')
+                    self.assertIn('get("standalone")', served_html)
+                    self.assertIn("content-type", served_html)
+                    self.assertIn("Expected JSON response", served_html)
 
                     with urllib.request.urlopen(f"{base}/api/health") as resp:
                         health = json.loads(resp.read().decode("utf-8"))
@@ -1312,6 +1317,199 @@ class StudyPanelMcpTests(unittest.TestCase):
             self.assertTrue((existing_spaced / "syllabus.txt").is_file())
             self.assertFalse((root / "ENG2040").exists())
             self.assertFalse((root / "Winter 2027" / "ENG-2040").exists())
+
+    def test_http_api_tool_delegates_to_extension_registry_before_404(self):
+        import threading
+        import urllib.error
+        import urllib.request
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            courses_root = root / "Courses"
+            courses_root.mkdir()
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "BRIGHTSPACE_COURSES_ROOT": str(courses_root),
+                    "BRIGHTSPACE_PROFILE_PATH": str(root / "profile.json"),
+                },
+            ):
+                server = spm.serve_http(host="127.0.0.1", port=0, courses_root=str(courses_root))
+                port = server.bound_port
+                t = threading.Thread(target=server.serve_forever, daemon=True)
+                t.start()
+                try:
+                    base = f"http://127.0.0.1:{port}"
+                    headers = {
+                        "Content-Type": "application/json",
+                        "X-BSS-Token": server.session_token,
+                    }
+
+                    # Enabled extension tool delegates cleanly and returns 200
+                    req_ext = urllib.request.Request(
+                        f"{base}/api/tool",
+                        data=json.dumps({
+                            "name": "ext_style_lint",
+                            "arguments": {"text": "We must delve into this topic."},
+                        }).encode("utf-8"),
+                        headers=headers,
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req_ext) as resp:
+                        self.assertEqual(resp.status, 200)
+                        payload = json.loads(resp.read().decode("utf-8"))
+                    self.assertFalse(payload.get("isError", False))
+                    sc = payload["structuredContent"]
+                    self.assertIn("style_score", sc)
+                    self.assertGreaterEqual(sc["findings_count"], 1)
+
+                    # Unknown tool still returns 404 after LookupError
+                    req_unknown = urllib.request.Request(
+                        f"{base}/api/tool",
+                        data=json.dumps({"name": "no_such_tool_xyz", "arguments": {}}).encode("utf-8"),
+                        headers=headers,
+                        method="POST",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx_404:
+                        urllib.request.urlopen(req_unknown)
+                    self.assertEqual(ctx_404.exception.code, 404)
+
+                    # Non-dict arguments return 400 before delegation
+                    req_bad_args = urllib.request.Request(
+                        f"{base}/api/tool",
+                        data=json.dumps({"name": "ext_style_lint", "arguments": ["bad"]}).encode("utf-8"),
+                        headers=headers,
+                        method="POST",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx_400:
+                        urllib.request.urlopen(req_bad_args)
+                    self.assertEqual(ctx_400.exception.code, 400)
+
+                    # RuntimeError from extension tool returns structured isError payload
+                    with mock.patch.object(
+                        spm.extension_registry,
+                        "invoke_mcp_tool",
+                        side_effect=RuntimeError("ext boom"),
+                    ):
+                        req_err = urllib.request.Request(
+                            f"{base}/api/tool",
+                            data=json.dumps({"name": "ext_style_lint", "arguments": {}}).encode("utf-8"),
+                            headers=headers,
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(req_err) as resp:
+                            self.assertEqual(resp.status, 200)
+                            err_payload = json.loads(resp.read().decode("utf-8"))
+                        self.assertTrue(err_payload.get("isError"))
+                        self.assertIn("ext boom", err_payload["structuredContent"]["error"])
+                finally:
+                    server.shutdown()
+                    server.server_close()
+
+    def test_discover_course_folders_filters_default_downloads_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp)
+            downloads = fake_home / "Downloads"
+            downloads.mkdir()
+            for name in ("Fall 2026", "20251", "Courses", "Vacations", "Invoices", "Photos 2025"):
+                (downloads / name).mkdir()
+            has_course = downloads / "MyTermBucket"
+            _make_course_fixture(has_course, "SUB101")
+
+            with (
+                mock.patch.object(spm.Path, "home", return_value=fake_home),
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "BRIGHTSPACE_COURSES_ROOT": "",
+                        "BRIGHTSPACE_PROFILE_PATH": str(fake_home / "profile.json"),
+                    },
+                ),
+            ):
+                state = spm.build_state()
+                self.assertEqual(
+                    state["course_folders"],
+                    ["20251", "Courses", "Fall 2026", "MyTermBucket"],
+                )
+                self.assertNotIn("Vacations", state["course_folders"])
+                self.assertNotIn("Invoices", state["course_folders"])
+                self.assertNotIn("Photos 2025", state["course_folders"])
+
+                # Direct call without explicit_root detects default ~/Downloads fallback
+                inferred = spm.discover_course_folders(downloads, state["courses"])
+                self.assertEqual(inferred, ["20251", "Courses", "Fall 2026", "MyTermBucket"])
+
+                # Explicitly configured root retains all non-hidden subfolders
+                explicit_folders = spm.discover_course_folders(
+                    downloads,
+                    state["courses"],
+                    explicit_root=True,
+                )
+                self.assertIn("Vacations", explicit_folders)
+                self.assertIn("Invoices", explicit_folders)
+                self.assertIn("Photos 2025", explicit_folders)
+
+    def test_http_do_head_matches_get_headers_without_body(self):
+        import http.client
+        import threading
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            courses_root = root / "Courses"
+            courses_root.mkdir()
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "BRIGHTSPACE_COURSES_ROOT": str(courses_root),
+                    "BRIGHTSPACE_PROFILE_PATH": str(root / "profile.json"),
+                },
+            ):
+                server = spm.serve_http(host="127.0.0.1", port=0, courses_root=str(courses_root))
+                port = server.bound_port
+                t = threading.Thread(target=server.serve_forever, daemon=True)
+                t.start()
+                try:
+                    for route, expected_status in (
+                        ("/api/health", 200),
+                        ("/", 200),
+                        ("/missing-route", 404),
+                    ):
+                        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                        conn.request("GET", route)
+                        get_resp = conn.getresponse()
+                        get_body = get_resp.read()
+                        get_status = get_resp.status
+                        get_ct = get_resp.getheader("Content-Type")
+                        get_cl = get_resp.getheader("Content-Length")
+                        conn.close()
+
+                        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                        conn.request("HEAD", route)
+                        head_resp = conn.getresponse()
+                        head_body = head_resp.read()
+                        head_status = head_resp.status
+                        head_ct = head_resp.getheader("Content-Type")
+                        head_cl = head_resp.getheader("Content-Length")
+                        conn.close()
+
+                        self.assertEqual(get_status, expected_status)
+                        self.assertEqual(head_status, get_status)
+                        self.assertEqual(head_ct, get_ct)
+                        self.assertEqual(head_cl, get_cl)
+                        self.assertEqual(int(get_cl), len(get_body))
+                        self.assertEqual(head_body, b"")
+
+                    # Proxy header check also returns 403 with empty HEAD body
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn.request("HEAD", "/api/health", headers={"X-Forwarded-For": "10.0.0.1"})
+                    proxy_resp = conn.getresponse()
+                    proxy_body = proxy_resp.read()
+                    conn.close()
+                    self.assertEqual(proxy_resp.status, 403)
+                    self.assertEqual(proxy_body, b"")
+                finally:
+                    server.shutdown()
+                    server.server_close()
 
 
 if __name__ == "__main__":
