@@ -2,7 +2,7 @@
 
 **Make a student plan actually fit a student's needs.**
 
-This guide explains all 9 shipped modules in Brightspace Study Sync, how to pick a workspace mode without hitting Drive or browser limits, how to practice with Google Drive's Ask Gemini loop, how to run the daily Send-to-Antigravity workflow, how to protect your Google AI quota and academic integrity, and how to set up optional power-user upgrades.
+This guide explains all 6 core coursework modules in Brightspace Study Sync, how to pick a workspace mode without hitting Drive or browser limits, how to practice with Google Drive's Ask Gemini loop, how to run the daily Send-to-Antigravity workflow, how to protect your Google AI quota and academic integrity, and how to set up the optional 24/7 FxckMcp Local Bridge.
 
 ## Quick Map: Pick What You Need
 
@@ -16,13 +16,10 @@ This guide explains all 9 shipped modules in Brightspace Study Sync, how to pick
 | Build Anki flashcards and image occlusion cards | [4. Anki Flashcards and Image Occlusion](#4-anki-flashcards-and-image-occlusion) |
 | Build page-indexed exam Cheat Sheets & Excel walkthroughs | [5. Cheat Sheets and Interactive Excel Walkthroughs](#5-cheat-sheets-and-interactive-excel-walkthroughs) |
 | Extract slide figures and compile verified Word/OMML study guides | [6. Local Slide Figure Extraction and Compile-and-Verify Drop-Zone](#6-local-slide-figure-extraction-and-compile-and-verify-drop-zone) |
-| Match your writing voice, slides, and Gnuplot figures | [7. Writing Voice, Anti-AI Slides, and Gnuplot Style Matching](#7-writing-voice-anti-ai-slides-and-gnuplot-style-matching) |
-| Search verified papers and sync live Zotero citations | [8. Literature Paper Finder and Live Zotero](#8-literature-paper-finder-and-live-zotero) |
-| Use the optional Notion Hub and Auto AI Disclosure Log | [9. Optional Notion Master Semester Hub and Auto AI Disclosure Log](#9-optional-notion-master-semester-hub-and-auto-ai-disclosure-log) |
 | Practice with Google Drive's Ask Gemini loop | [3. Google Drive "Ask Gemini" Cheat-Learn Practice and Refinement Tutorial](#3-google-drive-ask-gemini-cheat-learn-practice-and-refinement-tutorial) |
 | Run the daily Gemini Web to Antigravity loop | [4. Daily "Send to Antigravity" Workflow](#4-daily-send-to-antigravity-workflow) |
 | Protect your Google AI quotas, privacy, and uOttawa compliance | [5. Student Plan Quota & Privacy Survival Box](#5-student-plan-quota--privacy-survival-box) |
-| Set up optional 24/7 FxckMcp or Two-Way Drive/Sheets Sync | [6. Optional Power-User Upgrades](#6-optional-power-user-upgrades) |
+| Set up optional 24/7 FxckMcp Local Bridge | [6. Optional Power-User Upgrades](#6-optional-power-user-upgrades) |
 
 ---
 
@@ -33,12 +30,12 @@ Start with **Path 1: Browser-First Standalone** (`127.0.0.1:9495` + free Gemini 
 | Workspace Mode | Best For | Speed & Friction | Quota & Limits |
 | :--- | :--- | :--- | :--- |
 | **Local + Online (Hybrid)** *(Recommended)* | First-time setup, bulk Brightspace ZIP sorting, Drive/NotebookLM sync, and optional 24/7 FxckMcp Dual-Access Gemini Web | Automated in seconds; zero confirmation clicks for local reads with optional FxckMcp (50 MB body limit, ~91% gzip) | Uses Antigravity for setup/heavy builds; **zero Antigravity quota** for daily reading/drafting via optional [FxckMcp Bridge](FXCKMCP_BRIDGE.md) |
-| **Local Only (Private PC)** | Offline study, local course folders (`sources/`, `pages/`), Anki decks, Zotero citations, and local slide figure extraction | Automated in seconds; everything stays strictly on your PC | Zero cloud uploads; no Google Drive or NotebookLM required |
+| **Local Only (Private PC)** | Offline study, local course folders (`sources/`, `pages/`), Anki decks, cheat sheets, and local slide figure extraction | Automated in seconds; everything stays strictly on your PC | Zero cloud uploads; no Google Drive or NotebookLM required |
 | **Online Only (Browser & Drive)** | Chromebooks or locked-down lab PCs without local scripts | ~200 confirmation clicks (~13 min) on full-course Drive organization | **10 MB** per-file Drive download limit (always unzip locally first) |
 
 ---
 
-## 1. All 9 Shipped Modules: When, Why, and How
+## 1. All 6 Core Coursework Modules: When, Why, and How
 
 ### 1. Course Import and Screening
 - **When to use:** At the start of a semester, after a professor posts new modules, or right after downloading a Brightspace Table of Contents (TOC) ZIP.
@@ -179,56 +176,9 @@ python scripts/compile_study_guide.py compile --input study_notes.md --manifest 
 
 </details>
 
-### 7. Writing Voice, Anti-AI Slides, and Gnuplot Style Matching
-- **When to use:** When drafting course reports, presentation speaker scripts, PowerPoint decks, Excel workbooks, or engineering plots that need to sound like you instead of generic AI prose.
-- **Why it exists:** Standard AI drafts use recognizable filler phrases, em-dash run-ons, and cluttered slide layouts. Dropping one sample assignment, rubric, or deck into the style builder creates reusable rules that keep your voice consistent across Antigravity and Gemini Web.
-- **How it works:**
-  - Run `/build-course-style` (`skills/build-course-style/`) with a past assignment or sample deck to generate a course Style Card.
-  - Share portable skill templates from `templates/gemini_skills/` with Gemini Web so both tools enforce the same writing voice, anti-AI slide layout rules, and Gnuplot figure proportions.
+### Where Moved Workflows Live (`v0.8.2`)
 
-<details>
-<summary>Under the hood (optional CLI / skill paths)</summary>
-
-- Skill entry point: `skills/build-course-style/SKILL.md`
-- Portable Gemini templates: `templates/gemini_skills/`
-
-</details>
-
-### 8. Literature Paper Finder and Live Zotero
-- **When to use:** When writing literature reviews, term papers, or graduate research proposals.
-- **Why it exists:** Language models frequently invent plausible-sounding DOIs, page numbers, or statutory citations. Separating discovery from verified full-text retrieval ensures every claim in your draft traces back to a real downloaded PDF and a real Zotero record.
-- **How it works:**
-  - Verify local paper-retrieval provider config (`.brightspace-sync/extensions.json`, including optional per-provider `fallback_urls`) and `.gitignore` readiness before searching.
-  - Scaffold `01-Base-Papers/`, `02-Secondary-Sources/`, `03-Discovery-Reports/`, and `drafts/`, download verified PDFs across Open Access / DOI, configured extensions, and the `Sci-Primary` -> `Sci-Fallback-1`..`Sci-Fallback-4` placeholder fallback chain, and generate an Omni/ILL fallback list when papers remain unresolved.
-  - Query your running Zotero desktop library (`127.0.0.1:23119`) or a local CSL-JSON export, and emit native Word OpenXML `ADDIN ZOTERO_ITEM CSL_CITATION` fields so live citations stay editable in `.docx` drafts.
-
-<details>
-<summary>Under the hood (optional CLI commands)</summary>
-
-```bash
-python scripts/paper_fetch.py --check-extensions
-python scripts/zotero_sync.py --emit-xml
-```
-
-</details>
-
-### 9. Optional Notion Master Semester Hub and Auto AI Disclosure Log
-- **When to use:** When you want one visual Notion semester dashboard across all synced courses, and automatically whenever you generate study aids or research drafts.
-- **Why it exists:** Students juggling four or five Brightspace courses need a single deadline and module overview, while University of Ottawa Academic Regulation A-4 and uOttawa Library AI guidelines expect transparent documentation of how AI tools were used.
-- **How it works:**
-  - **Optional Notion Master Semester Hub (`/notion-hub`, `skills/notion-hub/`):** Incrementally syncs your `COURSE_INDEX.md` and `DEADLINES.md` into relational Courses, Modules, and Deadlines databases in Notion after explicit opt-in.
-  - **Auto AI Disclosure Log (`scripts/methodology_log.py`):** Appends timestamped, structured usage entries to your course methodology log, recording which tools, models, and verification steps ran without storing private passwords or raw copyrighted course files in the plugin repo.
-  - **What to do next:** Re-run `/notion-hub` after future `/brightspace-sync` updates to pull in new modules and deadlines, and run `methodology_log.py` (or check the log file) before submitting coursework that asks for an AI disclosure statement.
-
-<details>
-<summary>Under the hood (optional CLI / skill paths)</summary>
-
-```bash
-python scripts/methodology_log.py --course-dir "<COURSE_DIR>"
-```
-- Notion Hub skill: `skills/notion-hub/SKILL.md`
-
-</details>
+In `v0.8.2`, Brightspace Study Sync became a lean coursework core. Research-paper pipelines, style building and style linting, Notion Master Semester Hub sync, AI disclosure logs, and automated two-way Google Drive and Sheets sync moved out of this repository into separate standalone tooling. Existing `manifest.json` files that contain legacy `notion_page_id` and `notion_synced_sha256` keys remain safe and untouched.
 
 ---
 
@@ -244,7 +194,7 @@ Choose one of the three canonical workspace modes when adding or working with a 
 
 ### Local Only (Private PC)
 1. Download the Brightspace Table of Contents ZIP once and run `/setupfull course` while keeping cloud sync disabled.
-2. Antigravity unzips locally, screens out graded assessments, and keeps `sources/`, `pages/`, Anki exports, Zotero citations, and `scripts/pdf_slide_indexer.py` outputs strictly on your PC with zero cloud uploads.
+2. Antigravity unzips locally, screens out graded assessments, and keeps `sources/`, `pages/`, Anki exports, cheat sheets, and `scripts/pdf_slide_indexer.py` outputs strictly on your PC with zero cloud uploads.
 
 ### Online Only (Browser & Drive)
 1. **Download once:** Open Brightspace **Table of Contents** and click **Download** once to grab the full-course ZIP file.
@@ -280,23 +230,14 @@ https://drive.google.com/drive/folders/1fXpi4AyXYZo_TvZMxxfmZLuPOPdGfWaC
 
 ### Companion Modes: Audio Overview and Deep Research
 - **Audio Overview (NotebookLM):** Generate an Audio Overview from your cleaned `sources/` after a study block to reinforce conceptual links while away from your desk.
-- **Deep Research:** Use Deep Research only when you need to locate external peer-reviewed papers or broader engineering context beyond your lecture slides; keep discovery reports quarantined in `03-Discovery-Reports/` until full-text PDFs are verified.
-
-<details>
-<summary>Under the hood (optional CLI commands)</summary>
-
-```bash
-python scripts/course_sync.py deep-research --course-dir "<COURSE_DIR>" --topic "<TOPIC>"
-```
-
-</details>
+- **Deep Research (Gemini Web browser mode):** Use Gemini Web's optional Deep Research feature only when you need external peer-reviewed papers beyond your lecture slides, and quarantine saved discovery reports in `03-Discovery-Reports/` until full-text PDFs are verified.
 
 ---
 
 ## 4. Daily "Send to Antigravity" Workflow
 
 > **Out of AGY Quota? Keep Studying in 3 Steps (AGY -> Gemini Web -> Back to AGY + FxckMcp)**
-> 1. **Hand off from AGY:** If you are running low on Antigravity usage, run `/gemini-refine` (or save your work in your course folder) so your latest progress is saved locally.
+> 1. **Hand off from AGY:** If you are running low on Antigravity usage, save your latest notes and progress locally in your course folder before switching sessions.
 > 2. **Keep going in Gemini Web (with FxckMcp):** With the optional **[FxckMcp Local Bridge](FXCKMCP_BRIDGE.md)** active, Gemini Web can read and edit your **exact same local study files** just like Antigravity, using **zero Antigravity quota** while your usage resets. You can also keep quizzing yourself in NotebookLM (separate free quota pool).
 > 3. **Return to AGY:** Once your quota refreshes, reopen Antigravity and pick up directly from the updated local files (or `.sync_staging/response.md`) to run heavy builds like `.docx`/`.xlsx` compilation or Anki pushes.
 
@@ -304,8 +245,8 @@ To keep weekly Antigravity quotas healthy while still getting fast local builds,
 
 1. **Plan & Stage in Gemini Web (Cap at 80% Context):** Scope your task, review course files, or write study notes inside Gemini Web (using FxckMcp across standard Gemini Web chats, or native local folders alongside FxckMcp inside Gemini Task chats, to stage specs into `.sync_staging/`). Stop adding new tasks to a Gemini planning chat once it reaches roughly **80% of its context window** so handoffs stay crisp.
 2. **Copy the Locked Handoff Prompt:** Have Gemini Web emit one copy-ready Antigravity prompt with any slash commands (`/plan`, `/setupfull`, etc.) or `@` mentions (`@plugin`, `@file`) placed **as the first line of a new chat message**, and the task body starting on Line 2.
-3. **Run Deterministic Local Builds in Antigravity:** Paste the prompt into Antigravity to execute file sorting, Anki pushes, `compile_study_guide.py` builds, Zotero XML sync, or unit tests cleanly on your PC.
-4. **Return & Refresh:** Copy Antigravity's completion summary back into Gemini Web so it can log lessons learned and update your pipeline tracker via `learn` and `dev-pipeline-sync`.
+3. **Run Deterministic Local Builds in Antigravity:** Paste the prompt into Antigravity to execute file sorting, Anki pushes, `compile_study_guide.py` builds, or unit tests cleanly on your PC.
+4. **Return & Refresh:** Copy Antigravity's completion summary back into Gemini Web to continue planning your next study block cleanly.
 
 ---
 
@@ -317,13 +258,13 @@ Protect your quotas, your privacy, and your academic standing with these five ru
 - **Desktop BYOK Warning:** Never paste personal Gemini API keys into **Antigravity Settings > Models > API Keys** expecting student-plan billing; Desktop BYOK bills per token outside your student plan.
 - **Free Tier API Training Warning:** Google AI Studio Free Tier keys can be logged for model training; keep coursework and unpublished research on your student/Workspace account or strictly local (`Local Only`).
 - **Student Plan Verification:** Verify Google AI student access at **`one.google.com/ai-student`** using a **personal Gmail account** before **December 31, 2026** (`.edu` / `@uottawa.ca` Workspace accounts often block consumer promos).
-- **uOttawa Regulation A-4 & Copyright:** Disclose AI use accurately via `methodology_log.py` when required by your syllabus, and never share copyrighted slides or textbooks outside your private workspace.
+- **uOttawa Regulation A-4 & Copyright:** Disclose AI use accurately when required by your syllabus, and never share copyrighted slides or textbooks outside your private workspace.
 
 ---
 
 ## 6. Optional Power-User Upgrades
 
-Most students only need the local Brightspace Study Sync tools above. If you want extra automation, pick either (or both) of these two independent opt-in tracks:
+Most students only need the local Brightspace Study Sync tools above. If you want extra automation, add the optional 24/7 local PC bridge below:
 
 ### Upgrade A: 24/7 Local PC Bridge for Gemini Web (Optional FxckMcp, ~2 min, Zero Google Cloud Setup)
 - **What it gives you:** Lets **standard Gemini Web chats** (`gemini.google.com`) read and edit a jailed local PC course or project folder alongside Google Drive in the same browser chat, spending zero Antigravity quota and avoiding Drive's 10 MB download limit.
@@ -343,91 +284,9 @@ Most students only need the local Brightspace Study Sync tools above. If you wan
   ```
 - **Full guide:** Follow **[docs/FXCKMCP_BRIDGE.md](FXCKMCP_BRIDGE.md)** for the full FxckMcp vs. Task-Folders comparison table, Windows/macOS/Linux setup, Safe Read-Only vs. Jailed Coding habits, and troubleshooting.
 
-### Upgrade B: Automated Two-Way Google Drive and Sheets Sync
-For power users who want automated two-way sync between local workspaces, Google Drive folders, and Google Sheets trackers (`global_drive_sync.py` + `wrap-sync`).
+### Google Drive and NotebookLM Sync
 
-**Copy-ready Antigravity setup prompt:**
-```text
-Help me set up optional two-way Google Drive and Sheets sync following Upgrade B in docs/USER_GUIDE.md, using ~/.gemini/config/skills/wrap-sync/.venv and ~/.gemini/config/auth/client_secret.json, and verify it with a dry-run sync.
-```
-
-#### (a) Why Set It Up (Tier 0/2 vs. Tier 1 Value)
-- **Tier 0 / Tier 2 (Standard):** Manual uploads or interactive MCP Doc/Sheet reads work well for single edits, but uploading binary PDFs, slide decks, or `.xlsx` files repeatedly by hand wastes time and creates duplicate versions.
-- **Tier 1 (`global_drive_sync.py` + `wrap-sync`):**
-  - **Zero manual copy-paste:** Automatically uploads changed deliverables to Drive and mirrors your resource table to the `Project_Resources` Google Sheet tab.
-  - **Windows Schannel TLS reliability:** Injects the Windows OS certificate store via `truststore` alongside `certifi`, avoiding corporate or proxy TLS certificate errors.
-  - **SHA-256 deduplicated uploads:** Computes a SHA-256 hash of every local file and skips unchanged binaries (`sha256_skipped`), updating existing Drive file IDs in place instead of creating duplicates.
-  - **Windows DPAPI credential storage:** Encrypts your OAuth refresh token using Windows `CryptProtectData` at `~/.gemini/config/auth/token.dpapi.json` rather than leaving plaintext tokens on disk.
-  - **Default-Keep tracking:** Maintains an 8-column inventory in `deliverables/PROJECT_RESOURCES.md` and a chronological log in `.sync_staging/session_ledger.md`.
-
-#### (b) 5-Stage Step-by-Step Walkthrough
-
-##### Stage 1: Personal Google Cloud OAuth Setup (Personal Mode)
-1. Open Google Cloud Console, create (or select) a personal project, and enable the **Google Drive API**, **Google Docs API**, and **Google Sheets API**.
-2. For hosted Workspace MCP (`gws-drive`, `gws-docs`, `gws-sheets`), select **Google Cloud Personal Mode** quick setup during OAuth consent configuration so your login does not expire every 7 days like External/Testing mode.
-3. Create a **Desktop app** OAuth Client ID (for `global_drive_sync.py`) and download its JSON to `~/.gemini/config/auth/client_secret.json` (never commit this file to git).
-4. For Antigravity's hosted Workspace MCP (`mcp_config.json`), create a **Web application** OAuth Client ID with redirect URI `https://antigravity.google/oauth-callback`, and record its `clientId` and `clientSecret`.
-
-##### Stage 2: Copy Templates, Build an Isolated `.venv`, and Configure `mcp_config.json`
-1. Copy the contents of `templates/global_sync_public/` into `~/.gemini/config/` (keeping `scripts/global_drive_sync.py`, `skills/wrap-sync/SKILL.md`, and `rules/global-pipeline-sync.md`).
-2. Create an isolated Python virtual environment at `~/.gemini/config/skills/wrap-sync/.venv` and install the five required packages:
-   ```powershell
-   python -m venv "$env:USERPROFILE\.gemini\config\skills\wrap-sync\.venv"
-   & "$env:USERPROFILE\.gemini\config\skills\wrap-sync\.venv\Scripts\python.exe" -m pip install google-auth google-auth-oauthlib requests truststore certifi
-   ```
-3. Merge the `gws-drive`, `gws-docs`, and `gws-sheets` blocks from `templates/global_sync_public/mcp_config.sample.json` into your Antigravity `~/.gemini/antigravity/mcp_config.json` (do not overwrite existing servers such as `study_panel`), replacing `YOUR_GOOGLE_CLIENT_ID` and `YOUR_GOOGLE_CLIENT_SECRET` with your **Web application** OAuth credentials. Keep `create_file`, `upload_file_revision`, and `trash_file` in `disabledTools` on `gws-drive` if you want binary uploads handled strictly by `global_drive_sync.py`.
-
-##### Stage 3: Verify Setup (`--doctor`) and MCP OAuth Green Dots
-1. Run the sync script pre-flight check to confirm Python dependencies, `~/.gemini/config/auth/client_secret.json`, and TLS initialization succeed:
-   ```powershell
-   & "$env:USERPROFILE\.gemini\config\skills\wrap-sync\.venv\Scripts\python.exe" "$env:USERPROFILE\.gemini\config\scripts\global_drive_sync.py" `
-     --client-secret "$env:USERPROFILE\.gemini\config\auth\client_secret.json" `
-     --token-path "$env:USERPROFILE\.gemini\config\auth\token.dpapi.json" --doctor
-   ```
-2. Open Antigravity's **MCP Servers** panel and complete OAuth sign-in for `gws-drive`, `gws-docs`, and `gws-sheets` until each active server shows a green status indicator.
-
-##### Stage 4: Bind `.sync_staging/pipeline_binding.json`
-Create `.sync_staging/pipeline_binding.json` in your workspace root with your own Drive folder, Doc, and Sheet IDs:
-```json
-{
-  "sync_mode": "standard",
-  "cursor_path": ".sync_staging/pipeline_state.json",
-  "drive_deliverables_folder_id": "<YOUR_DRIVE_FOLDER_ID>",
-  "dev_pipeline_doc_id": "<YOUR_PIPELINE_DOC_ID>",
-  "build_tracker_sheet_id": "<YOUR_TRACKER_SHEET_ID>"
-}
-```
-Use `"sync_mode": "brightspace_repo"` when working inside the main Brightspace Link to Antigravity repository so pre-work Spec Rev checks defer to `scripts/pipeline_sync.py`.
-
-##### Stage 5: Dry-Run and Idempotency Test
-1. Preview what will be uploaded and mirrored without changing Drive or Sheets:
-   ```powershell
-   & "$env:USERPROFILE\.gemini\config\skills\wrap-sync\.venv\Scripts\python.exe" "$env:USERPROFILE\.gemini\config\scripts\global_drive_sync.py" `
-     --workspace "." `
-     --client-secret "$env:USERPROFILE\.gemini\config\auth\client_secret.json" `
-     --token-path "$env:USERPROFILE\.gemini\config\auth\token.dpapi.json" --sync --dry-run
-   ```
-2. Run `--sync` once to upload new deliverables and complete the initial OAuth browser sign-in (which writes `~/.gemini/config/auth/token.dpapi.json`).
-3. Run `--sync` a second time immediately with no file edits. Confirm the output reports `uploaded=0` and `sha256_skipped=<N>` to verify SHA-256 idempotency.
-
-#### (c) Daily Usage (`--register`, `wrap-sync`, and Ledger Checks)
-1. **Register a new or updated deliverable:**
-   ```powershell
-   & "$env:USERPROFILE\.gemini\config\skills\wrap-sync\.venv\Scripts\python.exe" "$env:USERPROFILE\.gemini\config\scripts\global_drive_sync.py" `
-     --workspace "." `
-     --register `
-     --path "deliverables/my_cheat_sheet.pdf" `
-     --type "PDF" `
-     --purpose "Final 2-page landscape cheat sheet for midterm"
-   ```
-2. **Run `wrap-sync` (`--sync`):**
-   ```powershell
-   & "$env:USERPROFILE\.gemini\config\skills\wrap-sync\.venv\Scripts\python.exe" "$env:USERPROFILE\.gemini\config\scripts\global_drive_sync.py" `
-     --workspace "." `
-     --client-secret "$env:USERPROFILE\.gemini\config\auth\client_secret.json" `
-     --token-path "$env:USERPROFILE\.gemini\config\auth\token.dpapi.json" --sync
-   ```
-3. **Check your tracking files:** Confirm `deliverables/PROJECT_RESOURCES.md` shows the updated Drive Link / File ID across its 8 columns (`Resource ID | Relative Path | Type | Status | Last Updated | Purpose & Callable Summary | Drive Link / File ID | Notes`) and `.sync_staging/session_ledger.md` has a matching timestamped entry.
+For routine Google Drive and NotebookLM syncing of primary coursework files, use the built-in `/course-cloud-sync` command (`course_sync.py drive-upload` and `sync-plan`). Separate automated two-way Drive and Sheets pipeline sync templates moved out of Brightspace Study Sync in `v0.8.2`.
 
 ---
 
@@ -435,7 +294,7 @@ Use `"sync_mode": "brightspace_repo"` when working inside the main Brightspace L
 
 By default, CLI status tables and the Study Sources panel use neutral styling (`cat_compact` preset, `#1A73E8` panel accent, and explicit text labels beside every status marker). During `/setup` (or anytime from the CLI), you can choose Default (`cat_compact`), Compact (`minimal`), or Plain Mode (`plain` for ASCII-only `[OK]`/`[!]` markers with no mascot or emoji).
 
-> **Browser-First Gemini Web Style Library:** Students who work primarily in Gemini Web (without local Office scripts) can paste `skills/build-course-style/references/default-starter-style.md` or their own institutional Style Card into a reusable Gemini Gem or NotebookLM **Configure Chat > Custom** prompt. Keep the public starter guide school-neutral and store any personal or university-specific hex tokens and logos strictly in your private course folder.
+> **Browser-First Gemini Web Style Library:** Students who work primarily in Gemini Web (without local Office scripts) can paste `templates/default-starter-style.md` or their own institutional Style Card into a reusable Gemini Gem or NotebookLM **Configure Chat > Custom** prompt. Keep the public starter guide school-neutral and store any personal or university-specific hex tokens and logos strictly in your private course folder.
 
 <details>
 <summary>Optional: Customize CLI theme, accent color, or mascot outside Git</summary>

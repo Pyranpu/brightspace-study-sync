@@ -34,7 +34,7 @@ python -m unittest discover -s ~/.brightspace-study-sync/extensions/<your-id>/te
 | `schema_version` | Yes | Must be `"1.0"`. |
 | `id` | Yes | Lowercase slug matching `^[a-z0-9][a-z0-9-]{1,40}$`. |
 | `name` | Yes | Display name shown in the Study Panel Extensions Manager. |
-| `version` | Yes | Semantic version string (e.g. `"0.8.0"`). |
+| `version` | Yes | Semantic version string (e.g. `"0.8.2"`). |
 | `description` | Yes | Short plain-English summary. |
 | `category` | Yes | One of: `study`, `research`, `compiler`, `integration`, `adapter`, `dev`. |
 | `tier` | Yes | One of: `first_party`, `community`, `dev_optional`. |
@@ -69,17 +69,13 @@ python scripts/course_sync.py extensions disable <EXT_ID> [--course-dir <DIR>]
 python scripts/course_sync.py extensions run <EXT_ID> <CMD_NAME> -- [args...]
 ```
 
-## Bundled First-Party Extensions (v0.8.0)
+## Bundled First-Party Extensions (v0.8.2)
 
 | Extension ID | Category | Default | Notes |
 | :--- | :--- | :--- | :--- |
 | `chrome-brightspace-bridge` | `integration` | Enabled | MV3 Chrome extension (`chrome-extension/`) for one-click Brightspace download syncing to `127.0.0.1:9495` with dynamic custom-port `Open Study Panel` links (Desktop only; excluded on Android). |
-| `claude-code` | `adapter` | Enabled | Claude Code skills (`course-init`, `course-ingest`, `course-qa`, `course-sources`). |
-| `research` | `research` | Enabled | `paper_fetch.py`, `research_pipeline.py`, `zotero_sync.py` (strictly zero shadow-library defaults). |
+| `claude-code` | `adapter` | Enabled | Claude Code & Claude Desktop skills (`course-init`, `course-ingest`, `course-qa`, `course-sources`) paired with Standalone Browser Study Panel and optional Chrome Bridge. |
 | `anki` | `study` | Enabled | `anki_sync.py`, `ext_anki_push` MCP handler, `BSS_Atomic_v1` card templates. |
 | `study-compilers` | `compiler` | Enabled | `compile_study_guide.py`, `pdf_slide_indexer.py`, `diff_docx.py`, `check_docx_visual_qa.py`. |
-| `notion-hub` | `integration` | Enabled | Master Notion Semester Hub planner wrapper and `/notion-hub` skill. |
-| `style-linter` | `study` | Enabled | Transparent writing style linter, hardened LaTeX stripping, `ext_style_lint` MCP tool. |
-| `dev-pipeline` | `dev` | Disabled | Optional Gemini handoff and pipeline sync tooling (personal `everyday-voice` agent moved to standalone `bss-dev-pipeline`). |
 
-Thin compatibility shims remain in `scripts/` during `v0.8.x` so legacy imports and CLI commands continue working until their planned removal in `v1.0.0`.
+`extensions/_template/` provides a starter scaffold for custom extensions. Non-coursework extensions (`research`, `notion-hub`, `style-linter`, `dev-pipeline`) moved out of the public coursework core in `v0.8.2`, while the declarative Extension SDK (`schema_version: "1.0"`) continues supporting custom user and community extensions under `~/.brightspace-study-sync/extensions/`.

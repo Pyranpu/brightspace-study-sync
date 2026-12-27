@@ -6,7 +6,7 @@
 
 </div>
 
-This linear 15-minute tutorial (`v0.8.0`) takes you from zero to your first organized Brightspace course, NotebookLM hub, and Study Panel launch.
+This linear 15-minute tutorial (`v0.8.2`) takes you from zero to your first organized Brightspace course, NotebookLM hub, and Study Panel launch.
 
 ---
 
@@ -52,7 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main
 ```
 Run the printed `start-study-panel` command (or add `-InstallAutostart` / `--install-autostart`) and open `http://127.0.0.1:9495`. Drop your Brightspace Table of Contents `.zip` onto **Import Brightspace ZIP** in Course Library to create your first course immediately.
 
-**Claude Code:** Append `-s -- --target claude` on macOS/Linux, or run `$env:BRIGHTSPACE_INSTALL_TARGET="claude"; irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex` on Windows PowerShell. Use `both` for both.
+**Claude Code & Claude Desktop:** Append `-s -- --target claude` on macOS/Linux, or run `$env:BRIGHTSPACE_INSTALL_TARGET="claude"; irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex` on Windows PowerShell. This installs the Claude skills, an auto-generated `start-study-panel` launcher for the Standalone Browser Study Panel (`http://127.0.0.1:9495`), and the optional Chrome Brightspace Bridge (MV3) with direct local file access (see the [Claude Code & Desktop Guide](../extensions/claude-code/CLAUDE.md)). Use `both` for both Antigravity and Claude Code.
 
 </details>
 
@@ -95,7 +95,7 @@ Once your first course is organized locally, connect your cloud study tools when
 
 1. **Upload clean files to NotebookLM & Google Drive:** Upload only primary files from `sources/` and `pages/` (never `COURSE_INDEX.md`, `DEADLINES.md`, or `03-Discovery-Reports/`). Paste `notebooklm_custom_instructions.txt` into **Configure Chat > Custom** so course rules never show up as fake citation chips.
 2. **Open Study Panel:** Ask Antigravity `"Open the Study Sources panel"` (or open `http://127.0.0.1:9495` in Standalone mode) to browse your clickable Course Tiles, adjust **Source Rules (Strictness Level)** (`Level 1`, `Level 2`, or `Level 3`), click **Copy Context Packet** when handing off context, or launch the 6-Step Tour anytime.
-3. **Optional Companion Tools:** Paste `/setupfull plugins` as the first line of a new chat message only if you later want AnkiConnect, Zotero, Notion, or the 24/7 FxckMcp Local Bridge.
+3. **Optional Companion Tools:** Paste `/setupfull plugins` as the first line of a new chat message only if you later want AnkiConnect, NotebookLM MCP, `tokrim`, or the 24/7 FxckMcp Local Bridge.
 
 ![Brightspace Study Sync Course Library](../assets/screenshots/01-course-library.png)
 
@@ -108,7 +108,7 @@ Once synced to NotebookLM, clicking any citation chip highlights the exact verba
 ## Next Steps: Full Playbook & Reference
 
 Ready to go deeper? Everything beyond your first 15 minutes lives in the **[Master User Guide](USER_GUIDE.md)**:
-- All **9 shipped modules** in plain When/Why/How format (Cheat Sheets, Anki + Image Occlusion, Local Slide Figure Extraction, Word/OMML Compile-and-Verify Drop-Zone, Style Matching, Live Zotero, Notion Hub, and Auto AI Disclosure Logs).
+- All **6 core coursework modules** in plain When/Why/How format (Course Import and Screening, Course-Tile Sources Library, NotebookLM Custom Summary and Studio Presets, Anki + Image Occlusion, Cheat Sheets and Interactive Excel Walkthroughs, and Local Slide Figure Extraction with the Word/OMML Compile-and-Verify Drop-Zone).
 - The **Google Drive "Ask Gemini" Cheat-Learn Active Practice Loop** (including the 77-exam finding and 7 native Drive controls).
 - The daily **"Send to Antigravity"** workflow and **Student Plan Quota & Privacy Survival Box**.
-- Optional Power-User Upgrades (**FxckMcp Local Bridge** for standard Gemini Web chats, alongside native local folders in Gemini Task chats, plus **Automated Two-Way Drive & Sheets Sync**).
+- The optional **24/7 FxckMcp Local Bridge** for standard Gemini Web chats alongside native local folders in Gemini Task chats.

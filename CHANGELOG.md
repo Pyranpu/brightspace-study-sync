@@ -2,6 +2,19 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.8.2] - 2026-12-27
+
+### Changed
+- **Claude Code & Desktop Compatibility Revamp (`BSS-055`):** Updated `extensions/claude-code/CLAUDE.md`, Claude workflow skills (`/course-init`, `/course-ingest`, `/course-qa`, `/course-sources`), `install.ps1`, `install.sh`, and `README.md` to document the Standalone Browser Study Panel (`http://127.0.0.1:9495`), optional Chrome Brightspace Bridge (MV3), Downloads-first direct local file access, and auto-generated `start-study-panel` launchers for `--target claude`.
+- **Ultra-Lean Coursework Core Split (`BSS-056`):** Trimmed Brightspace Study Sync to 4 bundled coursework extensions (`anki`, `chrome-brightspace-bridge`, `claude-code`, `study-compilers`, plus `_template`), 8 core skills, and 14 core scripts. Relocated `default-starter-style.md` to `templates/default-starter-style.md`, stripped non-coursework hooks and cards from the Study Panel (`ui/dist/panel.html`), and updated `tests/test_slash_commands.py` (`BSS-042`) to verify zero dangling references to moved modules.
+- **Long-Form Documentation Refresh (`BSS-057`):** Updated `docs/USER_GUIDE.md`, `docs/SETUP_GUIDE.md`, `docs/EXTENSIONS.md`, `docs/MANIFEST_SCHEMA.md`, and `CHANGELOG.md` for the `v0.8.2` ultra-lean coursework core.
+
+### Removed
+- **Non-Coursework Extensions, Skills & Subcommands (`BSS-056`):** Removed `extensions/research/`, `extensions/style-linter/`, `extensions/dev-pipeline/`, and `extensions/notion-hub/`; removed skills `build-course-style`, `notion-hub`, `gemini-refine`, `gemini-sync`, and `pipeline-sync`; removed scripts `paper_fetch.py`, `research_pipeline.py`, `zotero_sync.py`, `style_linter.py`, `methodology_log.py`, `pipeline_sync.py`, and `gemini_refine.py`; removed `templates/global_sync_public/`; and deleted `course_sync.py` subcommands `notion-plan`, `retrieve-plan`, and `deep-research`.
+
+### Migration Note
+- Legacy `notion_page_id` and `notion_synced_sha256` keys in existing `manifest.json` files stay safe and untouched by `course_sync.py`. Research-paper pipelines, Notion Hub sync, style linting, and dev-pipeline workflows have moved out of Brightspace Study Sync into separate standalone tooling.
+
 ## [0.8.1] - 2026-12-25
 
 ### Added
