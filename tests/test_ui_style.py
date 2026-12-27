@@ -236,16 +236,6 @@ class TestUiStyle(unittest.TestCase):
         self.assertEqual(row["status"], "ready")
         self.assertIn("strict_notebooklm", row["detail"])
 
-    def test_gemini_refine_clipboard_uses_utf8_encoding(self) -> None:
-        from unittest import mock
-        import gemini_refine
-
-        fake_proc = mock.MagicMock(returncode=0)
-        with mock.patch("gemini_refine.subprocess.run", return_value=fake_proc) as m_run:
-            ok = gemini_refine.try_copy_to_clipboard("Stress \u03c3 <= 100 kPa")
-        self.assertTrue(ok)
-        self.assertEqual(m_run.call_args.kwargs.get("encoding"), "utf-8")
-
 
 if __name__ == "__main__":
     unittest.main()

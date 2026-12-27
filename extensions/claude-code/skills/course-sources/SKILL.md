@@ -1,13 +1,13 @@
 ---
 name: course-sources
-description: Manage primary course sources, smart groups, strictness levels, Configure Chat instructions, and Studio outputs from the Claude Code CLI.
+description: Manage primary course sources, smart groups, strictness levels, Configure Chat instructions, and Studio outputs from Claude Code CLI with Standalone Browser Study Panel parity.
 argument-hint: "<status|toggle|strictness|instructions|studio>"
 allowed-tools: Bash, Read
 ---
 
-# Course Sources (Terminal CLI Parity)
+# Course Sources (CLI + Standalone Study Panel Parity)
 
-Manage source locks, smart groups (`Project Context`, `01-Base-Papers`, `02-Secondary-Sources`, `03-Discovery-Reports`), strictness quotas, and `<= 9,500`-char Configure Chat instructions cleanly via `course_sync.py`:
+Manage source locks, smart groups (`Project Context`, `01-Base-Papers`, `02-Secondary-Sources`, `03-Discovery-Reports`), strictness quotas, and `<= 9,500`-char Configure Chat instructions via `course_sync.py` or visually in the **Standalone Browser Study Panel** (`http://127.0.0.1:9495`):
 
 - Inspect formatted status (paste stdout directly as live Markdown, never inside an outer code block): `python "${CLAUDE_PLUGIN_ROOT}/scripts/course_sync.py" status --course-dir .` (add `--json` for raw JSON)
 - Inspect or change CLI/panel styling: `python "${CLAUDE_PLUGIN_ROOT}/scripts/course_sync.py" style show` / `style preset <cat_compact|minimal|plain> --global`

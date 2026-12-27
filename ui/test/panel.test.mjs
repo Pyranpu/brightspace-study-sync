@@ -25,11 +25,9 @@ import {
   driveFileUrl,
   driveFolderUrl,
   evaluateAf3TrustBar,
-  evaluateStyleMatch,
   extractCourseSemester,
   formatExtensionTierLabel,
   formatPinContext,
-  formatStyleFindingPreview,
   isEligiblePrimary,
   itemCategory,
   matchesLocationMode,
@@ -425,26 +423,17 @@ test("BSS-038 WCAG AA accent contrast, density layout, ribbon customization, and
   }
 });
 
-test("BSS-049 evaluateStyleMatch thresholds and Style Match UI hooks in dist/panel.html", () => {
-  const clean = evaluateStyleMatch(96, 0);
-  assert.equal(clean.status, "ok");
-  assert.ok(clean.label.includes("96%"));
-
-  const warn = evaluateStyleMatch(74, 3);
-  assert.equal(warn.status, "warn");
-  assert.ok(warn.label.includes("3 flags"));
-
-  const danger = evaluateStyleMatch(52, 6);
-  assert.equal(danger.status, "danger");
-
+test("BSS-056 ultra-lean panel omits Scopus/Zotero, AI Disclosure, and Style Match hooks", () => {
   const raw = fs.readFileSync(distHtmlPath, "utf8");
   for (const id of [
+    "app-scopus-zotero-btn",
+    "app-ai-disclosure-btn",
     "style-match-bar",
     "style-score-badge",
     "style-match-readout",
     "copy-style-fix-btn",
   ]) {
-    assert.ok(raw.includes(id), `Missing BSS-049 UI hook in dist/panel.html: ${id}`);
+    assert.equal(raw.includes(id), false, `Removed hook must stay absent from dist/panel.html: ${id}`);
   }
 });
 
@@ -517,20 +506,12 @@ test("v0.7.3 extension helpers, findings preview, and dist HTML hooks", () => {
   assert.equal(cards[0].extension_id, "alpha");
   assert.equal(cards[0].title, "Alpha Card");
 
-  const preview = formatStyleFindingPreview([
-    { line: 4, rule: "banned_phrase", suggestion: "Simplify wording.", quote: "Let us delve into this." },
-  ]);
-  assert.equal(preview[0].loc, "L4");
-  assert.equal(preview[0].rule, "banned_phrase");
-
   const raw = fs.readFileSync(distHtmlPath, "utf8");
   for (const id of [
     "extensions-manager",
     "extensions-list",
     "extension-cards-wrap",
     "extension-cards-grid",
-    "style-findings-details",
-    "style-findings-list",
     "extension-pair-code-fallback",
     "extension-pair-code-input",
   ]) {

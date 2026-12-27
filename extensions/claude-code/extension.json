@@ -1,12 +1,12 @@
 {
   "schema_version": "1.0",
   "id": "claude-code",
-  "name": "Claude Code Adapter",
-  "version": "0.8.1",
-  "description": "Use Brightspace Study Sync course workspaces, skills, and hooks directly inside Claude Code.",
+  "name": "Claude Code & Desktop Adapter",
+  "version": "0.8.2",
+  "description": "Use Brightspace Study Sync course workspaces, skills, hooks, Standalone Browser Study Panel, and Chrome Brightspace Bridge directly with Claude Code and Claude Desktop.",
   "category": "adapter",
   "tier": "first_party",
-  "min_bss_version": "0.7.3",
+  "min_bss_version": "0.8.2",
   "default_enabled": true,
   "author": {
     "name": "Pyranpu",

@@ -197,8 +197,8 @@ class ClaudeHooksAndValidatorTests(unittest.TestCase):
         root_pj = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))
         claude_pj = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         mkt = json.loads((REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
-        self.assertEqual(root_pj["version"], "0.8.1")
-        self.assertEqual(claude_pj["version"], "0.8.1")
+        self.assertEqual(root_pj["version"], "0.8.2")
+        self.assertEqual(claude_pj["version"], "0.8.2")
         self.assertEqual(mkt["name"], "brightspace-study-sync")
         self.assertNotIn("version", mkt["plugins"][0])
 
@@ -206,7 +206,7 @@ class ClaudeHooksAndValidatorTests(unittest.TestCase):
         root_skills = list((REPO_ROOT / "skills").glob("*/SKILL.md"))
         claude_skills = list((REPO_ROOT / "extensions" / "claude-code" / "skills").glob("*/SKILL.md"))
         ext_skills = list((REPO_ROOT / "extensions").glob("*/skills/*/SKILL.md"))
-        self.assertEqual(len(root_skills), 13)
+        self.assertEqual(len(root_skills), 8)
         self.assertEqual(len(claude_skills), 4)
         seen_names: set[str] = set()
         for sk in root_skills + claude_skills:

@@ -45,15 +45,6 @@ from instructions_builder import (  # noqa: E402
     build_notebook_summary,
     write_custom_instructions_file,
 )
-from research_pipeline import (  # noqa: E402
-    DEEP_RESEARCH_MODEL,
-    DEEP_RESEARCH_TIERS,
-    build_retrieve_plan,
-    cascade_open_access_retrieval,
-    extract_candidate_references,
-    run_deep_research,
-    verify_reference_crossref_openalex,
-)
 from strictness import (  # noqa: E402
     DISCOVERY_QUARANTINE_CATEGORY,
     HARD_STOP_BANNER_L2,
@@ -2754,199 +2745,6 @@ def cmd_sync_plan(args: argparse.Namespace) -> int:
     return 0
 
 
-def _notion_item_fingerprint(item: dict[str, Any]) -> str:
-    """Return a stable fingerprint for a manifest item even when sha256 is empty."""
-    sha = str(item.get("sha256") or "").strip()
-    if sha:
-        return sha
-    sig = "|".join(
-        [
-            str(item.get("title") or ""),
-            str(item.get("due_date") or ""),
-            str(item.get("module_path") or ""),
-            str(item.get("status") or ""),
-        ]
-    )
-    return compute_sha256_bytes(sig.encode("utf-8"))[:16]
-
-
-def _infer_assessment_type(title: str, item: dict[str, Any]) -> str:
-    """Classify an assessment or deadline row for Notion select tags."""
-    low = title.lower()
-    t_type = str(item.get("type_identifier") or "").lower()
-    if "final" in low:
-        return "Final Assessment"
-    if "exam" in low or "midterm" in low or t_type == "exam":
-        return "Exam"
-    if "quiz" in low or t_type == "quiz" or item.get("status") == "excluded_assessment":
-        return "Quiz"
-    return "Assignment"
-
-
-def _parse_deadlines_md(course_dir: Path) -> list[dict[str, str]]:
-    """Parse fallback dated rows from DEADLINES.md when manifest items lack due_date."""
-    dead_path = course_dir / "DEADLINES.md"
-    if not dead_path.is_file():
-        return []
-    rows: list[dict[str, str]] = []
-    for raw in dead_path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = raw.strip()
-        if not line.startswith("|") or line.startswith("| Due Date") or line.startswith("| ---"):
-            continue
-        parts = [p.strip() for p in line.strip("|").split("|")]
-        if len(parts) >= 3 and parts[0]:
-            rows.append({"due_date": parts[0], "title": parts[1], "module_path": parts[2]})
-    return rows
-
-
-def cmd_notion_plan(args: argparse.Namespace) -> int:
-    """Build deterministic single-course or semester-wide JSON payload for Notion Hub sync."""
-    profile = load_user_profile()
-    include_synced = bool(getattr(args, "include_synced", False))
-
-    course_dirs: list[Path] = []
-    if getattr(args, "course_dir", ""):
-        course_dirs = [Path(args.course_dir)]
-    else:
-        raw_root = str(getattr(args, "courses_root", "") or profile.get("courses_root") or "")
-        root = Path(raw_root).expanduser() if raw_root else (Path.home() / "Downloads")
-        if root.is_dir():
-            for child in sorted(root.iterdir(), key=lambda p: p.name.lower()):
-                if child.is_dir() and (child / "course_config.json").is_file() and (child / "manifest.json").is_file():
-                    course_dirs.append(child)
-
-    courses: list[dict[str, Any]] = []
-    modules: list[dict[str, Any]] = []
-    assessments: list[dict[str, Any]] = []
-
-    for cdir in course_dirs:
-        config, manifest = load_course_state(cdir)
-        code = str(config.get("course_code") or cdir.name)
-        items = manifest.get("items", {})
-        sync = config.get("sync", {})
-        drive_cfg = sync.get("google_drive", {})
-        nlm_cfg = sync.get("notebooklm", {})
-        notion_cfg = sync.get("notion", {})
-
-        folder_id = str(drive_cfg.get("folder_id") or "").strip()
-        drive_url = f"https://drive.google.com/drive/folders/{folder_id}" if folder_id else ""
-        active_count = sum(1 for it in items.values() if _is_notebooklm_eligible(it))
-
-        mod_groups: dict[str, list[dict[str, Any]]] = {}
-        course_assess: list[dict[str, Any]] = []
-        seen_titles: set[str] = set()
-
-        for tid, item in items.items():
-            mod_path = str(item.get("module_path") or "General")
-            status = str(item.get("status") or "")
-            if status != "excluded_assessment":
-                mod_groups.setdefault(mod_path, []).append(item)
-
-            is_assess = status == "excluded_assessment"
-            cat = str(item.get("category") or "")
-            due = str(item.get("due_date") or "").strip() or None
-            if is_assess or cat == "03-Assignments-Projects" or due:
-                title = str(item.get("title") or tid)
-                seen_titles.add(title.lower())
-                fp = _notion_item_fingerprint(item)
-                needs_sync = (item.get("notion_synced_sha256") != fp) or not item.get("notion_page_id")
-                if include_synced or needs_sync:
-                    course_assess.append(
-                        {
-                            "course_code": code,
-                            "topic_id": tid,
-                            "title": title,
-                            "due_date": due,
-                            "module_path": mod_path,
-                            "assessment_type": _infer_assessment_type(title, item),
-                            "is_excluded_assessment": is_assess,
-                            "notion_page_id": item.get("notion_page_id"),
-                            "fingerprint": fp,
-                            "needs_sync": needs_sync,
-                        }
-                    )
-
-        for idx, dl in enumerate(_parse_deadlines_md(cdir), start=1):
-            clean_title = dl["title"].replace(" [Assessment]", "").strip()
-            if clean_title.lower() in seen_titles:
-                continue
-            course_assess.append(
-                {
-                    "course_code": code,
-                    "topic_id": f"deadline-{idx}",
-                    "title": clean_title,
-                    "due_date": dl["due_date"],
-                    "module_path": dl["module_path"],
-                    "assessment_type": _infer_assessment_type(clean_title, {}),
-                    "is_excluded_assessment": "[Assessment]" in dl["title"],
-                    "notion_page_id": None,
-                    "fingerprint": "",
-                    "needs_sync": True,
-                }
-            )
-
-        for mod_path, mod_items in mod_groups.items():
-            mod_title = mod_path.split(" / ")[-1]
-            summary_rel = f"notes/summaries/{slugify(mod_title, fallback='module')}.md"
-            sample_paths = [
-                str(it.get("local_path"))
-                for it in mod_items
-                if it.get("local_path") and is_primary_local_path(str(it.get("local_path")))
-            ][:5]
-            modules.append(
-                {
-                    "course_code": code,
-                    "module_key": f"{code}::{slugify(mod_path, fallback='general')}",
-                    "module_path": mod_path,
-                    "summary_path": summary_rel if (cdir / summary_rel).is_file() else "",
-                    "file_count": len(mod_items),
-                    "sample_paths": sample_paths,
-                }
-            )
-
-        assessments.extend(course_assess)
-        courses.append(
-            {
-                "course_code": code,
-                "course_title": str(config.get("course_title") or code),
-                "course_dir": cdir.as_posix(),
-                "brightspace_url": str(config.get("brightspace_url") or ""),
-                "google_drive_url": drive_url,
-                "notebooklm_url": str(nlm_cfg.get("notebook_url") or ""),
-                "notion_enabled": bool(notion_cfg.get("enabled", False)),
-                "course_page_id": notion_cfg.get("course_page_id"),
-                "course_page_url": str(notion_cfg.get("course_page_url") or ""),
-                "last_synced_at": notion_cfg.get("last_synced_at"),
-                "topic_count": len(items),
-                "has_items": len(items) > 0,
-                "active_source_count": active_count,
-                "module_count": len(mod_groups),
-                "assessment_count": len(course_assess),
-            }
-        )
-
-    payload = {
-        "schema_version": "1.0",
-        "profile_notion": {
-            "enabled": bool(profile.get("default_notion_enabled", False)),
-            "notion_hub_page_id": str(profile.get("notion_hub_page_id") or ""),
-            "notion_hub_url": str(profile.get("notion_hub_url") or ""),
-            "notion_courses_ds_id": str(profile.get("notion_courses_ds_id") or ""),
-            "notion_modules_ds_id": str(profile.get("notion_modules_ds_id") or ""),
-            "notion_deadlines_ds_id": str(profile.get("notion_deadlines_ds_id") or ""),
-            "notion_theme": str(profile.get("notion_theme") or "swamp_frog"),
-            "notion_term": str(profile.get("notion_term") or ""),
-        },
-        "course_count": len(courses),
-        "courses": courses,
-        "modules": modules,
-        "assessments": assessments,
-        "pending_assessment_count": sum(1 for a in assessments if a.get("needs_sync")),
-    }
-    print(json.dumps(payload, indent=2, ensure_ascii=False))
-    return 0
-
-
 def _apply_mark_synced_item(
     item: dict[str, Any], target: str, remote_id: str, removed: bool
 ) -> None:
@@ -2973,7 +2771,15 @@ def _apply_mark_synced_item(
             item["notion_synced_sha256"] = None
             item["notion_page_id"] = None
         else:
-            item["notion_synced_sha256"] = _notion_item_fingerprint(item)
+            sig = "|".join(
+                [
+                    str(item.get("title") or ""),
+                    str(item.get("due_date") or ""),
+                    str(item.get("module_path") or ""),
+                    str(item.get("status") or ""),
+                ]
+            )
+            item["notion_synced_sha256"] = str(item.get("sha256") or "").strip() or compute_sha256_bytes(sig.encode("utf-8"))[:16]
             if remote_id:
                 item["notion_page_id"] = remote_id
 
@@ -3781,39 +3587,6 @@ def cmd_studio(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_retrieve_plan(args: argparse.Namespace) -> int:
-    """Build mandatory Retrieve Full-Text PDF verification and retrieval plan."""
-    course_dir = Path(args.course_dir)
-    (course_dir / "sources" / "01-Base-Papers").mkdir(parents=True, exist_ok=True)
-    (course_dir / "sources" / "02-Secondary-Sources").mkdir(parents=True, exist_ok=True)
-    src = str(getattr(args, "input_file", "") or getattr(args, "text", "") or "").strip()
-    if not src:
-        print("Provide --input-file or --text.", file=sys.stderr)
-        return 1
-    plan = build_retrieve_plan(
-        course_dir,
-        src,
-        offline=bool(getattr(args, "offline", False)),
-        email=str(getattr(args, "email", "") or "").strip() or None,
-    )
-    print(json.dumps(plan, indent=2, ensure_ascii=False))
-    return 0
-
-
-def cmd_deep_research(args: argparse.Namespace) -> int:
-    """Run selective 3-tier Deep Research router with quarantined storage."""
-    course_dir = Path(args.course_dir)
-    result = run_deep_research(
-        course_dir,
-        args.topic,
-        tier=args.tier,
-        confirm_paid_api=bool(getattr(args, "confirm_paid_api", False)),
-        poll_timeout=int(getattr(args, "poll_timeout", 180)),
-    )
-    print(json.dumps(result, indent=2, ensure_ascii=False))
-    return 0
-
-
 def cmd_config(args: argparse.Namespace) -> int:
     """Inspect or update workflow_mode and storage_mode in course_config.json."""
     course_dir = Path(args.course_dir).expanduser()
@@ -4252,11 +4025,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_mark.add_argument("--course-page-id", default="", help="Notion course page ID to persist in course_config.json.")
     p_mark.add_argument("--course-page-url", default="", help="Notion course page URL to persist in course_config.json.")
 
-    p_nplan = sub.add_parser("notion-plan", help="Generate single-course or semester-wide Notion Hub sync payload.")
-    p_nplan.add_argument("--course-dir", default="", help="Optional single course workspace path.")
-    p_nplan.add_argument("--courses-root", default="", help="Root directory containing synced course folders.")
-    p_nplan.add_argument("--include-synced", action="store_true", help="Include already-synced assessments.")
-
     p_drive = sub.add_parser("drive-upload", help="Upload pending files to Google Drive with resume and rate-limit backoff.")
     p_drive.add_argument("--course-dir", required=True, help="Path to course workspace.")
     p_drive.add_argument("--folder-id", default="", help="Override sync.google_drive.folder_id.")
@@ -4347,20 +4115,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_stread = st_sub.add_parser("read", help="Read one Studio output file safely.")
     p_stread.add_argument("--rel-path", required=True, help="Relative path under notes/study-sets/.")
 
-    p_ret = sub.add_parser("retrieve-plan", help="Verify references and plan full-text PDF retrieval.")
-    p_ret.add_argument("--course-dir", required=True, help="Path to course workspace.")
-    p_ret.add_argument("--input-file", default="", help="Draft/text file containing candidate references.")
-    p_ret.add_argument("--text", default="", help="Inline text/DOI containing candidate references.")
-    p_ret.add_argument("--offline", action="store_true", help="Skip live CrossRef/OpenAlex/Unpaywall network lookups.")
-    p_ret.add_argument("--email", default="", help="Optional contact email for Unpaywall polite pool.")
-
-    p_dr = sub.add_parser("deep-research", help="Selective 3-tier Gemini Deep Research router.")
-    p_dr.add_argument("--course-dir", required=True, help="Path to course workspace.")
-    p_dr.add_argument("--topic", required=True, help="Discovery topic.")
-    p_dr.add_argument("--tier", default="tier_1_consumer", choices=list(DEEP_RESEARCH_TIERS))
-    p_dr.add_argument("--confirm-paid-api", action="store_true", help="Required to execute paid tier_2_api HTTP calls.")
-    p_dr.add_argument("--poll-timeout", type=int, default=180, help="Interactions polling timeout in seconds.")
-
     p_cfg = sub.add_parser("config", help="Inspect or update workflow_mode and storage_mode.")
     p_cfg.add_argument("--course-dir", required=True, help="Path to course workspace.")
     p_cfg.add_argument("--workflow-mode", default="", choices=VALID_WORKFLOW_MODES, help="Workflow mode.")
@@ -4448,7 +4202,6 @@ def main(argv: list[str] | None = None) -> int:
         "screen-toc": cmd_screen_toc,
         "sync-plan": cmd_sync_plan,
         "mark-synced": cmd_mark_synced,
-        "notion-plan": cmd_notion_plan,
         "drive-upload": cmd_drive_upload,
         "report": cmd_report,
         "bundle-nlm": cmd_bundle_nlm,
@@ -4461,8 +4214,6 @@ def main(argv: list[str] | None = None) -> int:
         "sources": cmd_sources,
         "instructions": cmd_instructions,
         "studio": cmd_studio,
-        "retrieve-plan": cmd_retrieve_plan,
-        "deep-research": cmd_deep_research,
         "config": cmd_config,
         "anki": cmd_anki,
         "sync": cmd_sync,

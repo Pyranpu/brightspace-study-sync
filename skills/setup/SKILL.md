@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Guided setup and live connection check for your study workspace; checks NotebookLM, Google Drive, Zotero, Notion, companion plugins, Claude MCP configs, and Style Reference.
+description: Guided setup and live connection check for your study workspace; checks NotebookLM, Google Drive, companion plugins, Claude MCP configs, and default starter style.
 argument_hint: "[optional checks]"
 allowed_tools: Bash, Read
 ---
@@ -23,16 +23,12 @@ Run all six checks silently before writing a single word to the user:
 
 1. **Runtime platform:** Detect whether the active session is running **Gemini on a Google plan** (Antigravity Gemini tools, `notebooklm` MCP, `list_plugin_accounts`, Gemini system context) or **Claude** (`CLAUDE.md` / Claude Code environment). Never ask "Are you using Gemini on a Google plan, or are you running on Claude?" as a survey question.
 2. **NotebookLM connection:** Call `notebooklm` MCP `server_health` to check whether the server is reachable and `authenticated` is `true`. If `authenticated` is `true`, also call `notebook_list` to confirm live access. Never ask the user to tell you to check NotebookLM.
-3. **Gemini web bridge readiness:**
-   - Check whether the `browser` subagent is available in this Antigravity session (or whether the session is running in Claude Code local-packager fallback mode).
-   - Run `python "<plugin>/scripts/gemini_refine.py" state --workspace "<active_workspace>"` (or inspect `sync.gemini_web` in `course_config.json` / `.brightspace-sync/gemini_state.json`) to see whether a Gemini thread URL is already pinned or `sign_in_needed` is set.
-4. **Companion plugins (`usage-monitor`, `agy-fast`, and `ponytail`):** Check whether `~/.gemini/config/plugins/usage-monitor`, `~/.gemini/config/plugins/agy-fast`, and `~/.gemini/config/plugins/ponytail` exist on disk. Also inspect the active workspace scope (`course_folder`, `main_plugin_repo`, or `out_of_folder`).
-5. **Notion plugin availability:** Check whether `~/.gemini/config/plugins/notion` exists or whether `notion-search` / `notion-create-pages` tools are available in the session.
-6. **Google Drive, saved profile, and Style Reference:**
+3. **Companion plugins (`usage-monitor`, `agy-fast`, and `ponytail`):** Check whether `~/.gemini/config/plugins/usage-monitor`, `~/.gemini/config/plugins/agy-fast`, and `~/.gemini/config/plugins/ponytail` exist on disk. Also inspect the active workspace scope (`course_folder`, `main_plugin_repo`, or `out_of_folder`).
+4. **Google Drive, saved profile, and default starter style:**
    - On Antigravity, call `list_plugin_accounts` to check if `gdrive` is signed in (skip `list_plugin_accounts` on Claude Code and check `~/.claude.json` / `./.mcp.json` instead).
    - Run `python "<plugin>/scripts/course_sync.py" profile-show` (using the platform path above) to inspect `courses_root`, `study_style`, `default_google_drive_enabled`, `drive_folder_id`, `drive_folder_name`, `default_notebooklm_enabled`, and `default_lock_mode`.
    - Check the active workspace or `courses_root` for any existing `course_config.json` with a linked `root_folder_id` / `drive_folder_id` or `drive_folder_name`.
-   - Check for any existing Style Card (`style-guides/*.md` in the course workspace or `~/.gemini/config/plugins/match-my-writing-style`), and confirm `skills/build-course-style/references/default-starter-style.md` is ready as the built-in fallback.
+   - Confirm `templates/default-starter-style.md` is ready as the built-in starter style fallback.
 
 ## Step B: Crisp Live Status Snapshot & Minimal Menu
 
@@ -49,11 +45,11 @@ Present a warm, readable, minimal menu-first response built from the real Step A
    - **Create a NotebookLM notebook (2 ways):** **Automatic** via `/setupfull course` when NotebookLM is signed in, or **Manual**: open `notebooklm.google.com` -> click **+ New notebook** -> copy the browser URL -> open **Study Panel -> Settings** -> paste it into **NotebookLM URL** -> click **Save**.
    - **What is Configure Chat?** It tells NotebookLM how to answer and keeps your course rules out of Sources so citation chips stay clean.
 3. **Brief Connection Notes (Only What Needs Attention):**
-   - Summarize only the items from Step A that actually need action (`NotebookLM`, `Google Drive`, `Style Reference`, or optional `Notion Master Semester Hub`), reminding the student that local course import works immediately even before connecting cloud tools.
+   - Summarize only the items from Step A that actually need action (`NotebookLM` or `Google Drive`), reminding the student that local course import works immediately even before connecting cloud tools.
    - Only share technical details (such as `notebooklm-mcp-cli`, `54yyyu/zotero-mcp`, `~/.claude.json` / `./.mcp.json` paths, companion plugin GitHub links for `usage-monitor`, `agy-fast`, or `ponytail`, or local `<COURSE_CODE>/` folder paths) when the user explicitly asks for them, runs `/setupfull`, or is on Claude Code.
 4. **Quota & Context Tip (2 short lines max, tailored to the detected runtime):**
    - **If Gemini on a Google plan is detected:** NotebookLM handles heavy course reading on its own quota while Antigravity manages your workspace; start a **new chat** or run `/compact` when context fills up.
-   - **If Claude is detected:** Claude handles local course workspaces and study outputs; `/gemini-refine` packages feedback locally for Gemini web, and starting a fresh chat or running `/compact` keeps sessions lean.
+   - **If Claude is detected:** Claude handles local course workspaces, the Standalone Browser Study Panel (`127.0.0.1:9495`), and Chrome Brightspace Bridge; starting a fresh chat or running `/compact` keeps sessions lean.
 5. **What to do next (Always End With Copy-Ready Commands):**
    Show these exact commands and tell the student to paste the one they want as the first line of a new chat message:
    - `/features` (quick tour of everything this plugin can do)
@@ -82,10 +78,8 @@ Only guide the user through what they picked or what still needs attention from 
 4. **Local course folder (optional dedicated folder):**
    - Start straight from `~/Downloads` (default, zero upfront folder setup). Tell the user they can optionally create a dedicated `Brightspace-Courses` folder at any custom path or drive only if they want one, and save that preference via `course_sync.py profile-init --root "<CUSTOM_PATH>"`.
    - Briefly explain the two-layer setup: Google Drive holds their synced cloud library across all courses (when enabled), while each synced course gets its own small local `<COURSE_CODE>/` folder that can optionally be opened as its own Antigravity project (**Create New Project -> Add Folder**) so **Study Sources**, `manifest.json`, `course_config.json`, and `AGENTS.md` stay isolated per course.
-5. **Optional Master Notion Semester Hub & Personal Style Reference:**
-   Once their first course or cloud connectors are sorted, guide them through optional pieces cleanly:
-   - Ask if they would like to connect or turn on `/notion-hub` (`antigravity-plugins-partners/plugin/notion`) to build one Master Semester Hub across all courses while NotebookLM holds their active course readings.
-   - Invite them to drop in a past assignment, rubric, or slide deck for `/build-course-style`, or let them know they can jump straight in using the built-in starter style backed by the 5-area Anti-AI Reference Pack.
+5. **Starter Style Note:**
+   Let the student know that built-in formatting uses `templates/default-starter-style.md` automatically (or any custom `style-guides/*.md` they place in a course folder).
 6. **If everything is already `Ready`:**
    Confirm everything is connected and ready, remind them to open each course's `<COURSE_CODE>/` folder as its own Antigravity project (**Create New Project -> Add Folder**) so **Study Sources** stays isolated, and ask which course they want to sync first (or whether they want to update a saved preference such as `drive_folder_name`, `courses_root`, or `study_style`).
 7. **Optional Display Style Choice (Quick 1-Line Preference):**

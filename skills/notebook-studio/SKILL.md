@@ -12,7 +12,7 @@ Use this skill when generating flashcards, quizzes, mind maps, or multimedia stu
 
 ## Guardrails
 
-- **Optional Style Customization (Never Blocks Quick Study):** If the student already has a custom Style Card (`<course_dir>/style-guides/*.md` or personal style plugin), apply it automatically. If not, proceed immediately with `skills/build-course-style/references/default-starter-style.md` (backed by the 5-area Anti-AI Reference Pack) and simply mention `/build-course-style` as an optional later upgrade if they want outputs tailored to a past report or rubric.
+- **Starter Style Formatting (Never Blocks Quick Study):** If the student already has a custom Style Card (`<course_dir>/style-guides/*.md`), apply it automatically. Otherwise, proceed immediately with `templates/default-starter-style.md` (backed by the 5-area Anti-AI Reference Pack).
 - **NotebookLM-First Flashcards:** Prefer `generate_study_aid` (`kind: "flashcards"`) here over local Anki generation unless NotebookLM sync is failing, the student is on Claude, or they specifically request an Anki CSV.
 
 ## Step 1: Check & Cache Live NotebookLM Quota
@@ -34,7 +34,7 @@ Use this skill when generating flashcards, quizzes, mind maps, or multimedia stu
 
 ## Step 2: Route to the Right Generator (All Optional Fields)
 
-Apply formatting rules from `<course_dir>/style-guides/*.md` (when present) or `skills/build-course-style/references/default-starter-style.md` inside `focus` and `custom_instructions` for Studio flashcards, slides, reports, and data tables.
+Apply formatting rules from `<course_dir>/style-guides/*.md` (when present) or `templates/default-starter-style.md` inside `focus` and `custom_instructions` for Studio flashcards, slides, reports, and data tables.
 
 - **RPC Fast Study Aids (`generate_study_aid`):**
   - `kind`: `"flashcards"` or `"quiz"`
@@ -56,4 +56,3 @@ Tell the student clearly where to find their output (`<course_dir>/notes/study-s
 - **Generate another format:** Paste `/notebook-studio quiz`, `/notebook-studio mind_map`, or `/notebook-studio report`.
 - **Build a printable Cheat Sheet or Anki CSV locally:** Paste `/study-sets`.
 - **View or toggle active sources:** Ask `"Open the Study Sources panel"` or visit `http://127.0.0.1:9495`.
-- **Optional personal voice/formatting:** Paste `/build-course-style` with a sample report or rubric.

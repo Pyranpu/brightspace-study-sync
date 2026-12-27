@@ -49,10 +49,6 @@
           {
             "type": "command",
             "command": "python -X utf8 scripts/claude_hooks.py stop"
-          },
-          {
-            "type": "command",
-            "command": "python -X utf8 scripts/methodology_log.py"
           }
         ]
       }

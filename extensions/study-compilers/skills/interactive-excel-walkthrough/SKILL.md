@@ -10,7 +10,7 @@ allowed_tools: Bash, Read, Write, Edit
 
 Design learnable, self-guided Excel walkthrough workbooks (`.xlsx`) that teach engineering and quantitative models step by step across Microsoft Excel and LibreOffice Calc.
 
-Check for an active course Style Card (`<course_dir>/style-guides/*.md`) first, or fall back to `skills/build-course-style/references/default-starter-style.md` for base spreadsheet restraint: native gridlines ON, plain `#000000` black text, zero prose note/source columns inside calculation tables, and zero em dashes or en dashes.
+Check for an active course Style Card (`<course_dir>/style-guides/*.md`) first, or fall back to `templates/default-starter-style.md` for base spreadsheet restraint: native gridlines ON, plain `#000000` black text, zero prose note/source columns inside calculation tables, and zero em dashes or en dashes.
 
 ## 1. Matching Before-and-After Pair
 
@@ -70,5 +70,4 @@ Keep high-level orientation strictly separated from cell-level formula steps:
 Tell the student where both matching workbooks (`Unfilled` and `Solved`) were saved (`<course_dir>/notes/study-sets/` or their chosen deliverables folder) and remind them: open the `Unfilled` file first, turn on iterative calculation in Excel or LibreOffice Calc (listed on `0_START_HERE`), and press `F9` (`Ctrl+Shift+F9` in Calc) to step through the solver. Offer these copy-ready commands to paste as the first line of a new chat message:
 - **Pair this spreadsheet with a Cheat Sheet or practice drill:** Paste `/study-sets`.
 - **Generate flashcards or a quiz on NotebookLM's quota:** Paste `/notebook-studio flashcards`.
-- **Customize spreadsheet styling to a sample workbook (optional):** Paste `/build-course-style`.
 - **See all plugin features:** Paste `/features`.

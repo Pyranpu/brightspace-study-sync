@@ -101,4 +101,4 @@ Tell the student to paste the command they want as the first line of a new chat 
 - **Make flashcards, quizzes, or mind maps (NotebookLM quota):** Paste `/notebook-studio flashcards` (or `/notebook-studio quiz`).
 - **Make local Cheat Sheets or practice drills:** Paste `/study-sets`.
 - **Inspect or toggle individual files:** Ask `"Open the Study Sources panel"` or visit `http://127.0.0.1:9495`.
-- **Need to keep studying while AGY usage resets?** Use NotebookLM directly or paste `/gemini-refine` to continue in Gemini Web.
+- **Need to keep studying while AGY usage resets?** Use NotebookLM directly on its separate quota or Gemini Web with optional FxckMcp.

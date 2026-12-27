@@ -12,12 +12,12 @@
 
 Turn messy Brightspace courses into exam-ready cheat sheets, flashcards, and source-checked NotebookLM study hubs.
 
-[![Release v0.8.0](https://img.shields.io/badge/RELEASE-V0.8.0-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
+[![Release v0.8.2](https://img.shields.io/badge/RELEASE-V0.8.2-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
 [![License: MIT](https://img.shields.io/badge/LICENSE-MIT-64748b?style=for-the-badge)](LICENSE)
 [![Platform: Windows | macOS | Linux](https://img.shields.io/badge/PLATFORM-WINDOWS%20%7C%20MACOS%20%7C%20LINUX-2563eb?style=for-the-badge)](docs/SETUP_GUIDE.md)
 [![Cost: Free & Open Source](https://img.shields.io/badge/COST-FREE%20%26%20OPEN%20SOURCE-0f172a?style=for-the-badge)](LICENSE)
 
-**[Setup Guide](docs/SETUP_GUIDE.md)** | **[Try the Live Demo](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[User Guide](docs/USER_GUIDE.md)** | **[Chrome Bridge](extensions/chrome-brightspace-bridge/README.md)** | **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md)** | **[Download Latest (v0.8.0)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Claude Code Guide](extensions/claude-code/CLAUDE.md)** | **[Android Edition](https://github.com/Pyranpu/brightspace-study-sync-android)**
+**[Setup Guide](docs/SETUP_GUIDE.md)** | **[Try the Live Demo](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[User Guide](docs/USER_GUIDE.md)** | **[Chrome Bridge](extensions/chrome-brightspace-bridge/README.md)** | **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md)** | **[Download Latest (v0.8.2)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Claude Code & Desktop Guide](extensions/claude-code/CLAUDE.md)** | **[Android Edition](https://github.com/Pyranpu/brightspace-study-sync-android)**
 
 <br />
 
@@ -46,7 +46,7 @@ Tested across Canadian Brightspace campuses including uOttawa, Carleton, Waterlo
 
 I built this for my own engineering and graduate courses because every semester started the same way: downloading a massive Brightspace export, sorting through dozens of duplicate slides and broken quiz links, and fighting AI chat windows that guessed page numbers or invented references. I wanted one place where my course files stayed organized, my study notes pointed back to real pages in my professor's slides, and my daily studying could stay on free tools like NotebookLM and Gemini Web instead of burning through paid limits.
 
-In practice, it cut my start-of-term setup down to a minute, let me pack full 2-page exam cheat sheets by tagging what was already on the official formula sheet (`(FS Pg. X)`) versus what I actually had to memorize (`[MEM]`), turned dense engineering spreadsheets into step-by-step Excel walkthroughs, and kept my graduate literature reviews locked to verified full-text PDFs and live Zotero citations.
+In practice, it cut my start-of-term setup down to a minute, let me pack full 2-page exam cheat sheets by tagging what was already on the official formula sheet (`(FS Pg. X)`) versus what I actually had to memorize (`[MEM]`), and turned dense engineering spreadsheets into step-by-step Excel walkthroughs.
 
 ---
 
@@ -118,23 +118,23 @@ Run any command below by pasting it as the first line of a new chat message insi
 
 When you hit Antigravity's free usage limit mid-exam week, you do not have to stop studying or copy-paste everything by hand:
 
-1. **Before quota runs out (AGY):** Save your current notes or run `/gemini-refine` to stage your next step.
+1. **Before quota runs out (AGY):** Save your current notes locally before switching sessions.
 2. **While quota resets (Gemini Web + FxckMcp):** With the optional **[FxckMcp Local Bridge](docs/FXCKMCP_BRIDGE.md)** running, Gemini Web reads and edits your **exact same local study files** just like AGY, spending **zero Antigravity quota**. Keep studying in NotebookLM too (separate free quota pool).
 3. **Once quota refreshes (Back to AGY):** Open Antigravity again and pick up right where Gemini Web left off (no re-uploading, no lost progress). See the 3-step loop in **[User Guide Section 4](docs/USER_GUIDE.md#4-daily-send-to-antigravity-workflow)**.
 
 <details>
-<summary>Other Install Options (Windows Command Prompt, Pinned v0.8.0 Update, Claude Code & Styling)</summary>
+<summary>Other Install Options (Windows Command Prompt, Pinned v0.8.2 Update, Claude Code & Styling)</summary>
 
 - **Windows Command Prompt (`cmd.exe`):**
   ```cmd
   powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex"
   ```
 - **Standalone autostart / background controls:** Add `-InstallAutostart` / `--install-autostart` to launch silently on login, `-Open` / `--open` to open immediately, or run `python scripts/study_panel_mcp.py --serve --background` / `--stop`.
-- **Update / Reinstall (`v0.8.0` pinned):**
-  - Windows: `irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.8.0/install.ps1 | iex`
-  - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.8.0/install.sh | bash -s -- --ref v0.8.0`
-- **Claude Code (limited terminal adapter):** See the [Claude Code Guide](extensions/claude-code/CLAUDE.md).
-- **Optional companion plugins:** Run `/setupfull plugins` inside Antigravity to toggle on AnkiConnect, Zotero, NotebookLM MCP, Notion, `tokrim` (no-hook), or the 24/7 Local Bridge.
+- **Update / Reinstall (`v0.8.2` pinned):**
+  - Windows: `irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.8.2/install.ps1 | iex`
+  - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.8.2/install.sh | bash -s -- --ref v0.8.2`
+- **Claude Code & Claude Desktop (Standalone Panel + Chrome Bridge + local files):** See the [Claude Code & Desktop Guide](extensions/claude-code/CLAUDE.md).
+- **Optional companion plugins:** Run `/setupfull plugins` inside Antigravity to toggle on AnkiConnect, NotebookLM MCP, `tokrim` (no-hook), or the 24/7 Local Bridge.
 - **Custom CLI themes & mascots:** Uses neutral blue (`#1A73E8`) and `cat_compact` by default; see [Dual-Track Styling Defaults](docs/USER_GUIDE.md#7-dual-track-styling-defaults).
 
 </details>
@@ -164,9 +164,8 @@ Open the public read-only demo notebook to see how a synced, source-locked works
 | **Word Study Guide Compilation** | Drop `.md` study notes straight into the dashboard to compile cleanly named `.docx` study guides automatically (using your document heading or filename, with `python-docx` handled during setup). |
 | **Cheat-Learn Active Practice** | Pairs your synced lecture PDFs with Google Drive's Ask Gemini side panel so you solve novel practice problems using only your cheat sheet, then patch weak spots. |
 | **Anki Flashcards & Image Occlusion** | Turns lecture slides, anatomical diagrams, and key definitions into ready-to-review Anki decks with image occlusion support. |
-| **Research & Zotero Pipeline** | Tracks primary and secondary literature, runs automatic OpenAlex/Unpaywall lookups (with optional university library or publisher adapters in local `extensions.json`), keeps Zotero citations intact, and blocks unverified references. |
 | **Interactive Excel Walkthroughs** | Builds step-by-step engineering calculation sheets with live recalculation checks and clear visual cues for learning multi-stage problems. |
-| **Academic Integrity Built In** | Enforces three study strictness levels in the Study Panel and automatically logs AI usage and design decisions to keep your coursework transparent. |
+| **Academic Integrity Built In** | Enforces three study strictness levels in the Study Panel so coursework stays locked to verified primary sources. |
 
 ---
 
@@ -255,14 +254,15 @@ flowchart LR
 </details>
 
 <details>
-<summary>Claude Code Mode (Limited Terminal Only)</summary>
+<summary>Claude Code & Desktop Mode (Standalone Panel + Chrome Bridge + Local Files)</summary>
 
 ```mermaid
 flowchart LR
-    BS["Brightspace Course Download (.zip)"] --> CC["Claude Code Terminal + Safety Hooks"]
-    CC --> LOCAL["Local Course Folder (Sorted Sources)"]
-    CC --> CLI["Local CLI Outputs (Cheat Sheets, Anki, AI Log)"]
-    CC -.->|"Manual MCP Setup (Optional)"| MCP["NotebookLM / Google Drive / Zotero MCP"]
+    BS["Brightspace Course Download (.zip)"] --> DASH["Standalone Browser Study Panel (127.0.0.1:9495)"]
+    CHROME["Chrome Brightspace Bridge (MV3, Optional)"] --> DASH
+    DASH --> LOCAL["Local Course Folder (~/Downloads or Custom)"]
+    LOCAL --> CC["Claude Code / Claude Desktop + Safety Hooks"]
+    CC --> CLI["Local Outputs (Cheat Sheets, Study Guides, Anki)"]
 ```
 
 </details>
@@ -281,7 +281,6 @@ None of these add-ons are required to organize courses or study with NotebookLM.
 | **[24/7 Local Bridge (`FxckMcp`)](docs/FXCKMCP_BRIDGE.md)** | Lets standard Gemini Web chats read and organize a jailed local study/project folder directly alongside Google Drive. |
 | **[Terminal Output Trimmer (`tokrim` Fork)](https://github.com/Pyranpu/tokrim.git)** | Optional, no-hook tool that trims noisy terminal, test, and git output locally (saving 67% to 97% in Brightspace Study Sync benchmarks) so AI coding quotas last longer. |
 | **AnkiConnect & Onigiri** | Pushes verified flashcard decks and image occlusion cards straight into Desktop Anki without resetting your FSRS review history. |
-| **Zotero MCP & Notion Hub** | Connects your local Zotero library for strict citation checks and builds an optional relational Notion semester hub. |
 
 ---
 
@@ -302,5 +301,5 @@ None of these add-ons are required to organize courses or study with NotebookLM.
 - **[User Guide](docs/USER_GUIDE.md):** Complete 9-module reference, Ask Gemini Cheat-Learn playbook, daily Send-to-Antigravity workflow, Quota & Privacy Survival Box, and optional Two-Way Drive Sync.
 - **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md):** Connect standard Gemini Web chats directly to a jailed local PC course folder alongside Google Drive.
 - **[Optional Terminal Output Trimmer (`tokrim` Fork)](https://github.com/Pyranpu/tokrim.git):** Plain-English overview, live Brightspace Study Sync benchmark stats, and technical guide.
-- **[Claude Code Guide](extensions/claude-code/CLAUDE.md):** Quick overview of what works (and doesn't) with the limited Claude Code adapter, plus install commands.
+- **[Claude Code & Desktop Guide](extensions/claude-code/CLAUDE.md):** Standalone Browser Study Panel (`127.0.0.1:9495`), Chrome Brightspace Bridge MV3, direct local file access, and install commands.
 - **[Release Notes](CHANGELOG.md):** Full version history and release highlights across every version.

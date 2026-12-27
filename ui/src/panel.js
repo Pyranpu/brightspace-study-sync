@@ -24,12 +24,10 @@ import {
   driveFileUrl,
   driveFolderUrl,
   evaluateAf3TrustBar,
-  evaluateStyleMatch,
   extractCourseSemester,
   fileTypeBadge,
   formatExtensionTierLabel,
   formatPinContext,
-  formatStyleFindingPreview,
   humanizeSourceTitle,
   isEligiblePrimary,
   itemCategory,
@@ -193,8 +191,6 @@ const els = {
   appSyncHandoffBtn: $("app-sync-handoff-btn"),
   appDriveLibraryBtn: $("app-drive-library-btn"),
   appAnkiBtn: $("app-anki-btn"),
-  appScopusZoteroBtn: $("app-scopus-zotero-btn"),
-  appAiDisclosureBtn: $("app-ai-disclosure-btn"),
   launcherActionPreview: $("launcher-action-preview"),
   launcherPreviewTitle: $("launcher-preview-title"),
   launcherPreviewText: $("launcher-preview-text"),
@@ -212,13 +208,6 @@ const els = {
   af3ThresholdSlider: $("af3-threshold-slider"),
   af3ThresholdValue: $("af3-threshold-value"),
   af3TrustReadout: $("af3-trust-readout"),
-  styleMatchBar: $("style-match-bar"),
-  styleScoreBadge: $("style-score-badge"),
-  styleMatchReadout: $("style-match-readout"),
-  styleFindingsDetails: $("style-findings-details"),
-  styleFindingsSummary: $("style-findings-summary"),
-  styleFindingsList: $("style-findings-list"),
-  copyStyleFixBtn: $("copy-style-fix-btn"),
   extensionBridgeRow: $("extension-bridge-row"),
   extensionBridgeStatus: $("extension-bridge-status"),
   extensionBridgeHint: $("extension-bridge-hint"),
@@ -266,7 +255,6 @@ const dismissedNlmBanners = new Set();
 let activeViewer = { relPath: "", rawContent: "" };
 let activeView = "sources";
 let selectedSemester = "All";
-let lastStyleFixPrompt = "";
 let sourcesSubView = "library";
 let driveLibraryOpen = true;
 let sourceViewMode = "local";
@@ -1341,69 +1329,6 @@ function renderAf3TrustBar() {
   }
 }
 
-function renderStyleMatchBar(report = null) {
-  if (!els.styleMatchBar) return;
-  const data = report || currentState?.last_style_report || null;
-  if (!data || typeof data.style_score !== "number") {
-    lastStyleFixPrompt = "";
-    if (els.styleScoreBadge) {
-      els.styleScoreBadge.textContent = currentState?.voice_card?.active ? "Voice Card" : "Ready";
-      els.styleScoreBadge.className = "sync-tag ok";
-    }
-    if (els.styleMatchReadout) {
-      const vcNote = currentState?.voice_card?.active
-        ? `Active voice card (${currentState.voice_card.scope}). Drop a .md or .tex file to check style.`
-        : "Drop a .md or .tex file to run transparent style checks.";
-      els.styleMatchReadout.textContent = vcNote;
-    }
-    if (els.styleFindingsDetails) els.styleFindingsDetails.classList.add("hidden");
-    if (els.styleFindingsList) els.styleFindingsList.replaceChildren();
-    if (els.copyStyleFixBtn) els.copyStyleFixBtn.classList.add("hidden");
-    return;
-  }
-  const findingsCount = Number(data.style_findings_count ?? data.findings_count ?? (data.style_findings?.length || 0));
-  const res = evaluateStyleMatch(data.style_score, findingsCount);
-  if (els.styleScoreBadge) {
-    els.styleScoreBadge.textContent = `${res.score}%`;
-    els.styleScoreBadge.className = `sync-tag ${res.status}`;
-  }
-  if (els.styleMatchReadout) {
-    const scopeTag = data.voice_card_active ? `Voice Card (${data.voice_card_scope || "custom"})` : "Default Style";
-    els.styleMatchReadout.textContent = `${res.label} | ${scopeTag}`;
-  }
-  const previewItems = formatStyleFindingPreview(data.style_findings || data.findings || [], 6);
-  if (els.styleFindingsDetails && els.styleFindingsList) {
-    els.styleFindingsList.replaceChildren();
-    if (previewItems.length > 0) {
-      if (els.styleFindingsSummary) {
-        const suffix = findingsCount > previewItems.length ? ` (showing ${previewItems.length} of ${findingsCount})` : "";
-        els.styleFindingsSummary.textContent = `View flagged lines${suffix}`;
-      }
-      for (const item of previewItems) {
-        const li = document.createElement("li");
-        const head = document.createElement("span");
-        head.textContent = `[${item.loc}] ${item.rule}: ${item.suggestion}`;
-        li.appendChild(head);
-        if (item.quote) {
-          const q = document.createElement("span");
-          q.className = "style-finding-quote";
-          q.textContent = `"${item.quote}"`;
-          li.appendChild(q);
-        }
-        els.styleFindingsList.appendChild(li);
-      }
-      els.styleFindingsDetails.classList.remove("hidden");
-    } else {
-      els.styleFindingsDetails.classList.add("hidden");
-      els.styleFindingsDetails.removeAttribute("open");
-    }
-  }
-  lastStyleFixPrompt = String(data.style_fix_prompt || "").trim();
-  if (els.copyStyleFixBtn) {
-    els.copyStyleFixBtn.classList.toggle("hidden", !lastStyleFixPrompt);
-  }
-}
-
 function renderExtensionBridge(state) {
   const bridge = state?.extension_bridge;
   if (!els.extensionBridgeRow) return;
@@ -2270,17 +2195,12 @@ async function handleCompileFile(file) {
       const outPath = result.output_path || name;
       if (currentState) {
         currentState.last_af3_score = score;
-        if (typeof result.style_score === "number") {
-          currentState.last_style_report = result;
-        }
       }
       renderAf3TrustBar();
-      renderStyleMatchBar(result);
-      const stylePart = typeof result.style_score === "number" ? ` | Style: ${result.style_score}%` : "";
       if (els.compileDropStatus) {
-        els.compileDropStatus.textContent = `AF-3: ${score}%${stylePart} (${result.status || "verified"}) -> ${outPath}`;
+        els.compileDropStatus.textContent = `AF-3: ${score}% (${result.status || "verified"}) -> ${outPath}`;
       }
-      showNotice(`Compiled ${name} (AF-3: ${score}%${stylePart}).`);
+      showNotice(`Compiled ${name} (AF-3: ${score}%).`);
     }
     return;
   }
@@ -2490,16 +2410,7 @@ if (els.copyNeonPacketBtn) {
       `Cheat Sheet Mode: ${els.studioCheatSheetMode?.value || "default"}`,
       `AF-3 Threshold: ${els.af3ThresholdSlider?.value || DEFAULT_AF3_THRESHOLD || 80}%`,
     ];
-    if (currentState.voice_card?.summary) {
-      lines.push(`Voice Card (${currentState.voice_card.scope || "default"}): ${currentState.voice_card.summary}`);
-    }
     copyTextWithNotice(lines.join("\n"), "Copied Context Packet.", "Unable to copy Context Packet.");
-  });
-}
-if (els.copyStyleFixBtn) {
-  els.copyStyleFixBtn.addEventListener("click", () => {
-    if (!lastStyleFixPrompt) return;
-    copyTextWithNotice(lastStyleFixPrompt, "Copied Style-Fix prompt.", "Unable to copy Style-Fix prompt.");
   });
 }
 function showLauncherActionPreview(title, prompt, okNotice) {
@@ -2613,28 +2524,6 @@ if (els.appAnkiBtn) {
       "Anki & Image Occlusion",
       `Generate Anki deck and Image Occlusion cards for ${code} at "${dir}" from active primary sources.`,
       "Queued Anki & Image Occlusion.",
-    );
-  });
-}
-if (els.appScopusZoteroBtn) {
-  els.appScopusZoteroBtn.addEventListener("click", () => {
-    const code = currentState?.config?.course_code || "course";
-    const dir = currentState?.course_dir || "";
-    showLauncherActionPreview(
-      "Scopus Paper Finder & Zotero",
-      `Run Scopus Paper Finder and Zotero sync for ${code} at "${dir}".`,
-      "Launched Scopus Paper Finder & Zotero.",
-    );
-  });
-}
-if (els.appAiDisclosureBtn) {
-  els.appAiDisclosureBtn.addEventListener("click", () => {
-    const code = currentState?.config?.course_code || "course";
-    const dir = currentState?.course_dir || "";
-    showLauncherActionPreview(
-      "AI Disclosure Log",
-      `Open or update the AI Disclosure Log for ${code} at "${dir}".`,
-      "Queued AI Disclosure Log.",
     );
   });
 }
@@ -3030,5 +2919,4 @@ async function init() {
 
 initPresetsAndModes();
 renderAf3TrustBar();
-renderStyleMatchBar();
 init();

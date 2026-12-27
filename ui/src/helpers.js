@@ -431,29 +431,6 @@ export function evaluateAf3TrustBar(scorePct, thresholdPct = DEFAULT_AF3_THRESHO
   return { score, threshold, passed, status, label };
 }
 
-export function evaluateStyleMatch(scorePct, findingCount = 0) {
-  const rawScore =
-    scorePct !== null && scorePct !== "" && Number.isFinite(Number(scorePct))
-      ? Number(scorePct)
-      : 100;
-  const rawFindings =
-    findingCount !== null && findingCount !== "" && Number.isFinite(Number(findingCount))
-      ? Math.max(0, Math.floor(Number(findingCount)))
-      : 0;
-
-  const score = Math.max(0, Math.min(100, Math.round(rawScore)));
-  const status = score >= 85 ? "ok" : score >= 65 ? "warn" : "danger";
-  const issueWord = rawFindings === 1 ? "flag" : "flags";
-  const label =
-    status === "ok"
-      ? `Clean Style (${score}%, ${rawFindings} ${issueWord})`
-      : status === "warn"
-        ? `Style Alert (${score}%, ${rawFindings} ${issueWord})`
-        : `Style Review Needed (${score}%, ${rawFindings} ${issueWord})`;
-
-  return { score, findings: rawFindings, status, label };
-}
-
 export const TUTORIAL_STEPS = [
   {
     step: 1,
@@ -779,19 +756,6 @@ export function collectEnabledExtensionCards(extensions, slot = null) {
     }
   }
   return out;
-}
-
-export function formatStyleFindingPreview(findings, limit = 6) {
-  if (!Array.isArray(findings) || !findings.length) return [];
-  const maxItems = Math.max(1, Math.min(25, Number(limit) || 6));
-  return findings.slice(0, maxItems).map((item) => {
-    const lineNum = Number(item?.line || 0);
-    const loc = lineNum > 0 ? `L${lineNum}` : "Doc";
-    const rule = String(item?.rule || "style_flag").trim();
-    const suggestion = String(item?.suggestion || "").trim();
-    const quote = String(item?.quote || "").trim().slice(0, 120);
-    return { loc, rule, suggestion, quote };
-  });
 }
 
 export function shouldShowNotebookLmSetupBanner(state, dismissed = false) {

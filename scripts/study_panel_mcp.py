@@ -65,46 +65,13 @@ from workspace_detect import (  # noqa: E402
     detect_companion_plugins,
     detect_workspace_scope,
 )
-try:
-    from gemini_refine import (  # noqa: E402
-        VALID_SESSION_MODES,
-        default_gemini_state,
-        list_refinement_history,
-        load_gemini_state,
-        normalize_bare_triggers,
-        save_gemini_state,
-    )
-    _HAS_GEMINI_REFINE = True
-except ImportError:
-    _HAS_GEMINI_REFINE = False
-    VALID_SESSION_MODES = {"continue", "new"}
-
-    def default_gemini_state(ponytail_installed: bool | None = None) -> dict[str, Any]:
-        return {"status": "idle", "session_mode": "continue", "thread_url": "", "default_triggers": [], "last_prompt": "", "status_message": ""}
-
-    def list_refinement_history(target_dir: Path, limit: int = 5) -> list[dict[str, Any]]:
-        return []
-
-    def load_gemini_state(target_dir: Path, ponytail_installed: bool | None = None) -> dict[str, Any]:
-        return default_gemini_state(ponytail_installed=ponytail_installed)
-
-    def normalize_bare_triggers(triggers: list[str]) -> list[str]:
-        return list(triggers)
-
-    def save_gemini_state(target_dir: Path, updates: dict[str, Any]) -> dict[str, Any]:
-        return updates
-
-try:
-    import style_linter  # noqa: E402
-except ImportError:
-    style_linter = None  # type: ignore[assignment]
 import extension_registry  # noqa: E402
 import ui_style  # noqa: E402
 
 APP_RESOURCE_URI = "ui://brightspace-study-sync/panel.html"
 PANEL_HTML_PATH = SCRIPTS_DIR.parent / "ui" / "dist" / "panel.html"
 VALID_LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
-def _load_plugin_version(default: str = "0.8.1") -> str:
+def _load_plugin_version(default: str = "0.8.2") -> str:
     manifest_path = SCRIPTS_DIR.parent / "plugin.json"
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -438,28 +405,6 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "properties": {
                 "course_dir": {"type": "string"},
                 "rel_path": {"type": "string"},
-            },
-        },
-        "_meta": {"ui": {"visibility": ["app"]}},
-    },
-    {
-        "name": "app_set_gemini_prefs",
-        "description": "Update Gemini web bridge preferences, thread URL, or clear the preview prompt.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "course_dir": {"type": "string"},
-                "workspace_dir": {"type": "string"},
-                "session_mode": {
-                    "type": "string",
-                    "enum": sorted(VALID_SESSION_MODES),
-                },
-                "thread_url": {"type": "string"},
-                "default_triggers": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                },
-                "clear_prompt": {"type": "boolean"},
             },
         },
         "_meta": {"ui": {"visibility": ["app"]}},
@@ -1057,12 +1002,6 @@ def build_state(
         Path(workspace_dir).expanduser() if workspace_dir else None
     )
 
-    use_repo_gemini = (
-        workspace_scope.get("scope") == "main_plugin_repo"
-        and workspace_scope.get("root_dir")
-        and (workspace_dir is not None or requested is None)
-    )
-
     if requested is not None:
         if not (requested / "course_config.json").is_file():
             raise FileNotFoundError(f"course_config.json not found in {requested}")
@@ -1078,17 +1017,6 @@ def build_state(
         selected = discovered_by_resolved.get(resolved_last, Path(courses[0]["course_dir"]))
     else:
         resolved_style = ui_style.load_style(workspace_dir=workspace_dir)
-        if use_repo_gemini:
-            repo_dir = Path(workspace_scope["root_dir"])
-            gemini_state = load_gemini_state(repo_dir, ponytail_installed=companions["ponytail"])
-            if not companions["ponytail"]:
-                gemini_state["default_triggers"] = [
-                    tok for tok in gemini_state.get("default_triggers", []) if tok != "/ponytail-review"
-                ]
-            gemini_history = list_refinement_history(repo_dir, limit=5)
-        else:
-            gemini_state = default_gemini_state(ponytail_installed=companions["ponytail"])
-            gemini_history = []
         return {
             "courses_root": str(root),
             "courses": [],
@@ -1104,8 +1032,6 @@ def build_state(
             "local_bridge": local_bridge,
             "extension_bridge": _extension_bridge_meta(),
             "workspace_scope": workspace_scope,
-            "gemini": gemini_state,
-            "gemini_history": gemini_history,
             "style": {
                 "preset": resolved_style["preset"],
                 "density": resolved_style["density"],
@@ -1120,17 +1046,6 @@ def build_state(
     config = migrate_strictness_config(raw_config)
     lock_status = compute_lock_status(selected)
     inst_bundle = build_custom_instructions_bundle(selected)
-    gemini_dir = Path(workspace_scope["root_dir"]) if use_repo_gemini else selected
-    if workspace_scope.get("scope") == "out_of_folder" and requested is None:
-        gemini_state = default_gemini_state(ponytail_installed=companions["ponytail"])
-        gemini_history = []
-    else:
-        gemini_state = load_gemini_state(gemini_dir, ponytail_installed=companions["ponytail"])
-        if not companions["ponytail"]:
-            gemini_state["default_triggers"] = [
-                tok for tok in gemini_state.get("default_triggers", []) if tok != "/ponytail-review"
-            ]
-        gemini_history = list_refinement_history(gemini_dir, limit=5)
 
     manifest_view = copy.deepcopy(manifest)
     for it in manifest_view.get("items", {}).values():
@@ -1168,18 +1083,11 @@ def build_state(
         "local_bridge": local_bridge,
         "extension_bridge": _extension_bridge_meta(),
         "workspace_scope": workspace_scope,
-        "gemini": gemini_state,
-        "gemini_history": gemini_history,
         "style": {
             "preset": resolved_style["preset"],
             "density": resolved_style["density"],
             "panel": _panel_style_payload(resolved_style),
         },
-        "voice_card": (
-            style_linter.voice_card_summary(course_dir=selected)
-            if style_linter is not None
-            else {"active": False, "scope": "default", "summary": "Style linter extension disabled", "custom_banned_count": 0}
-        ),
         "extensions": _compact_extensions_list(selected),
     }
 
@@ -1587,49 +1495,6 @@ def _tool_app_read_studio_output(args: dict[str, Any]) -> dict[str, Any]:
         "content": content,
         "truncated": truncated,
     })
-
-
-def _tool_app_set_gemini_prefs(args: dict[str, Any]) -> dict[str, Any]:
-    course_dir = args.get("course_dir")
-    workspace_dir = args.get("workspace_dir")
-    target_raw = workspace_dir or course_dir
-    if not target_raw:
-        return _ok_result(build_state())
-    tdir = Path(target_raw).expanduser()
-    scope_info = detect_workspace_scope(tdir)
-    if scope_info.get("scope") == "out_of_folder" and not (tdir / "course_config.json").is_file():
-        return _ok_result(build_state(workspace_dir=str(tdir)))
-    save_dir = Path(scope_info["root_dir"]) if scope_info.get("root_dir") else tdir
-
-    current = load_gemini_state(save_dir)
-    updates: dict[str, Any] = {}
-
-    if args.get("session_mode") is not None:
-        mode = str(args["session_mode"]).strip()
-        if mode not in VALID_SESSION_MODES:
-            raise ValueError(f"Invalid session_mode: {mode!r}")
-        updates["session_mode"] = mode
-
-    if args.get("thread_url") is not None:
-        updates["thread_url"] = str(args["thread_url"]).strip()
-
-    if args.get("default_triggers") is not None:
-        raw_triggers = args["default_triggers"]
-        if not isinstance(raw_triggers, list):
-            raise ValueError("default_triggers must be an array of strings.")
-        updates["default_triggers"] = normalize_bare_triggers([str(t) for t in raw_triggers])
-
-    if args.get("clear_prompt"):
-        effective_url = updates.get("thread_url", current.get("thread_url", ""))
-        updates["last_prompt"] = ""
-        updates["status"] = "connected" if effective_url else "idle"
-        updates["status_message"] = ""
-
-    if updates:
-        save_gemini_state(save_dir, updates)
-    if workspace_dir:
-        return _ok_result(build_state(course_dir=course_dir, workspace_dir=str(save_dir)))
-    return _ok_result(build_state(str(save_dir)))
 
 
 _DRIVE_FILE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
@@ -2282,20 +2147,6 @@ def _tool_app_get_extension_pair_code(args: dict[str, Any]) -> dict[str, Any]:
     })
 
 
-def _lint_style_or_default(file_path: Path, course_dir: Path | None) -> dict[str, Any]:
-    if style_linter is not None:
-        return style_linter.lint_file(file_path, course_dir=course_dir)
-    return {
-        "style_score": 100,
-        "style_status": "ok",
-        "findings_count": 0,
-        "findings": [],
-        "voice_card_active": False,
-        "voice_card_scope": "default",
-        "style_fix_prompt": "",
-    }
-
-
 def _persist_uploaded_compile_file(
     file_path: Path,
     course_dir: Path | None,
@@ -2379,7 +2230,6 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
                 pass
         total_lines = max(1, skipped + flagged)
         af3_score = round(((total_lines - below) / total_lines) * 100) if flagged else 100
-        style_report = _lint_style_or_default(file_path, course_dir)
         return _ok_result({
             "ok": True,
             "file_type": "md",
@@ -2387,13 +2237,6 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
             "below_threshold_count": below,
             "output_path": str(out_docx),
             "status": "verified" if below == 0 else "review_needed",
-            "style_score": style_report["style_score"],
-            "style_status": style_report["style_status"],
-            "style_findings_count": style_report["findings_count"],
-            "style_findings": style_report["findings"][:12],
-            "voice_card_active": style_report["voice_card_active"],
-            "voice_card_scope": style_report["voice_card_scope"],
-            "style_fix_prompt": style_report["style_fix_prompt"],
         })
 
     if ext == ".tex":
@@ -2408,7 +2251,6 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
         except ValueError:
             lint_data = {"compliant": lint_proc.returncode == 0, "violations": []}
         compliant = bool(lint_data.get("compliant", False))
-        style_report = _lint_style_or_default(file_path, course_dir)
         output_path_val = (
             _persist_uploaded_compile_file(file_path, course_dir, output_name)
             if ephemeral_upload
@@ -2422,13 +2264,6 @@ def _tool_app_compile_verify(args: dict[str, Any]) -> dict[str, Any]:
             "violations": lint_data.get("violations", []),
             "output_path": output_path_val,
             "status": "verified" if compliant else "review_needed",
-            "style_score": style_report["style_score"],
-            "style_status": style_report["style_status"],
-            "style_findings_count": style_report["findings_count"],
-            "style_findings": style_report["findings"][:12],
-            "voice_card_active": style_report["voice_card_active"],
-            "voice_card_scope": style_report["voice_card_scope"],
-            "style_fix_prompt": style_report["style_fix_prompt"],
         })
 
     # .xlsx lightweight structural verification
@@ -2591,7 +2426,6 @@ TOOL_HANDLERS = {
     "app_sync_drive_background": _tool_app_sync_drive_background,
     "app_list_studio_outputs": _tool_app_list_studio_outputs,
     "app_read_studio_output": _tool_app_read_studio_output,
-    "app_set_gemini_prefs": _tool_app_set_gemini_prefs,
     "app_reveal_source": _tool_app_reveal_source,
     "app_import_brightspace_zip": _tool_app_import_brightspace_zip,
     "app_compile_verify": _tool_app_compile_verify,

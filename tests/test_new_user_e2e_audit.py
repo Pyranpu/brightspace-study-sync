@@ -30,7 +30,6 @@ import course_sync  # noqa: E402
 import instructions_builder  # noqa: E402
 import pdf_slide_indexer  # noqa: E402
 import study_panel_mcp  # noqa: E402
-import style_linter  # noqa: E402
 
 VALID_EXT_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
 
@@ -462,13 +461,6 @@ class NewUserFreshCourseE2EAuditTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("ERROR: python-docx is required", err_text)
         self.assertNotIn("Traceback", err_text)
-
-        # Style linter catches em-dash and banned phrase; clean text scores 100
-        bad_style = style_linter.lint_style("Let us delve into this topic \u2014 it is pivotal.")
-        self.assertLess(bad_style["style_score"], 100)
-        self.assertGreaterEqual(bad_style["findings_count"], 2)
-        good_style = style_linter.lint_style("Electric flux equals enclosed charge divided by vacuum permittivity.")
-        self.assertEqual(good_style["style_score"], 100)
 
         # Cheat sheet generation with (FS Pg. X) and [MEM], rejecting worked examples & past exam tags
         cs_res = compile_study_guide.generate_cheat_sheet(

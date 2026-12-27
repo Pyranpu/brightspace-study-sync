@@ -1,13 +1,13 @@
 ---
 name: features
 description: Student-friendly interactive tour of all Brightspace Study Sync features, why each one shines, and which slash command to run next.
-argument_hint: "[quick|chrome|panel|notebooklm|quota|study|style|research|all]"
+argument_hint: "[quick|chrome|panel|notebooklm|quota|study|all]"
 allowed_tools: Read
 ---
 
 # Brightspace Study Sync Feature Tour (`/features`)
 
-Use this skill whenever the user invokes `/features` (with no argument or a topic like `quick`, `chrome`, `panel`, `notebooklm`, `quota`, `study`, `style`, `research`, or `all`).
+Use this skill whenever the user invokes `/features` (with no argument or a topic like `quick`, `chrome`, `panel`, `notebooklm`, `quota`, `study`, or `all`).
 
 Keep every reply warm, punchy, outcome-first, and free of developer jargon. Lead with **why each feature makes studying faster and safer**, never a dry list of scripts or config files.
 
@@ -19,8 +19,6 @@ Keep every reply warm, punchy, outcome-first, and free of developer jargon. Lead
 - **`notebooklm`:** Deep-dive on **2-Way NotebookLM Setup** (automatic vs. manual URL), **Configure Chat** (why rules stay out of Sources so citations stay clean), **3-Level Source Locking**, and the **Hard-Stop Brick**.
 - **`quota`:** Deep-dive on the **Quota-Stretching Loop** (AGY -> Gemini Web -> Back to AGY + **FxckMcp**), explaining how NotebookLM absorbs heavy reading on its own quota and how FxckMcp lets Gemini Web read and edit your exact local study files while your AGY usage quota resets.
 - **`study`:** Deep-dive on **Exam-Ready Study Outputs** (Zero-Redundancy `(FS Pg. X)` + `[MEM]` Cheat Sheets, 4-Archetype Hard Flashcards, PyMuPDF 2-up slide figure extraction, Anki + Image Occlusion with Level 3 Col 5 lock, and Interactive Excel Walkthroughs).
-- **`style`:** Deep-dive on **Personal Style & Teammate Protection** (`/build-course-style`, Transparent Style Linter with zero em dashes and zero AI buzzwords, and format-only `.docx` diff checks).
-- **`research`:** Deep-dive on **Master Notion Semester Hub** (`/notion-hub`) and the **Multi-Stage Research Pipeline** (Scopus/OpenAlex/Unpaywall/Zotero full-text PDF retrieval plus automatic AI disclosure logging).
 - **`all`:** Present the full quick tour followed by crisp 2-bullet highlights for every topic above.
 
 ---
@@ -52,10 +50,8 @@ Stop fighting 150 MB Brightspace ZIPs, broken quiz links, and AI guesses. Every 
 | **See & control everything visually** | **Study Panel (`http://127.0.0.1:9495`)** | Your local course dashboard to pick which PDFs AI can read, copy extension pair codes, build NotebookLM Studio prompts, inspect Local vs. Drive counts, and run style/grounding checks. | Ask "Open the Study Sources panel" or visit `http://127.0.0.1:9495` |
 | **Get citation-verified answers** | **NotebookLM Integration & 2-Way Creation** | Let NotebookLM handle heavy course reading on its **own separate quota**. Create notebooks **automatically** (when signed in) or **manually** (`notebooklm.google.com` -> `+ New notebook` -> copy browser URL -> paste into Study Panel Settings -> NotebookLM URL -> Save). **Configure Chat** stores your course rules separately from Sources so every citation chip stays clean. | `/setupfull course`, `/course-cloud-sync`, or Study Panel Settings |
 | **Stop AI hallucinations cold** | **3-Level Source Locking & Hard-Stop Brick** | Locks answers to your uploaded slides/papers, blocks web search under Level 3, forces a verbatim stop banner when required PDFs are missing, and quarantines AI discovery reports away from real citations. | Study Panel -> Settings -> Source Rules (Level 1/2/3) |
-| **Keep studying when AGY hits limits** | **Quota-Stretching Loop (AGY -> Gemini Web -> Back to AGY + FxckMcp)** | NotebookLM absorbs heavy reading on its own quota. When your AGY usage limit runs low, **FxckMcp** lets Gemini Web read and edit your **exact local study files** just like AGY while your quota resets, then `/gemini-refine` brings your changes cleanly back into AGY. | `/gemini-refine` (plus `/setupfull plugins` for FxckMcp) |
+| **Keep studying when AGY hits limits** | **Quota-Stretching Loop (AGY -> Gemini Web -> Back to AGY + FxckMcp)** | NotebookLM absorbs heavy reading on its own quota. When your AGY usage limit runs low, **FxckMcp** lets Gemini Web read and edit your **exact local study files** just like AGY while your quota resets. | `/setupfull plugins` (for optional FxckMcp) |
 | **Ace exams with zero fluff** | **Exam-Ready Study Outputs** | Builds Zero-Redundancy 2-page 3-column **Cheat Sheets** (`(FS Pg. X)` vs. `[MEM]`), 4-Archetype Hard Flashcards, PyMuPDF 2-up slide figure extraction, Anki + Image Occlusion (with Level 3 Col 5 lock), and step-by-step **Interactive Excel Walkthroughs** (`Unfilled` + `Solved` pairs). | `/notebook-studio`, `/study-sets`, `/interactive-excel-walkthrough` |
-| **Keep your own voice & protect group drafts** | **Personal Style & Teammate Protection** | Turns a past report or rubric into a reusable Style Card, flags em dashes and AI buzzwords with the Transparent Style Linter, and enforces format-only `.docx` diff checks so teammates' words never change by accident. *(Always optional; never blocks quick flashcards.)* | `/build-course-style` |
-| **Track every class & research PDF** | **Master Notion Hub & Research Pipeline** | Builds one visual **Notion Semester Hub** across all courses (`/notion-hub`) and runs multi-stage literature reviews with Scopus, OpenAlex, Unpaywall, and live embedded Zotero citation preservation (never flattening citation fields in `.docx` drafts) plus an automatic AI disclosure log. | `/notion-hub` and `/setupfull paper` |
 
 ### Quick Command Cheat Sheet (Never Guess Which One)
 
@@ -66,13 +62,13 @@ Stop fighting 150 MB Brightspace ZIPs, broken quiz links, and AI guesses. Every 
 - `/course-cloud-sync` -> Sync primary course files to Google Drive and NotebookLM incrementally.
 - `/notebook-studio` -> Generate flashcards, quizzes, mind maps, audio, slides, or reports on NotebookLM's quota.
 - `/study-sets` -> Build local Cheat Sheets, practice drills, and Anki decks.
-- `/gemini-refine` -> Friendly AGY -> Gemini Web -> Back to AGY study handoff (note: `/gemini-sync` is an alias; `/pipeline-sync` is for advanced Doc/Sheet tracker sync).
+- `/interactive-excel-walkthrough` -> Build matching `Unfilled` and `Solved` Excel walkthrough workbooks.
 
 ---
 
 ## Topic Deep-Dive Points (For Single-Topic Arguments)
 
-When the user asks for one topic (`chrome`, `panel`, `notebooklm`, `quota`, `study`, `style`, `research`), expand that row cleanly using these verified highlights (no jargon dumps):
+When the user asks for one topic (`chrome`, `panel`, `notebooklm`, `quota`, `study`), expand that row cleanly using these verified highlights (no jargon dumps):
 
 - **`chrome`:** 1-click **Sync to BSS** button right next to Brightspace's Download button, smart inside-file slide and chapter title extraction, companion grouping (`L03-1` chalkboards and workboards attached directly under their parent lecture), auto-sorting into `00-Course-Info`..`05-Review`, SHA-256 duplicate skipping, strict quiz/exam/LTI blocking, and optional Downloads cleanup. No Chrome extension? Downloading the **Table of Contents** ZIP manually works identically.
 - **`panel`:** The **Study Panel** (`http://127.0.0.1:9495`) is your local course dashboard. Open it anytime by asking "Open the Study Sources panel" or visiting `http://127.0.0.1:9495`. Use it to turn individual PDFs on or off for NotebookLM, copy Chrome extension pair codes, build Studio prompts, inspect Local vs. Drive file counts, and run style or grounding checks.
@@ -83,10 +79,8 @@ When the user asks for one topic (`chrome`, `panel`, `notebooklm`, `quota`, `stu
   - **3-Level Source Locking & Hard-Stop Brick:** Level 3 blocks outside web search, forces a verbatim stop banner when required PDFs are missing, and keeps AI discovery reports quarantined from real citations.
 - **`quota`:** Two ways to stretch free limits all semester:
   1. **NotebookLM pool:** Flashcards, quizzes, mind maps, and heavy course reading run on NotebookLM's separate quota instead of burning your Antigravity usage.
-  2. **AGY -> Gemini Web -> Back to AGY + FxckMcp:** With optional **FxckMcp**, Gemini Web can read and edit your **exact same local study files** just like Antigravity while your AGY usage quota resets. When quota refreshes, run `/gemini-refine` to pull everything back cleanly.
+  2. **AGY -> Gemini Web -> Back to AGY + FxckMcp:** With optional **FxckMcp**, Gemini Web can read and edit your **exact same local study files** just like Antigravity while your AGY usage quota resets.
 - **`study`:** Zero-Redundancy 2-page 3-column Cheat Sheets tagging formulas already on the official sheet (`(FS Pg. X)`) versus formulas to memorize (`[MEM]`); 4-Archetype Hard Flashcards; PyMuPDF 2-up slide figure extraction; Anki + Image Occlusion (with Level 3 Col 5 lock); and matching `Unfilled` + `Solved` Interactive Excel Walkthrough workbooks (`/interactive-excel-walkthrough`).
-- **`style`:** `/build-course-style` reads a sample report or rubric to build a reusable Style Card (optional; never blocks quick flashcards or cheat sheets). Transparent Style Linter checks for em dashes and AI buzzwords, preserves live embedded Zotero citation fields in `.docx` drafts, and format-only `.docx` mode runs a paragraph diff check so teammates' wording stays untouched.
-- **`research`:** `/notion-hub` builds one visual Master Notion Semester Hub across all courses (`Courses`, `Assessments & Deadlines`, `Modules & Readings`) while keeping trackers out of NotebookLM Sources. `/setupfull paper` scaffolds multi-stage literature reviews with Scopus, OpenAlex, Unpaywall, and live embedded Zotero full-text PDF retrieval (without flattening citation fields) plus an automatic AI disclosure log.
 
 ---
 

@@ -8,11 +8,11 @@ allowed-tools: Bash, Read
 
 # Course Ingest
 
-Run screening, ingestion, deadlines export, and instruction sync inside the current `<COURSE_CODE>/` workspace:
+Run screening, ingestion, deadlines export, and instruction sync inside the current `<COURSE_CODE>/` workspace (or launch the **Standalone Browser Study Panel** at `http://127.0.0.1:9495` to drag-and-drop your `.zip`, or use the optional **Chrome Brightspace Bridge MV3** extension for 1-click sorted downloads):
 
 0. **If starting from a Brightspace 1-Click TOC ZIP (and `.sync_staging/toc.json` does not exist yet):**
    ```bash
-   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/course_sync.py" sync --course-dir . --toc-zip-handoff "<PATH_TO_ZIP>"
+   python "${CLAUDE_PLUGIN_ROOT}/scripts/course_sync.py" sync --course-dir . --toc-zip-handoff "<PATH_TO_ZIP>"
    ```
 1. Check `.sync_staging/toc.json` and preview Gate 1:
    ```bash
@@ -27,4 +27,4 @@ Run screening, ingestion, deadlines export, and instruction sync inside the curr
    python "${CLAUDE_PLUGIN_ROOT}/scripts/course_sync.py" report --course-dir .
    python "${CLAUDE_PLUGIN_ROOT}/scripts/course_sync.py" instructions --course-dir . build
    ```
-   Optional Claude in Chrome mode: when GA Claude in Chrome is connected in an interactive session, download non-assessment files into `.sync_staging/downloads/` while honoring disabled inline PDF download buttons.
+   Optional Chrome extension mode: when **Chrome Brightspace Bridge (MV3)** is paired with the Standalone Study Panel (`127.0.0.1:9495`), clicking **Sync to BSS** next to Brightspace's Download button sorts files directly into `<COURSE_CODE>/sources/`. Always honor disabled inline PDF download buttons.

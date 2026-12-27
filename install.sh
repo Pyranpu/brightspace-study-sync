@@ -453,10 +453,18 @@ if [ "${TARGET}" = "antigravity" ] || [ "${TARGET}" = "both" ]; then
   printf "${C_WHITE}  3. Start a new chat right away (no project folder needed) and paste /setup as the first line${C_RESET}\n"
 fi
 if [ "${TARGET}" = "claude" ] || [ "${TARGET}" = "both" ]; then
-  printf "${C_YELLOW}Next in Claude Code:${C_RESET}\n"
-  printf "${C_CYAN}  1. Installed   : ${C_WHITE}Skills already synced to ~/.claude/skills/${C_RESET}\n"
-  printf "${C_CYAN}  2. Start       : ${C_WHITE}Run claude (no folder needed), then /course-init or /setup${C_RESET}\n"
-  printf "${C_CYAN}  3. Marketplace : ${C_WHITE}(Alternative) /plugin marketplace add Pyranpu/brightspace-study-sync${C_RESET}\n"
+  CLAUDE_LAUNCHER_SH="${CLAUDE_PLUGIN_DIR}/start-study-panel.sh"
+  CLAUDE_SERVER_PY="${CLAUDE_PLUGIN_DIR}/scripts/study_panel_mcp.py"
+  cat > "${CLAUDE_LAUNCHER_SH}" <<EOF
+#!/usr/bin/env bash
+exec "${PY_CMD}" "${CLAUDE_SERVER_PY}" --serve --courses-root "${STARTER_DIR}" "\$@"
+EOF
+  chmod +x "${CLAUDE_LAUNCHER_SH}"
+  printf "${C_YELLOW}Next in Claude Code & Claude Desktop:${C_RESET}\n"
+  printf "${C_CYAN}  1. Skills ready  : ${C_WHITE}Synced to ~/.claude/skills/ (or /plugin marketplace add Pyranpu/brightspace-study-sync)${C_RESET}\n"
+  printf "${C_CYAN}  2. Study Panel   : ${C_WHITE}%s --open  (opens http://127.0.0.1:9495)${C_RESET}\n" "${CLAUDE_LAUNCHER_SH}"
+  printf "${C_CYAN}  3. Chrome Bridge : ${C_WHITE}Optional Load unpacked -> %s/extensions/chrome-brightspace-bridge/chrome-extension${C_RESET}\n" "${CLAUDE_PLUGIN_DIR}"
+  printf "${C_CYAN}  4. Start Claude  : ${C_WHITE}Run claude (no folder needed; ~/Downloads default), then /course-init or /setup${C_RESET}\n"
 fi
 if [ "${TARGET}" = "standalone" ]; then
   LAUNCHER_SH="${STANDALONE_DIR}/start-study-panel.sh"

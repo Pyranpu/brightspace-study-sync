@@ -548,13 +548,26 @@ if ($resolvedTarget -in @("antigravity", "both")) {
     Write-Host "  3. Start a new chat right away (no project folder needed) and paste /setup as the first line" -ForegroundColor White
 }
 if ($resolvedTarget -in @("claude", "both")) {
-    Write-Host "3-Step Liftoff (Claude Code):" -ForegroundColor Yellow
-    Write-Host "  1. Marketplace : " -ForegroundColor Cyan -NoNewline
-    Write-Host "/plugin marketplace add Pyranpu/brightspace-study-sync" -ForegroundColor White
-    Write-Host "  2. Install     : " -ForegroundColor Cyan -NoNewline
-    Write-Host "/plugin install brightspace-study-sync@brightspace-study-sync" -ForegroundColor White
-    Write-Host "  3. Or run      : " -ForegroundColor Cyan -NoNewline
-    Write-Host "claude (no folder needed), then /course-init or /setup" -ForegroundColor White
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $claudeLauncherPath = Join-Path $ClaudePluginDir "start-study-panel.ps1"
+    $claudeServerScript = Join-Path $ClaudePluginDir "scripts\study_panel_mcp.py"
+    $claudeLauncherBody = @(
+        "param([switch]`$Open)"
+        "`$argsList = @(`"$claudeServerScript`", `"--serve`", `"--courses-root`", `"$StarterDir`")"
+        "if (`$Open) { `$argsList += `"--open`" }"
+        "& `"$pyCmd`" @argsList"
+    ) -join "`r`n"
+    [IO.File]::WriteAllText($claudeLauncherPath, $claudeLauncherBody + "`r`n", $utf8NoBom)
+    $chromeExtPath = Join-Path $ClaudePluginDir "extensions\chrome-brightspace-bridge\chrome-extension"
+    Write-Host "3-Step Liftoff (Claude Code & Claude Desktop):" -ForegroundColor Yellow
+    Write-Host "  1. Skills ready  : " -ForegroundColor Cyan -NoNewline
+    Write-Host "Synced to ~/.claude/skills/ (or /plugin marketplace add Pyranpu/brightspace-study-sync)" -ForegroundColor White
+    Write-Host "  2. Study Panel   : " -ForegroundColor Cyan -NoNewline
+    Write-Host "& `"$claudeLauncherPath`" -Open  (opens http://127.0.0.1:9495)" -ForegroundColor White
+    Write-Host "  3. Chrome Bridge : " -ForegroundColor Cyan -NoNewline
+    Write-Host "Optional Load unpacked -> $chromeExtPath" -ForegroundColor White
+    Write-Host "  4. Start Claude  : " -ForegroundColor Cyan -NoNewline
+    Write-Host "Run claude (no folder needed; ~/Downloads default), then /course-init or /setup" -ForegroundColor White
 }
 if ($resolvedTarget -eq "standalone") {
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)

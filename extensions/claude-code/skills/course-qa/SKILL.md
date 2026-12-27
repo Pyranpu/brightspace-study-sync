@@ -15,4 +15,4 @@ allowed-tools: Bash, Read, Grep, Glob
 3. **Strictness & Hard-Stop Brick Enforcement:**
    - Under `level_2_research` or `level_3_locked`, if required primary/secondary full-text PDFs in `sources/01-Base-Papers/` or `sources/02-Secondary-Sources/` are missing (`met == false`), output ONLY the exact verbatim Hard-Stop Brick Banner (`DELIVERABLE LOCKED (LEVEL 2): ...` or `DELIVERABLE LOCKED (LEVEL 3): ...`), missing requirements, and unlock steps. Zero preview outlines, zero temporary drafts, zero passive footnotes.
    - Strictly exclude `sources/03-Discovery-Reports/` from Level 3 refereed quotas.
-   - If references are missing PDFs, run `course_sync.py retrieve-plan --course-dir .` for OpenAlex OA, Unpaywall, arXiv, Omni, Scopus, IEEE Xplore EZproxy, or ILL guidance.
+   - Ask the user to add any missing full-text course PDFs into `sources/01-Base-Papers/` or `sources/02-Secondary-Sources/` (directly or via the Standalone Browser Study Panel at `http://127.0.0.1:9495`) before unlocking drafting.

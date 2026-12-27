@@ -1,7 +1,11 @@
 # Extensions
 
-Bundled adapters and extension entrypoints for `brightspace-study-sync`:
+Bundled coursework extensions for `brightspace-study-sync` (`v0.8.2`):
 
-- [Claude Code Adapter](claude-code/CLAUDE.md): Use `scripts/course_sync.py` and the shared `~/Documents/Brightspace-Courses/<COURSE_CODE>/` workspace directly inside Claude Code.
+- `anki`: Flashcard and image occlusion export/push helpers.
+- `chrome-brightspace-bridge`: Optional Chrome MV3 extension pairing with the Study Panel (`127.0.0.1:9495`).
+- [Claude Code & Desktop Adapter](claude-code/CLAUDE.md): Standalone Browser Study Panel, Chrome Bridge, safety hooks, and direct local file skills for Claude Code and Claude Desktop.
+- `study-compilers`: Markdown-to-DOCX, LaTeX, `.docx` diff, and interactive Excel walkthrough helpers.
+- `_template`: Starter scaffold for creating custom extensions.
 
-See [docs/EXTENSIONS.md](../docs/EXTENSIONS.md) for how to build new extensions (flashcards/Anki, practice drills, Zotero sync, custom style packs) against `course_config.json` and `manifest.json`.
+Research, style-linting, and dev-pipeline tooling live in the separate private `research-hub` repository.

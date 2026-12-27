@@ -546,54 +546,6 @@ class StudyPanelMcpTests(unittest.TestCase):
                 )["result"]
                 self.assertTrue(read_bad.get("isError"))
 
-    def test_gemini_state_and_prefs_tool(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            profile_path = root / "profile.json"
-            cdir = _make_course_fixture(root, "GEM201")
-            with mock.patch.dict(os.environ, {"BRIGHTSPACE_PROFILE_PATH": str(profile_path)}):
-                init_state = spm.build_state(str(cdir), str(root))
-                self.assertIn("gemini", init_state)
-                self.assertIn("gemini_history", init_state)
-                self.assertEqual(init_state["gemini"]["session_mode"], "continue")
-
-                updated = spm.handle_request(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": 301,
-                        "method": "tools/call",
-                        "params": {
-                            "name": "app_set_gemini_prefs",
-                            "arguments": {
-                                "course_dir": str(cdir),
-                                "session_mode": "new",
-                                "thread_url": "https://gemini.google.com/app/xyz",
-                                "default_triggers": ["`/plan`", "@match-my-writing-style"],
-                            },
-                        },
-                    }
-                )["result"]["structuredContent"]
-                self.assertEqual(updated["gemini"]["session_mode"], "new")
-                self.assertEqual(updated["gemini"]["thread_url"], "https://gemini.google.com/app/xyz")
-                self.assertEqual(updated["gemini"]["default_triggers"], ["/plan", "@match-my-writing-style"])
-
-                cleared = spm.handle_request(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": 302,
-                        "method": "tools/call",
-                        "params": {
-                            "name": "app_set_gemini_prefs",
-                            "arguments": {
-                                "course_dir": str(cdir),
-                                "clear_prompt": True,
-                            },
-                        },
-                    }
-                )["result"]["structuredContent"]
-                self.assertEqual(cleared["gemini"]["last_prompt"], "")
-                self.assertEqual(cleared["gemini"]["status"], "connected")
-
     def test_v054_companions_and_workspace_scope_in_state(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -613,7 +565,6 @@ class StudyPanelMcpTests(unittest.TestCase):
                 self.assertFalse(out_state["companions"]["ponytail"])
                 self.assertTrue(out_state["companions"]["agy-fast"])
                 self.assertEqual(out_state["workspace_scope"]["scope"], "out_of_folder")
-                self.assertNotIn("/ponytail-review", out_state["gemini"]["default_triggers"])
 
                 (plugins_root / "ponytail").mkdir()
                 course_state = spm.build_state(
@@ -623,7 +574,6 @@ class StudyPanelMcpTests(unittest.TestCase):
                 )
                 self.assertTrue(course_state["companions"]["ponytail"])
                 self.assertEqual(course_state["workspace_scope"]["scope"], "course_folder")
-                self.assertIn("/ponytail-review", course_state["gemini"]["default_triggers"])
 
                 repo_root = Path(__file__).resolve().parent.parent
                 repo_state = spm.build_state(
@@ -633,18 +583,7 @@ class StudyPanelMcpTests(unittest.TestCase):
                 )
                 self.assertEqual(repo_state["workspace_scope"]["scope"], "main_plugin_repo")
 
-                # Out-of-folder app_set_gemini_prefs degrades cleanly without error
-                no_course_prefs = spm.handle_request(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": 303,
-                        "method": "tools/call",
-                        "params": {"name": "app_set_gemini_prefs", "arguments": {"session_mode": "new"}},
-                    }
-                )["result"]
-                self.assertFalse(no_course_prefs.get("isError", False))
-
-    def test_main_plugin_repo_gemini_thread_state_and_exclusive_view_bundle(self):
+    def test_main_plugin_repo_scope_and_exclusive_view_bundle(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             profile_path = root / "profile.json"
@@ -652,36 +591,12 @@ class StudyPanelMcpTests(unittest.TestCase):
             fake_repo = root / "MainPluginRepo"
             fake_repo.mkdir()
             (fake_repo / "plugin.json").write_text(
-                json.dumps({"name": "brightspace-study-sync", "version": "0.5.4"}),
+                json.dumps({"name": "brightspace-study-sync", "version": "0.8.2"}),
                 encoding="utf-8",
             )
             with mock.patch.dict(os.environ, {"BRIGHTSPACE_PROFILE_PATH": str(profile_path)}):
-                saved = spm.handle_request(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": 304,
-                        "method": "tools/call",
-                        "params": {
-                            "name": "app_set_gemini_prefs",
-                            "arguments": {
-                                "workspace_dir": str(fake_repo),
-                                "session_mode": "continue",
-                                "thread_url": "https://gemini.google.com/app/repo-thread-99",
-                            },
-                        },
-                    }
-                )["result"]["structuredContent"]
-                self.assertEqual(saved["workspace_scope"]["scope"], "main_plugin_repo")
-                self.assertEqual(
-                    saved["gemini"]["thread_url"],
-                    "https://gemini.google.com/app/repo-thread-99",
-                )
-
                 reloaded = spm.build_state(courses_root=str(root), workspace_dir=str(fake_repo))
-                self.assertEqual(
-                    reloaded["gemini"]["thread_url"],
-                    "https://gemini.google.com/app/repo-thread-99",
-                )
+                self.assertEqual(reloaded["workspace_scope"]["scope"], "main_plugin_repo")
 
             panel_html = (Path(__file__).resolve().parent.parent / "ui" / "dist" / "panel.html").read_text(
                 encoding="utf-8"
@@ -689,6 +604,9 @@ class StudyPanelMcpTests(unittest.TestCase):
             self.assertIn("sources-view", panel_html)
             self.assertNotIn("gemini-drawer", panel_html)
             self.assertNotIn("gemini-btn", panel_html)
+            self.assertNotIn("app-scopus-zotero-btn", panel_html)
+            self.assertNotIn("app-ai-disclosure-btn", panel_html)
+            self.assertNotIn("style-match-bar", panel_html)
 
     def test_v060_csp_sanitization_strictness_and_concurrent_state_lock(self):
         res_list = spm.handle_request({"jsonrpc": "2.0", "id": 401, "method": "resources/list"})["result"]
@@ -943,7 +861,7 @@ class StudyPanelMcpTests(unittest.TestCase):
                         health = json.loads(resp.read().decode("utf-8"))
                     self.assertTrue(health["ok"])
                     self.assertEqual(health["mode"], "standalone")
-                    self.assertEqual(health["version"], "0.8.1")
+                    self.assertEqual(health["version"], "0.8.2")
 
                     # Reject missing token
                     req_no_tok = urllib.request.Request(
@@ -1212,7 +1130,8 @@ class StudyPanelMcpTests(unittest.TestCase):
             (cdir / "manifest.json").write_text(json.dumps({"items": {}}), encoding="utf-8")
             state = spm.build_state(course_dir=str(cdir), courses_root=str(root))
             ids = {e["id"] for e in state["extensions"]}
-            self.assertTrue({"anki", "claude-code", "dev-pipeline", "notion-hub", "research", "study-compilers", "style-linter"}.issubset(ids))
+            self.assertTrue({"anki", "chrome-brightspace-bridge", "claude-code", "study-compilers"}.issubset(ids))
+            self.assertFalse({"dev-pipeline", "notion-hub", "research", "style-linter"} & ids)
 
             listed = spm.handle_request({
                 "jsonrpc": "2.0",
@@ -1231,14 +1150,19 @@ class StudyPanelMcpTests(unittest.TestCase):
             anki_entry = next(e for e in toggled["extensions"] if e["id"] == "anki")
             self.assertFalse(anki_entry["enabled"])
 
-            lint_res = spm.handle_request({
-                "jsonrpc": "2.0",
-                "id": 903,
-                "method": "tools/call",
-                "params": {"name": "ext_style_lint", "arguments": {"text": "We must delve into this topic."}},
-            })["result"]["structuredContent"]
-            self.assertIn("style_score", lint_res)
-            self.assertGreaterEqual(lint_res["findings_count"], 1)
+            with mock.patch.object(
+                spm.extension_registry,
+                "invoke_mcp_tool",
+                return_value={"ok": True, "echo": "hello"},
+            ):
+                ext_res = spm.handle_request({
+                    "jsonrpc": "2.0",
+                    "id": 903,
+                    "method": "tools/call",
+                    "params": {"name": "ext_demo_echo", "arguments": {"text": "hello"}},
+                })["result"]["structuredContent"]
+                self.assertTrue(ext_res["ok"])
+                self.assertEqual(ext_res["echo"], "hello")
 
     def test_app_get_extension_pair_code_clipboard_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1346,22 +1270,26 @@ class StudyPanelMcpTests(unittest.TestCase):
                     }
 
                     # Enabled extension tool delegates cleanly and returns 200
-                    req_ext = urllib.request.Request(
-                        f"{base}/api/tool",
-                        data=json.dumps({
-                            "name": "ext_style_lint",
-                            "arguments": {"text": "We must delve into this topic."},
-                        }).encode("utf-8"),
-                        headers=headers,
-                        method="POST",
-                    )
-                    with urllib.request.urlopen(req_ext) as resp:
-                        self.assertEqual(resp.status, 200)
-                        payload = json.loads(resp.read().decode("utf-8"))
-                    self.assertFalse(payload.get("isError", False))
-                    sc = payload["structuredContent"]
-                    self.assertIn("style_score", sc)
-                    self.assertGreaterEqual(sc["findings_count"], 1)
+                    with mock.patch.object(
+                        spm.extension_registry,
+                        "invoke_mcp_tool",
+                        return_value={"ok": True, "score": 99},
+                    ):
+                        req_ext = urllib.request.Request(
+                            f"{base}/api/tool",
+                            data=json.dumps({
+                                "name": "ext_demo_tool",
+                                "arguments": {"text": "sample"},
+                            }).encode("utf-8"),
+                            headers=headers,
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(req_ext) as resp:
+                            self.assertEqual(resp.status, 200)
+                            payload = json.loads(resp.read().decode("utf-8"))
+                        self.assertFalse(payload.get("isError", False))
+                        sc = payload["structuredContent"]
+                        self.assertEqual(sc["score"], 99)
 
                     # Unknown tool still returns 404 after LookupError
                     req_unknown = urllib.request.Request(
@@ -1377,7 +1305,7 @@ class StudyPanelMcpTests(unittest.TestCase):
                     # Non-dict arguments return 400 before delegation
                     req_bad_args = urllib.request.Request(
                         f"{base}/api/tool",
-                        data=json.dumps({"name": "ext_style_lint", "arguments": ["bad"]}).encode("utf-8"),
+                        data=json.dumps({"name": "ext_demo_tool", "arguments": ["bad"]}).encode("utf-8"),
                         headers=headers,
                         method="POST",
                     )
@@ -1393,7 +1321,7 @@ class StudyPanelMcpTests(unittest.TestCase):
                     ):
                         req_err = urllib.request.Request(
                             f"{base}/api/tool",
-                            data=json.dumps({"name": "ext_style_lint", "arguments": {}}).encode("utf-8"),
+                            data=json.dumps({"name": "ext_demo_tool", "arguments": {}}).encode("utf-8"),
                             headers=headers,
                             method="POST",
                         )

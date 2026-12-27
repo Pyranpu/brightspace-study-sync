@@ -11,13 +11,13 @@ Use this skill right after `brightspace-sync` (or anytime on an existing course 
 
 ## Guardrails
 
-- **Optional Style Customization (Never Blocks Quick Study):** If the student already has a custom Style Card (`<course_dir>/style-guides/*.md` or personal style plugin), apply it automatically. If not, proceed immediately with `skills/build-course-style/references/default-starter-style.md` (backed by the 5-area Anti-AI Reference Pack) and simply mention `/build-course-style` as an optional later upgrade if they want outputs tailored to a past report or rubric.
+- **Starter Style Formatting (Never Blocks Quick Study):** If the student already has a custom Style Card (`<course_dir>/style-guides/*.md`), apply it automatically. Otherwise, proceed immediately with `templates/default-starter-style.md` (backed by the 5-area Anti-AI Reference Pack).
 - **NotebookLM-First Flashcards (3-Case Anki Rule):** Route flashcards to **NotebookLM** (`/notebook-studio`) by default so generation runs on NotebookLM's separate quota. Only suggest or generate **Anki** flashcards here in three cases: (1) the user hits trouble syncing NotebookLM and still wants flashcards, (2) the active session is running on **Claude**, or (3) the user explicitly asks for an Anki deck.
 - **Source-Lock & 3-Level Strictness Respect:** Check `<course_dir>/course_config.json` (`strictness_level` / `source_lock_mode`). Under `level_2_research` or `level_3_locked`, enforce rubric full-text quotas before generating deliverables and print the verbatim Hard-Stop Brick Banner if required primary/secondary PDFs are missing. When `level_3_locked` (`strict_notebooklm`) with an active `notebook_url`, route conceptual explanations through `notebook_ask` and flashcards/quizzes/mind maps through `/notebook-studio` unless NotebookLM quota hits `>= 80%`.
 - **No Graded Assessments:** Never generate materials from `excluded_assessment` topics or ask the browser to scrape active quizzes.
 - **Keep Study Sets Out of NotebookLM Sources:** Save generated study sets under `<course_dir>/notes/study-sets/` (never inside `sources/` or `pages/`).
 - **Respect Personal Profile:** Read `~/.brightspace-study-sync/profile.json` if present to match the student's preferred `study_style` (`exam_cram`, `deep_conceptual`, `flashcards`, or `balanced`).
-- **Starter Style Formatting:** Follow `skills/build-course-style/references/default-starter-style.md` unless the course defines custom local style files. Apply all relevant rules (Text/Prose, Figures, Excel, Slides, Typography, Flashcards, and Hard Anti-AI Bans) to every deliverable.
+- **Starter Style Formatting:** Follow `templates/default-starter-style.md` unless the course defines custom local style files. Apply all relevant rules (Text/Prose, Figures, Excel, Slides, Typography, Flashcards, and Hard Anti-AI Bans) to every deliverable.
 
 ## Pre-Flight Quota Guard
 
@@ -61,5 +61,4 @@ When generating a printable `.docx` or `.pdf` cheat sheet, run `scripts/check_do
 Tell the student clearly where to open their finished files (`<course_dir>/notes/study-sets/<slug>.md` or `.csv` / `.docx` / `.pdf`) and offer these copy-ready commands to paste as the first line of a new chat message:
 - **Save quota with NotebookLM flashcards/quizzes:** Paste `/notebook-studio flashcards` or `/notebook-studio quiz`.
 - **Build an interactive calculation spreadsheet:** Paste `/interactive-excel-walkthrough`.
-- **Match a past report or rubric style (optional):** Paste `/build-course-style`.
 - **Explore all plugin features:** Paste `/features`.

@@ -21,7 +21,6 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import claude_hooks  # noqa: E402
 import course_sync  # noqa: E402
-import gemini_refine  # noqa: E402
 
 # Minimal valid 1x1 transparent PNG bytes.
 TINY_PNG_BYTES = base64.b64decode(
@@ -250,22 +249,6 @@ class Wave2IntegrationTests(unittest.TestCase):
             self.assertEqual(data.get("summary_hash_short"), expected_hash)
             self.assertIn(f"Config Hash (SHA-256): {expected_hash}", summary)
 
-    def test_gemini_refine_gemini_sync_writes_handoff_packet(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            wdir = Path(tmp) / "CVG5175"
-            wdir.mkdir(parents=True)
-            code, out = _run_cli(
-                gemini_refine.main,
-                ["gemini-sync", "--workspace", str(wdir), "--allow-outside-workspace", "--note", "Refine week 3 study notes"],
-            )
-            self.assertEqual(code, 0)
-            data = json.loads(out)
-            self.assertIsInstance(data, dict)
-            handoff_dir = wdir / ".sync_staging" / "gemini_handoff"
-            self.assertTrue(handoff_dir.is_dir(), f"Expected handoff dir at {handoff_dir}")
-            packets = list(handoff_dir.iterdir())
-            self.assertTrue(len(packets) >= 1, "Expected at least one handoff packet file")
-
     def test_claude_hooks_blocks_gemini_handoff_and_detects_workspace(self) -> None:
         self.assertIn(".sync_staging/gemini_handoff", claude_hooks.NOTEBOOKLM_FORBIDDEN_PATHS)
         self.assertIn(".sync_staging/gemini_handoff", claude_hooks.FORBIDDEN_NLM_PATHS)
@@ -331,7 +314,8 @@ class Wave2IntegrationTests(unittest.TestCase):
 
         stop_entries = group.get("Stop", [])
         stop_cmds = [h.get("command", "") for e in stop_entries for h in e.get("hooks", [])]
-        self.assertTrue(any("scripts/methodology_log.py" in c for c in stop_cmds))
+        self.assertTrue(any("scripts/claude_hooks.py stop" in c for c in stop_cmds))
+        self.assertFalse(any("scripts/methodology_log.py" in c for c in stop_cmds))
 
     def test_gitignore_lists_wave2_paths(self) -> None:
         gitignore_text = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
@@ -342,7 +326,6 @@ class Wave2IntegrationTests(unittest.TestCase):
     def test_zero_em_or_en_dashes_in_wave2_files(self) -> None:
         wave2_files = [
             REPO_ROOT / "scripts" / "course_sync.py",
-            REPO_ROOT / "scripts" / "gemini_refine.py",
             REPO_ROOT / "scripts" / "claude_hooks.py",
             REPO_ROOT / "hooks" / "hooks.json",
             REPO_ROOT / ".gitignore",
