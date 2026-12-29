@@ -1,6 +1,6 @@
 ---
 name: interactive-excel-walkthrough
-description: Build synchronized before-and-after interactive Excel walkthrough workbook pairs (.xlsx) with a concept-only 0_START_HERE tab, gold/soft-yellow/red-border pedagogical cues, live F9 / Ctrl+Shift+F9 iterative refresh across all downstream sheets, pre-solve heatmaps, XML cached value preservation, and LibreOffice PDF-to-PNG QA.
+description: "[BSS] Build synchronized before-and-after interactive Excel walkthrough workbook pairs (.xlsx) with a concept-only 0_START_HERE tab, gold/soft-yellow/red-border pedagogical cues, live F9 / Ctrl+Shift+F9 iterative refresh across all downstream sheets, pre-solve heatmaps, XML cached value preservation, and LibreOffice PDF-to-PNG QA."
 argument_hint: "<topic or workbook_path>"
 disable_model_invocation: true
 allowed_tools: Bash, Read, Write, Edit

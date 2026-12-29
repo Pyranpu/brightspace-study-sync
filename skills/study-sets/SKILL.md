@@ -1,6 +1,6 @@
 ---
 name: study-sets
-description: Generate practice drills, Socratic concept walkthroughs, concise cheat sheets, and Anki fallback flashcards grounded strictly in synced primary course sources and module summaries.
+description: "[BSS] Generate practice drills, Socratic concept walkthroughs, concise cheat sheets, and Anki fallback flashcards grounded strictly in synced primary course sources and module summaries."
 argument_hint: "<topic or module>"
 allowed_tools: Bash, Read, Write
 ---

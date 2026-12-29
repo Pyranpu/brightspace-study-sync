@@ -1,6 +1,6 @@
 ---
 name: features
-description: Student-friendly interactive tour of all Brightspace Study Sync features, why each one shines, and which slash command to run next.
+description: "[BSS] Student-friendly interactive tour of all Brightspace Study Sync features, why each one shines, and which slash command to run next."
 argument_hint: "[quick|chrome|panel|notebooklm|quota|study|all]"
 allowed_tools: Read
 ---

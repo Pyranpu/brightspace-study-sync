@@ -1,6 +1,6 @@
 ---
 name: brightspace-sync
-description: Run Mandatory 3-Gate Screening on a Brightspace course, sort study files with auto-summaries and deadlines, refresh Study Sources, optionally build a Notion Course Hub, and prepare NotebookLM study workflows.
+description: "[BSS] Run Mandatory 3-Gate Screening on a Brightspace course, sort study files with auto-summaries and deadlines, refresh Study Sources, optionally build a Notion Course Hub, and prepare NotebookLM study workflows."
 argument_hint: "<BRIGHTSPACE_URL or .sync_staging path>"
 disable_model_invocation: true
 allowed_tools: Bash, Read, Write, Edit

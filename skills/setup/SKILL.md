@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Guided setup and live connection check for your study workspace; checks NotebookLM, Google Drive, companion plugins, Claude MCP configs, and default starter style.
+description: "[BSS] Guided setup and live connection check for your study workspace; checks NotebookLM, Google Drive, companion plugins, Claude MCP configs, and default starter style."
 argument_hint: "[optional checks]"
 allowed_tools: Bash, Read
 ---

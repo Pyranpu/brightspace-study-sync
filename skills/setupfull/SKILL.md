@@ -1,6 +1,6 @@
 ---
 name: setupfull
-description: Full environment, companion-plugin, and course onboarding wizard for Brightspace Study Sync.
+description: "[BSS] Full environment, companion-plugin, and course onboarding wizard for Brightspace Study Sync."
 argument_hint: "<plugins|course>"
 disable_model_invocation: true
 allowed_tools: Bash, Read, Write, Edit

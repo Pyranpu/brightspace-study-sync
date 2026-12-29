@@ -1,6 +1,6 @@
 ---
 name: course-cloud-sync
-description: Incrementally sync primary Brightspace course files to Google Drive (gdrive CLI) and NotebookLM (notebooklm MCP) after explicit opt-in, enforcing source isolation and Configure Chat refresh.
+description: "[BSS] Incrementally sync primary Brightspace course files to Google Drive (gdrive CLI) and NotebookLM (notebooklm MCP) after explicit opt-in, enforcing source isolation and Configure Chat refresh."
 argument_hint: "<course_dir>"
 disable_model_invocation: true
 allowed_tools: Bash, Read
