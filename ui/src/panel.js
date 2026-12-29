@@ -90,13 +90,17 @@ const els = {
   refreshStateBtn: $("refresh-state-btn"),
   settingsToggleBtn: $("settings-toggle-btn"),
   lockPill: $("lock-pill"),
+  groundingPopover: $("grounding-popover"),
+  closeGroundingPopoverBtn: $("close-grounding-popover-btn"),
+  popoverStrictnessSelect: $("popover-strictness-select"),
+  helpPopover: $("help-popover"),
+  closeHelpPopoverBtn: $("close-help-popover-btn"),
   drivePill: $("drive-pill"),
   drivePillText: $("drive-pill-text"),
   reconnectBtn: $("reconnect-btn"),
   hostModePill: $("host-mode-pill"),
   hostModePillText: $("host-mode-pill-text"),
   quotaPill: $("quota-pill"),
-  activeCount: $("active-count"),
   refreshNotebookBtn: $("refresh-notebook-btn"),
   sourcesNavBtn: $("sources-nav-btn"),
   sourcesView: $("sources-view"),
@@ -174,7 +178,10 @@ const els = {
   zipImportStatus: $("zip-import-status"),
   courseTilesGrid: $("course-tiles-grid"),
   courseAppLauncher: $("course-app-launcher"),
+  studentActionBar: $("student-action-bar"),
+  actionOpenFolderBtn: $("action-open-folder-btn"),
   courseWorkspaceModules: $("course-workspace-modules"),
+  moduleVerifyTools: $("module-verify-tools"),
   moduleQueueStudio: $("module-queue-studio"),
   moduleSyncStatus: $("module-sync-status"),
   customizeModulesMenu: $("customize-modules-menu"),
@@ -387,8 +394,9 @@ function renderHeader(state) {
     els.chatResetBanner?.classList.add("hidden");
     els.nlmSetupBanner?.classList.add("hidden");
     els.violationsBox?.classList.add("hidden");
-    els.activeCount.textContent = "0 / 0 active";
-    els.refreshNotebookBtn.disabled = true;
+    if (els.activeCount) els.activeCount.textContent = "0 / 0 active";
+    els.refreshNotebookBtn.disabled = false;
+    els.refreshNotebookBtn.textContent = "Import Course";
     els.studioBtn.disabled = true;
     els.customChatBar.classList.add("hidden");
     return;
@@ -396,14 +404,15 @@ function renderHeader(state) {
 
   const lock = state.lock_status;
   const pending = Number(lock.pending_nlm_sync_count || 0);
+  const thresholdPct = Number(els.af3ThresholdSlider?.value ?? DEFAULT_AF3_THRESHOLD ?? 80);
   if (lock.is_securely_locked) {
     if (pending > 0) {
-      setPill(els.lockPill, "pill-warn", `${pending} Pending Sync`);
+      setPill(els.lockPill, "pill-warn", `${pending} Pending (${thresholdPct}%)`);
     } else {
-      setPill(els.lockPill, "pill-ok", "Notebook Locked");
+      setPill(els.lockPill, "pill-ok", `Locked (${thresholdPct}%)`);
     }
   } else {
-    setPill(els.lockPill, "pill-neutral", "Local Draft");
+    setPill(els.lockPill, "pill-neutral", `Local Draft (${thresholdPct}%)`);
   }
 
   const driveEnabled = Boolean(state.config?.sync?.google_drive?.enabled);
@@ -433,13 +442,16 @@ function renderHeader(state) {
     els.quotaPill.classList.add("hidden");
   }
 
-  els.activeCount.textContent = `${lock.active_count || 0} / ${lock.total_primary_count || 0} active`;
+  if (els.activeCount) els.activeCount.textContent = `${lock.active_count || 0} / ${lock.total_primary_count || 0} active`;
   els.refreshNotebookBtn.disabled = false;
   els.studioBtn.disabled = false;
-  if (isStandalone) {
-    els.refreshNotebookBtn.textContent = "Open NotebookLM";
+  const nlmLinked = Boolean(state.config.sync?.notebooklm?.enabled && state.config.sync?.notebooklm?.notebook_url);
+  if (sourcesSubView === "library") {
+    els.refreshNotebookBtn.textContent = "Import Course";
+  } else if (!nlmLinked) {
+    els.refreshNotebookBtn.textContent = "Link NotebookLM";
   } else {
-    els.refreshNotebookBtn.textContent = "Refresh Notebook";
+    els.refreshNotebookBtn.textContent = isStandalone ? "Open NotebookLM" : "Refresh Notebook";
   }
   if (els.standaloneBridgePill) els.standaloneBridgePill.classList.toggle("hidden", !isStandalone);
 
@@ -448,6 +460,7 @@ function renderHeader(state) {
   const level = state.strictness_level || state.config.strictness_level || "level_1_open";
   const quotas = state.rubric_quotas || state.config.rubric_quotas || {};
   els.strictnessSelect.value = level;
+  if (els.popoverStrictnessSelect) els.popoverStrictnessSelect.value = level;
   els.lengthModeSelect.value =
     state.custom_instructions_meta?.length_mode || state.config.custom_instructions_length_mode || "Default";
   els.quotaMinBase.value = String(quotas.min_base_papers ?? 1);
@@ -494,6 +507,7 @@ function renderSourceContextBar(state) {
   }
   els.sourceContextBar.classList.remove("hidden");
   if (sourceViewMode === "drive") {
+    els.sourceContextActionBtn.classList.remove("hidden");
     const folderId = String(state.config?.sync?.google_drive?.folder_id || "").trim();
     if (folderId) {
       els.sourceContextPath.textContent = `Drive Folder ID: ${folderId}`;
@@ -516,9 +530,8 @@ function renderSourceContextBar(state) {
   }
   els.sourceContextPath.textContent = state.course_dir;
   els.sourceContextPath.title = state.course_dir;
-  els.sourceContextActionBtn.textContent = "Open Folder";
-  els.sourceContextActionBtn.onclick = () =>
-    revealSourceFile(state.course_dir, "local", { local_path: "." });
+  els.sourceContextActionBtn.classList.add("hidden");
+  els.sourceContextActionBtn.onclick = null;
 }
 
 function renderSources(state) {
@@ -883,20 +896,29 @@ function renderSourcesSubView() {
   if (els.courseAppLauncher) {
     els.courseAppLauncher.classList.toggle("hidden", !showLauncher);
   }
-  if (els.customizeModulesMenu) {
-    els.customizeModulesMenu.classList.toggle("hidden", !showLauncher);
+  if (els.studentActionBar) {
+    els.studentActionBar.classList.toggle("hidden", !showLauncher);
   }
-  if (els.moduleQueueStudio) {
-    els.moduleQueueStudio.classList.toggle("hidden", !showLauncher);
-  }
-  if (els.moduleSyncStatus) {
-    els.moduleSyncStatus.classList.toggle("hidden", !showLauncher);
+  if (els.moduleVerifyTools) {
+    els.moduleVerifyTools.classList.toggle("hidden", !showLauncher);
   }
   if (els.driveSourcesPanel) {
     els.driveSourcesPanel.classList.toggle("hidden", !showLauncher || !driveLibraryOpen);
   }
-  if (els.appDriveLibraryBtn) {
-    els.appDriveLibraryBtn.setAttribute("aria-expanded", String(showLauncher && driveLibraryOpen));
+  if (els.refreshNotebookBtn) {
+    if (!showLauncher) {
+      els.refreshNotebookBtn.textContent = "Import Course";
+    } else {
+      const nlmLinked = Boolean(
+        currentState?.config?.sync?.notebooklm?.enabled &&
+          currentState?.config?.sync?.notebooklm?.notebook_url,
+      );
+      els.refreshNotebookBtn.textContent = nlmLinked
+        ? isStandalone
+          ? "Open NotebookLM"
+          : "Refresh Notebook"
+        : "Link NotebookLM";
+    }
   }
   renderWorkspaceModules(currentState);
 }
@@ -1325,6 +1347,15 @@ function renderAf3TrustBar() {
       const label = res?.label || res?.status || res?.text || "";
       const detail = res?.message || res?.description || "";
       els.af3TrustReadout.textContent = [label, detail].filter(Boolean).join(": ");
+    }
+  }
+  if (currentState?.course_dir && currentState?.lock_status && els.lockPill) {
+    const lock = currentState.lock_status;
+    const pending = Number(lock.pending_nlm_sync_count || 0);
+    if (lock.is_securely_locked) {
+      setPill(els.lockPill, pending > 0 ? "pill-warn" : "pill-ok", pending > 0 ? `${pending} Pending (${threshold}%)` : `Locked (${threshold}%)`);
+    } else {
+      setPill(els.lockPill, "pill-neutral", `Local Draft (${threshold}%)`);
     }
   }
 }
@@ -1890,6 +1921,20 @@ async function saveSettings(overrides = {}) {
     payload.sources_dirty_chat_reset_needed = overrides.sources_dirty_chat_reset_needed;
   }
   const next = await callAppTool("app_set_lock_mode", payload);
+  if (els.appearanceAccentInput && els.appearanceGradientSelect) {
+    const appearance = {
+      accentHex: els.appearanceAccentInput.value || "#1A73E8",
+      gradientPreset: els.appearanceGradientSelect.value || "solid",
+      showMascotBadge: Boolean(els.appearanceMascotToggle?.checked),
+    };
+    try {
+      localStorage.setItem("bss-appearance", JSON.stringify(appearance));
+    } catch {
+      // ignore storage restriction
+    }
+    applyPanelStyle(document.documentElement, { ...(currentState?.style?.panel || {}), ...appearance });
+    await callAppTool("app_save_appearance", appearance).catch(() => null);
+  }
   if (next) {
     els.provenanceConfirmBox.classList.add("hidden");
     renderState(next);
@@ -1923,14 +1968,26 @@ async function bulkToggleCategory(category, active) {
 }
 
 async function refreshNotebookFlow() {
-  if (!currentState?.course_dir || !currentState?.config) return;
-  if (currentState.config.sync?.google_drive?.enabled) {
-    await triggerBackgroundDriveSync(currentState.course_dir);
+  if (sourcesSubView === "library" || !currentState?.course_dir || !currentState?.config) {
+    if (els.zipImportInput && isStandalone) {
+      els.zipImportInput.click();
+    } else if (els.zipImportZone) {
+      els.zipImportZone.click();
+    }
+    return;
   }
   const nlm = currentState.config.sync?.notebooklm || {};
-  if (!nlm.enabled) {
-    showNotice("Drive refresh queued. Enable NotebookLM Sync in Settings to push sources.");
+  if (!nlm.enabled || !nlm.notebook_url) {
+    setActiveView("settings");
+    if (els.nlmUrl) {
+      els.nlmUrl.focus();
+      els.nlmUrl.scrollIntoView?.({ block: "center" });
+    }
+    showNotice("Paste your NotebookLM URL and enable NotebookLM Sync to link this course.");
     return;
+  }
+  if (currentState.config.sync?.google_drive?.enabled) {
+    await triggerBackgroundDriveSync(currentState.course_dir);
   }
   const mode = getHostMode();
   if (mode === "standalone") {
@@ -2347,9 +2404,53 @@ if (els.tutorialOverlay) {
 
 els.courseSelect.addEventListener("change", () => refreshState(els.courseSelect.value));
 if (els.tutorialLaunchBtn) {
-  els.tutorialLaunchBtn.addEventListener("click", () =>
-    tutorialIndex >= 0 ? closeTutorial() : openTutorial(0),
-  );
+  els.tutorialLaunchBtn.addEventListener("click", () => {
+    if (!els.helpPopover) return;
+    const isHidden = els.helpPopover.classList.toggle("hidden");
+    els.tutorialLaunchBtn.setAttribute("aria-expanded", String(!isHidden));
+    if (!isHidden && els.groundingPopover) {
+      els.groundingPopover.classList.add("hidden");
+      els.lockPill?.setAttribute("aria-expanded", "false");
+    }
+  });
+}
+if (els.closeHelpPopoverBtn) {
+  els.closeHelpPopoverBtn.addEventListener("click", () => {
+    els.helpPopover?.classList.add("hidden");
+    els.tutorialLaunchBtn?.setAttribute("aria-expanded", "false");
+  });
+}
+if (els.lockPill) {
+  els.lockPill.addEventListener("click", () => {
+    if (!els.groundingPopover) return;
+    const isHidden = els.groundingPopover.classList.toggle("hidden");
+    els.lockPill.setAttribute("aria-expanded", String(!isHidden));
+    if (!isHidden && els.helpPopover) {
+      els.helpPopover.classList.add("hidden");
+      els.tutorialLaunchBtn?.setAttribute("aria-expanded", "false");
+    }
+  });
+}
+if (els.closeGroundingPopoverBtn) {
+  els.closeGroundingPopoverBtn.addEventListener("click", () => {
+    els.groundingPopover?.classList.add("hidden");
+    els.lockPill?.setAttribute("aria-expanded", "false");
+  });
+}
+if (els.popoverStrictnessSelect) {
+  els.popoverStrictnessSelect.addEventListener("change", () => {
+    els.strictnessSelect.value = els.popoverStrictnessSelect.value;
+    saveSettings();
+  });
+}
+if (els.actionOpenFolderBtn) {
+  els.actionOpenFolderBtn.addEventListener("click", () => {
+    if (currentState?.course_dir) {
+      revealSourceFile(currentState.course_dir, "local", { local_path: "" });
+    } else {
+      showNotice("Select a course first.");
+    }
+  });
 }
 if (els.panelHelpTourBtn) {
   els.panelHelpTourBtn.addEventListener("click", () => {
@@ -2414,11 +2515,15 @@ if (els.copyNeonPacketBtn) {
   });
 }
 function showLauncherActionPreview(title, prompt, okNotice) {
+  if (getHostMode() !== "chat") {
+    copyTextWithNotice(prompt, okNotice || "Copied prompt.", "Unable to copy prompt.");
+    return;
+  }
   pendingLauncherAction = { prompt, okNotice };
   if (els.launcherPreviewTitle) els.launcherPreviewTitle.textContent = title;
   if (els.launcherPreviewText) els.launcherPreviewText.textContent = prompt;
   if (els.launcherPreviewRunBtn) {
-    els.launcherPreviewRunBtn.textContent = getHostMode() === "chat" ? "Run Prompt" : "Copy Prompt";
+    els.launcherPreviewRunBtn.textContent = "Run Prompt";
   }
   if (els.launcherActionPreview) els.launcherActionPreview.classList.remove("hidden");
 }

@@ -1275,18 +1275,27 @@ test("bundled panel.html includes dismissible NotebookLM setup banner hooks", ()
 test("beginner-friendly Study Panel help, NotebookLM 2-way hint, and popup.html link/details hooks", () => {
   const raw = fs.readFileSync(distHtmlPath, "utf8");
   for (const hook of [
-    "panel-help",
-    "panel-help-tour-btn",
+    "help-popover",
+    "grounding-popover",
+    "student-action-bar",
+    "action-open-folder-btn",
+    "settings-advanced-layout",
     "nlm-url-hint",
     "settings-advanced",
-    "What is this Study Panel?",
-    "Launch 6-Step Tour",
     "Auto-created via",
     "first line of a new chat message",
   ]) {
     assert.ok(raw.includes(hook), `Missing beginner UI hook in dist/panel.html: ${hook}`);
   }
+  assert.equal(raw.includes("What is this Study Panel?"), false, "Permanent help box should be removed");
+  const panelSrc = fs.readFileSync(path.resolve(__dirname, "../src/panel.js"), "utf8");
+  assert.ok(panelSrc.includes('els.sourceContextActionBtn.classList.remove("hidden")'), "Drive mode must show sourceContextActionBtn");
+  assert.ok(panelSrc.includes('els.sourceContextActionBtn.classList.add("hidden")'), "Local mode must hide duplicate sourceContextActionBtn");
   const indexSrc = fs.readFileSync(path.resolve(__dirname, "../src/index.html"), "utf8");
+  assert.equal(indexSrc.includes('id="app-sync-handoff-btn"'), false, "Duplicate Import ZIP tile inside course view should be removed");
+  const sourcesIdx = indexSrc.indexOf('id="drive-sources-panel"');
+  const verifyIdx = indexSrc.indexOf('id="module-verify-tools"');
+  assert.ok(sourcesIdx > 0 && verifyIdx > sourcesIdx, "Source Directory must appear before secondary verify tools");
   const bridgeIdx = indexSrc.indexOf('id="extension-bridge-row"');
   const advancedIdx = indexSrc.indexOf('id="settings-advanced"');
   assert.ok(bridgeIdx > 0 && advancedIdx > bridgeIdx, "extension-bridge-row must appear before collapsed settings-advanced");

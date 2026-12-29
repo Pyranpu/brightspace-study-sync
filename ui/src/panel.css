@@ -2075,3 +2075,123 @@ body.standalone-mode #pin-context-btn {
     grid-template-columns: 1fr;
   }
 }
+
+/* Task-first 2-row header, popovers, action bar, and adaptive 2-column grid */
+.header-row-two {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.status-row-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.status-pill-btn {
+  cursor: pointer;
+  font: inherit;
+}
+
+.status-pill-btn:hover {
+  filter: brightness(1.06);
+}
+
+.grounding-popover,
+.help-popover {
+  margin-top: 8px;
+  padding: 10px 12px;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.student-action-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  margin-bottom: 10px;
+}
+
+.split-btn-group {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--border-hairline);
+}
+
+.split-btn-group .btn {
+  border: 0;
+  border-radius: 0;
+}
+
+.split-btn-group .split-btn-alt {
+  border-left: 1px solid var(--border-hairline);
+}
+
+.settings-group {
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-group legend {
+  padding: 0 4px;
+}
+
+.settings-save-bar {
+  justify-content: flex-end;
+}
+
+.workspace-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.workspace-col-primary,
+.workspace-col-secondary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+@media (min-width: 900px) {
+  body.standalone-mode .workspace-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr);
+    gap: 16px;
+    align-items: start;
+  }
+}
+
+.hub-shell {
+  overflow-x: hidden;
+}
