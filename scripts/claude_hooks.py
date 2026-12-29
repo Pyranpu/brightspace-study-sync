@@ -316,6 +316,10 @@ def handle_stop(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = argv if argv is not None else sys.argv[1:]
     if not args:
         print("Usage: claude_hooks.py <session-start|user-prompt-submit|pre-tool-use|post-tool-use|stop>", file=sys.stderr)

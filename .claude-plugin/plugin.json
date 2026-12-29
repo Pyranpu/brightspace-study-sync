@@ -9,8 +9,6 @@
   "repository": "https://github.com/Pyranpu/brightspace-study-sync",
   "license": "MIT",
   "skills": "./extensions/claude-code/skills",
-  "agents": "./extensions/claude-code/.claude/agents",
-  "hooks": "./hooks/hooks.json",
   "userConfig": {
     "python_bin": {
       "type": "string",

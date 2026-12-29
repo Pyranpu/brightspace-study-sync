@@ -282,9 +282,9 @@ class Wave2IntegrationTests(unittest.TestCase):
         hooks_path = REPO_ROOT / "hooks" / "hooks.json"
         data = json.loads(hooks_path.read_text(encoding="utf-8"))
 
-        self.assertIn("brightspace-study-sync", data)
-        self.assertNotIn("hooks", data)
-        group = data["brightspace-study-sync"]
+        self.assertIn("hooks", data)
+        self.assertNotIn("brightspace-study-sync", data)
+        group = data["hooks"]
 
         commands: list[str] = []
         for event_entries in group.values():
@@ -297,7 +297,7 @@ class Wave2IntegrationTests(unittest.TestCase):
         self.assertTrue(len(commands) > 0)
         for cmd in commands:
             self.assertNotIn("${PLUGIN_ROOT}", cmd)
-            self.assertNotIn("${CLAUDE_PLUGIN_ROOT}", cmd)
+            self.assertIn('"${CLAUDE_PLUGIN_ROOT}/scripts/claude_hooks.py"', cmd)
             if "python" in cmd.lower():
                 self.assertIn("-X utf8", cmd)
 
@@ -314,7 +314,7 @@ class Wave2IntegrationTests(unittest.TestCase):
 
         stop_entries = group.get("Stop", [])
         stop_cmds = [h.get("command", "") for e in stop_entries for h in e.get("hooks", [])]
-        self.assertTrue(any("scripts/claude_hooks.py stop" in c for c in stop_cmds))
+        self.assertTrue(any('claude_hooks.py" stop' in c for c in stop_cmds))
         self.assertFalse(any("scripts/methodology_log.py" in c for c in stop_cmds))
 
     def test_gitignore_lists_wave2_paths(self) -> None:

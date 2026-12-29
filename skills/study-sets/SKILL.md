@@ -54,7 +54,7 @@ Write deliverables to `<course_dir>/notes/study-sets/<slug>.md` (and `.csv` for 
 
 ## Step 4: Cheatsheet Whitespace & Packing QA
 
-When generating a printable `.docx` or `.pdf` cheat sheet, run `scripts/check_docx_visual_qa.py --input <cheatsheet.docx|pdf> --columns 2 --max-trailing-gap 15` to measure per-page whitespace, trailing gaps, and two-column fill balance. If any page emits a `WARN` for trailing gaps or lopsided columns, tighten spacing or reflow blocks before finalizing.
+When generating a printable `.docx` or `.pdf` cheat sheet, run `extensions/study-compilers/scripts/check_docx_visual_qa.py --input <cheatsheet.docx|pdf> --columns 2 --max-trailing-gap 15` to measure per-page whitespace, trailing gaps, and two-column fill balance. If any page emits a `WARN` for trailing gaps or lopsided columns, tighten spacing or reflow blocks before finalizing.
 
 ## What to do next
 

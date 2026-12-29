@@ -1246,8 +1246,11 @@ sys.exit(2)
         self.assertEqual(claude_plugin["name"], "brightspace-study-sync")
         self.assertEqual(claude_plugin["version"], root_plugin["version"])
         self.assertTrue((REPO_ROOT / claude_plugin["skills"]).is_dir())
-        self.assertTrue((REPO_ROOT / claude_plugin["agents"]).is_dir())
-        self.assertTrue((REPO_ROOT / claude_plugin["hooks"]).is_file())
+        self.assertNotIn("agents", claude_plugin)
+        self.assertNotIn("hooks", claude_plugin)
+        self.assertTrue((REPO_ROOT / "agents").is_dir())
+        self.assertTrue((REPO_ROOT / "hooks" / "hooks.json").is_file())
+        self.assertTrue((REPO_ROOT / ".mcp.json").is_file())
         self.assertNotIn("commands", claude_plugin)
 
         self.assertEqual(marketplace["name"], "brightspace-study-sync")
@@ -1259,18 +1262,23 @@ sys.exit(2)
 
         ext_claude_dir = REPO_ROOT / "extensions" / "claude-code" / ".claude"
         self.assertFalse((ext_claude_dir / "commands").exists(), "Retired commands/ directory should be removed")
+        self.assertFalse((ext_claude_dir / "agents").exists(), "Stale extensions/claude-code/.claude/agents should be removed")
         claude_skill_files = list((REPO_ROOT / "extensions" / "claude-code" / "skills").glob("*/SKILL.md"))
-        agent_files = list((ext_claude_dir / "agents").glob("*.md"))
+        agent_files = list((REPO_ROOT / "agents").glob("*.md"))
         self.assertEqual(
             {p.parent.name for p in claude_skill_files},
             {"course-init", "course-ingest", "course-qa", "course-sources"},
         )
-        for tmpl in claude_skill_files + agent_files:
+        for tmpl in claude_skill_files:
             txt = tmpl.read_text(encoding="utf-8")
             self.assertNotIn("~/.gemini/", txt, f"Hardcoded ~/.gemini/ in {tmpl}")
             self.assertNotIn("\u2014", txt, f"Em dash in {tmpl}")
             if "course_sync.py" in txt or "diff_docx.py" in txt or "gemini_refine.py" in txt:
                 self.assertIn("${CLAUDE_PLUGIN_ROOT}", txt, f"Missing ${{CLAUDE_PLUGIN_ROOT}} in {tmpl}")
+        for ag in agent_files:
+            txt = ag.read_text(encoding="utf-8")
+            self.assertNotIn("~/.gemini/", txt, f"Hardcoded ~/.gemini/ in {ag}")
+            self.assertNotIn("\u2014", txt, f"Em dash in {ag}")
 
         course_dir = self._init_course("CLD510")
         claude_md = (course_dir / "CLAUDE.md").read_text(encoding="utf-8")
@@ -1285,7 +1293,7 @@ sys.exit(2)
             txt = sf.read_text(encoding="utf-8")
             self.assertNotIn("~/.gemini/", txt, f"Hardcoded ~/.gemini/ in {sf}")
             self.assertNotIn("${CLAUDE_PLUGIN_ROOT}", txt, f"Unresolved ${{CLAUDE_PLUGIN_ROOT}} in {sf}")
-            if "course_sync.py" in txt or "diff_docx.py" in txt or "gemini_refine.py" in txt:
+            if "scripts/course_sync.py" in txt or "scripts/diff_docx.py" in txt or "scripts/gemini_refine.py" in txt:
                 self.assertIn(expected_root, txt, f"Expected resolved repo root in {sf}")
 
         for doc_rel in (

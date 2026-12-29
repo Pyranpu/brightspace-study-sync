@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "study_panel": {
+      "command": "python",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/study_panel_mcp.py"],
+      "env": {
+        "BSS_PLUGIN_ROOT": "${CLAUDE_PLUGIN_ROOT}",
+        "PYTHONUTF8": "1"
+      }
+    }
+  }
+}

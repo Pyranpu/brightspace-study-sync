@@ -70,6 +70,23 @@ function Resolve-WorkingPython {
         }
     }
 
+    if ($env:BSS_PYTHON -and $env:BSS_PYTHON.Trim()) {
+        & $addCandidate $env:BSS_PYTHON
+    }
+
+    if (Get-Command uv -ErrorAction SilentlyContinue) {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $uvPyOut = & uv python find ">=3.10" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $uvPyOut) {
+                & $addCandidate ($uvPyOut | Select-Object -First 1)
+            }
+        } catch {
+        }
+        $ErrorActionPreference = $prevEap
+    }
+
     if (Get-Command py -ErrorAction SilentlyContinue) {
         $prevEap = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
@@ -83,6 +100,12 @@ function Resolve-WorkingPython {
         $ErrorActionPreference = $prevEap
     }
 
+    foreach ($cmdName in @("python", "python3")) {
+        Get-Command $cmdName -All -ErrorAction SilentlyContinue |
+            Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue |
+            ForEach-Object { & $addCandidate $_ }
+    }
+
     if ($env:LOCALAPPDATA) {
         & $addCandidate (Join-Path $env:LOCALAPPDATA "Python\bin\python.exe")
         Get-ChildItem "$env:LOCALAPPDATA\Programs\Python\Python*\python.exe" -ErrorAction SilentlyContinue |
@@ -90,14 +113,10 @@ function Resolve-WorkingPython {
             ForEach-Object { & $addCandidate $_.FullName }
     }
 
-    foreach ($cmdName in @("python", "python3")) {
-        Get-Command $cmdName -All -ErrorAction SilentlyContinue |
-            Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue |
-            ForEach-Object { & $addCandidate $_ }
-    }
-
     foreach ($cand in $candidates) {
         if (-not (Test-Path -LiteralPath $cand -PathType Leaf)) { continue }
+        $candItem = Get-Item -LiteralPath $cand -ErrorAction SilentlyContinue
+        if (-not $candItem -or $candItem.Length -le 0) { continue }
         $prevEap = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         try {
@@ -129,6 +148,26 @@ if (-not $pyInfo) {
 }
 $pyCmd = $pyInfo.Posix
 $pyVersion = $pyInfo.Version
+
+$hasWindowsAppsStub = $false
+$firstPyCmd = Get-Command python -ErrorAction SilentlyContinue
+if ($firstPyCmd -and $firstPyCmd.Source) {
+    if ($firstPyCmd.Source -match '(?i)[\\/]WindowsApps[\\/]') {
+        $hasWindowsAppsStub = $true
+    } else {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            & $firstPyCmd.Source -c "import sys; assert sys.version_info >= (3, 10)" 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                $hasWindowsAppsStub = $true
+            }
+        } catch {
+            $hasWindowsAppsStub = $true
+        }
+        $ErrorActionPreference = $prevEap
+    }
+}
 
 function Ensure-PythonDocx([string]$PythonExe) {
     $prevEap = $ErrorActionPreference
@@ -322,7 +361,11 @@ function Install-RepoToDir([string]$TargetDir) {
             }
         } elseif ((Test-Path -LiteralPath (Join-Path $TargetDir ".git")) -and $hasGit -and $resolvedRef -eq "main") {
             Write-Host "Updating existing brightspace-study-sync installation at $TargetDir..."
-            [void](Invoke-GitSafe -C $TargetDir checkout -- mcp_config.json)
+            foreach ($cfgRel in @("mcp_config.json", ".mcp.json", "hooks/hooks.json")) {
+                if (Test-Path -LiteralPath (Join-Path $TargetDir $cfgRel)) {
+                    [void](Invoke-GitSafe -C $TargetDir checkout -- $cfgRel)
+                }
+            }
             if (Invoke-GitSafe -C $TargetDir pull --ff-only) {
                 $done = $true
             } else {
@@ -379,6 +422,22 @@ if ($resolvedTarget -in @("claude", "both")) {
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     $quotedPy = if ($pyCmd -match '\s') { "`"$pyCmd`"" } else { $pyCmd }
 
+    foreach ($claudeMcpRel in @(".mcp.json", "mcp_config.json")) {
+        $claudeMcpPath = Join-Path $ClaudePluginDir $claudeMcpRel
+        if (Test-Path -LiteralPath $claudeMcpPath) {
+            $raw = Get-Content -LiteralPath $claudeMcpPath -Raw -Encoding UTF8
+            $raw = $raw -replace '"command":\s*"python"', "`"command`": `"$pyCmd`""
+            [IO.File]::WriteAllText($claudeMcpPath, $raw, $utf8NoBom)
+        }
+    }
+    $claudeHooksPath = Join-Path $ClaudePluginDir "hooks\hooks.json"
+    if (($pyCmd -ne "python") -and (Test-Path -LiteralPath $claudeHooksPath)) {
+        $jsonHookPy = if ($pyCmd -match '\s') { '\"' + $pyCmd + '\"' } else { $pyCmd }
+        $rawHooks = Get-Content -LiteralPath $claudeHooksPath -Raw -Encoding UTF8
+        $rawHooks = $rawHooks.Replace('"command": "python -X utf8', "`"command`": `"$jsonHookPy -X utf8")
+        [IO.File]::WriteAllText($claudeHooksPath, $rawHooks, $utf8NoBom)
+    }
+
     # Copy unified root skills + Claude-native skills + agents
     $skillsDst = Join-Path $claudeUserDir "skills"
     New-Item -ItemType Directory -Force -Path $skillsDst | Out-Null
@@ -420,7 +479,7 @@ if ($resolvedTarget -in @("claude", "both")) {
         }
     }
 
-    $agentsSrc = Join-Path $ClaudePluginDir "extensions\claude-code\.claude\agents"
+    $agentsSrc = Join-Path $ClaudePluginDir "agents"
     if (Test-Path -LiteralPath $agentsSrc) {
         $agentsDst = Join-Path $claudeUserDir "agents"
         New-Item -ItemType Directory -Force -Path $agentsDst | Out-Null
@@ -524,6 +583,14 @@ Write-Host "       |______|      " -ForegroundColor Cyan -NoNewline
 Write-Host "[OK] " -ForegroundColor Green -NoNewline
 Write-Host "Starter workspace ready" -ForegroundColor White
 Write-Host ""
+if ($hasWindowsAppsStub) {
+    $pyBinDir = Split-Path -Parent $pyInfo.Exe
+    Write-Host "[!] Bare 'python' on PATH resolves to a WindowsApps stub or invalid Python." -ForegroundColor Yellow
+    Write-Host "    Place '$pyBinDir' above '%LOCALAPPDATA%\Microsoft\WindowsApps' on your User PATH," -ForegroundColor Gray
+    Write-Host "    or disable python.exe / python3.exe under Settings > Apps > App execution aliases." -ForegroundColor Gray
+    Write-Host "    Local launchers and MCP/hook configs written by install.ps1 pin '$pyCmd'." -ForegroundColor Gray
+    Write-Host ""
+}
 if (-not $hasPythonDocx) {
     Write-Host "[!] Optional DOCX compiler dependency 'python-docx' could not be installed automatically." -ForegroundColor Yellow
     Write-Host "    To enable Markdown-to-DOCX compilation, run: `"$($pyInfo.Exe)`" -m pip install python-docx" -ForegroundColor Gray

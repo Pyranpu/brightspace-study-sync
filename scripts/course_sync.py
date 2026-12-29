@@ -2400,8 +2400,7 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     plugin_root = Path(__file__).resolve().parent.parent
     plugin_root_posix = plugin_root.as_posix()
-    claude_ext_dir = plugin_root / "extensions" / "claude-code" / ".claude"
-    agents_src = claude_ext_dir / "agents"
+    agents_src = plugin_root / "agents"
     if agents_src.is_dir():
         dst_dir = course_dir / ".claude" / "agents"
         dst_dir.mkdir(parents=True, exist_ok=True)
