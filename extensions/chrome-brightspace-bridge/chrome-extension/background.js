@@ -6,7 +6,284 @@ const MAX_HISTORY = 15;
 const STATUS_TIMEOUT_MS = 5000;
 const IMPORT_TIMEOUT_MS = 120000;
 const ARM_TTL_MS = 15000;
+const VALENCE_PROBE_TIMEOUT_MS = 5000;
+const VALENCE_FALLBACK_VERSIONS = Object.freeze({
+  lp: Object.freeze(["1.46", "1.45", "1.44", "1.43", "1.42", "1.40"]),
+  le: Object.freeze(["1.74", "1.72", "1.70", "1.68", "1.67", "1.65"]),
+});
+const SSO_AUTH_EXPIRY_RE = /(?:shibboleth|microsoftonline|azure\s*ad|azuread|samlrequest|samlresponse|urn:oasis:names:tc:saml|<title>\s*(?:sign\s+in|log\s*in)\b|adfs\/ls|\/d2l\/lp\/auth\/login)/i;
+const HTML_PREFIX_RE = /^\s*(?:<!doctype\s+html|<html\b|<head\b|<body\b)/i;
 const claimedDownloadIds = new Set();
+
+function detectAuthExpiryResponse(contentType, bodyText, statusCode = 200) {
+  const ctRaw = String(contentType || "").trim();
+  const ctBase = ctRaw.split(";", 1)[0].trim().toLowerCase();
+  const isJson = ctBase === "application/json" || ctBase.endsWith("+json");
+  const sample = String(bodyText || "").slice(0, 8192);
+  const looksHtml = HTML_PREFIX_RE.test(sample);
+  const ssoMatch = sample.match(SSO_AUTH_EXPIRY_RE);
+  const code = Number(statusCode) || 0;
+
+  if (code === 401 || code === 403) {
+    return {
+      expired: true,
+      isJson,
+      statusCode: code,
+      contentType: ctRaw,
+      matched: `http_${code}`,
+      error: `Session expired (HTTP ${code}). Re-login to Brightspace and try again.`,
+    };
+  }
+
+  if (ssoMatch && (!isJson || looksHtml)) {
+    const marker = ssoMatch[0].trim();
+    return {
+      expired: true,
+      isJson,
+      statusCode: code,
+      contentType: ctRaw,
+      matched: marker,
+      error: `Session expired: HTML SSO/login redirect (${marker}) returned instead of JSON (HTTP ${code}). Re-login to Brightspace and try again.`,
+    };
+  }
+
+  if (!isJson) {
+    if (looksHtml || ctBase.includes("text/html")) {
+      return {
+        expired: true,
+        isJson: false,
+        statusCode: code,
+        contentType: ctRaw,
+        matched: "html_non_json",
+        error: `Session expired or HTML login page returned (HTTP ${code}, Content-Type: ${ctRaw || "missing"}). Re-login to Brightspace and try again.`,
+      };
+    }
+    return {
+      expired: true,
+      isJson: false,
+      statusCode: code,
+      contentType: ctRaw,
+      matched: "non_json_content_type",
+      error: `Unexpected non-JSON response (HTTP ${code}, Content-Type: ${ctRaw || "missing"}). Expected application/json.`,
+    };
+  }
+
+  return {
+    expired: false,
+    isJson: true,
+    statusCode: code,
+    contentType: ctRaw,
+    matched: "",
+    error: "",
+  };
+}
+
+async function parseJsonResponseChecked(resp, contextLabel = "response") {
+  const status = resp && typeof resp.status === "number" ? resp.status : 0;
+  const contentType =
+    resp && resp.headers && typeof resp.headers.get === "function"
+      ? String(resp.headers.get("content-type") || "")
+      : "";
+  let bodyText = "";
+  try {
+    if (resp && typeof resp.text === "function") {
+      bodyText = await resp.text();
+    } else if (resp && typeof resp.json === "function") {
+      const parsedFallback = await resp.json();
+      bodyText = JSON.stringify(parsedFallback);
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      authExpired: false,
+      status,
+      contentType,
+      data: {},
+      error: `Failed reading ${contextLabel}: ${err && err.message ? err.message : String(err)}`,
+    };
+  }
+
+  const hasHeaders = Boolean(resp && resp.headers && typeof resp.headers.get === "function");
+  const effectiveCt = hasHeaders
+    ? contentType
+    : (resp && typeof resp.json === "function" && !HTML_PREFIX_RE.test(bodyText) ? "application/json" : "");
+  const authCheck = detectAuthExpiryResponse(effectiveCt, bodyText, status);
+  if (authCheck.expired) {
+    return {
+      ok: false,
+      authExpired: true,
+      status,
+      contentType: authCheck.contentType,
+      matched: authCheck.matched,
+      data: {},
+      error: authCheck.error,
+    };
+  }
+
+  let data = {};
+  if (bodyText.trim()) {
+    try {
+      data = JSON.parse(bodyText);
+    } catch {
+      return {
+        ok: false,
+        authExpired: false,
+        status,
+        contentType: authCheck.contentType,
+        data: {},
+        error: `Invalid JSON in ${contextLabel} (HTTP ${status}). Re-login to Brightspace if your session expired.`,
+      };
+    }
+  }
+  return {
+    ok: Boolean(resp && resp.ok),
+    authExpired: false,
+    status,
+    contentType: authCheck.contentType,
+    data: data && typeof data === "object" ? data : {},
+    error: resp && resp.ok ? "" : ((data && data.error) || `HTTP ${status}`),
+  };
+}
+
+function _compareVersionStrings(a, b) {
+  const pa = String(a || "").split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const pb = String(b || "").split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da !== db) return da - db;
+  }
+  return 0;
+}
+
+function selectValenceVersionsFromPayload(payload) {
+  const rows = Array.isArray(payload) ? payload : [];
+  const supported = { lp: [], le: [] };
+  const picked = { lp: "", le: "" };
+
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const code = String(row.ProductCode || "").trim().toLowerCase();
+    if (code !== "lp" && code !== "le") continue;
+    const list = Array.isArray(row.SupportedVersions)
+      ? row.SupportedVersions.map((v) => String(v || "").trim()).filter((v) => /^\d+\.\d+$/.test(v))
+      : [];
+    const latest = String(row.LatestVersion || "").trim();
+    if (/^\d+\.\d+$/.test(latest) && !list.includes(latest)) {
+      list.push(latest);
+    }
+    list.sort((a, b) => _compareVersionStrings(b, a));
+    if (list.length > 0) {
+      supported[code] = list;
+      picked[code] = /^\d+\.\d+$/.test(latest) ? latest : list[0];
+    }
+  }
+
+  return {
+    lp: picked.lp || VALENCE_FALLBACK_VERSIONS.lp[0],
+    le: picked.le || VALENCE_FALLBACK_VERSIONS.le[0],
+    supported: {
+      lp: supported.lp.length > 0 ? supported.lp : [...VALENCE_FALLBACK_VERSIONS.lp],
+      le: supported.le.length > 0 ? supported.le : [...VALENCE_FALLBACK_VERSIONS.le],
+    },
+    discovered: Boolean(picked.lp || picked.le),
+  };
+}
+
+async function probeValenceVersions(originStr, options = {}) {
+  const origin = String(originStr || "").trim().replace(/\/+$/, "");
+  if (!isValidHttpsOrigin(origin)) {
+    return {
+      ok: false,
+      authExpired: false,
+      source: "invalid_origin",
+      error: "Invalid HTTPS Brightspace origin.",
+      lp: VALENCE_FALLBACK_VERSIONS.lp[0],
+      le: VALENCE_FALLBACK_VERSIONS.le[0],
+      candidates: VALENCE_FALLBACK_VERSIONS,
+    };
+  }
+
+  const fetchImpl = typeof options.fetchImpl === "function" ? options.fetchImpl : fetch;
+  const timeoutMs = Number.isInteger(options.timeoutMs) && options.timeoutMs > 0
+    ? options.timeoutMs
+    : VALENCE_PROBE_TIMEOUT_MS;
+  const versionsUrl = `${origin}/d2l/api/versions/`;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const resp = await fetchImpl(versionsUrl, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      credentials: "include",
+      signal: controller.signal,
+    });
+    const parsed = await parseJsonResponseChecked(resp, "Valence /d2l/api/versions/");
+    if (parsed.authExpired) {
+      return {
+        ok: false,
+        authExpired: true,
+        source: "auth_expired",
+        error: parsed.error,
+        status: parsed.status,
+        lp: VALENCE_FALLBACK_VERSIONS.lp[0],
+        le: VALENCE_FALLBACK_VERSIONS.le[0],
+        candidates: VALENCE_FALLBACK_VERSIONS,
+      };
+    }
+    if (!parsed.ok) {
+      return {
+        ok: true,
+        authExpired: false,
+        source: "fallback",
+        warning: `Valence version probe returned HTTP ${parsed.status}; using fallback candidate versions.`,
+        lp: VALENCE_FALLBACK_VERSIONS.lp[0],
+        le: VALENCE_FALLBACK_VERSIONS.le[0],
+        candidates: VALENCE_FALLBACK_VERSIONS,
+      };
+    }
+    const sel = selectValenceVersionsFromPayload(parsed.data);
+    return {
+      ok: true,
+      authExpired: false,
+      source: sel.discovered ? "discovered" : "fallback",
+      lp: sel.lp,
+      le: sel.le,
+      candidates: sel.supported,
+    };
+  } catch (err) {
+    return {
+      ok: true,
+      authExpired: false,
+      source: "fallback",
+      warning: `Valence version probe failed (${err && err.message ? err.message : String(err)}); using fallback candidate versions.`,
+      lp: VALENCE_FALLBACK_VERSIONS.lp[0],
+      le: VALENCE_FALLBACK_VERSIONS.le[0],
+      candidates: VALENCE_FALLBACK_VERSIONS,
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function buildValenceUrl(originStr, product, version, apiPath) {
+  const origin = String(originStr || "").trim().replace(/\/+$/, "");
+  if (!isValidHttpsOrigin(origin)) {
+    throw new Error("Invalid HTTPS Brightspace origin.");
+  }
+  const prod = String(product || "").trim().toLowerCase();
+  if (prod !== "lp" && prod !== "le") {
+    throw new Error(`Unsupported Valence product: ${prod}`);
+  }
+  const ver = String(version || "").trim();
+  if (!/^\d+\.\d+$/.test(ver)) {
+    throw new Error(`Invalid Valence version: ${ver}`);
+  }
+  const rel = String(apiPath || "").trim().replace(/^\/+/, "");
+  return `${origin}/d2l/api/${prod}/${ver}/${rel}`;
+}
 
 function pendingUrlKey(urlStr) {
   let hash = 2166136261;
@@ -388,9 +665,10 @@ async function syncCompletedDownload(downloadId, meta) {
       signal: controller.signal,
     });
 
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      const errMsg = data.error || `Study Panel rejected import (HTTP ${resp.status}).`;
+    const parsed = await parseJsonResponseChecked(resp, "Study Panel import");
+    const data = parsed.data || {};
+    if (parsed.authExpired || !resp.ok) {
+      const errMsg = parsed.error || data.error || `Study Panel rejected import (HTTP ${resp.status}).`;
       await setBadge("!", "#EF4444");
       await notifyUser("BSS Sync Rejected", errMsg);
       await sendTabToast(meta.tabId, errMsg, "err");
@@ -446,11 +724,14 @@ async function testConnection() {
       headers: { "X-BSS-Extension-Token": cfg.pairToken },
       signal: controller.signal,
     });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      return { ok: false, error: data.error || `HTTP ${resp.status}` };
+    const parsed = await parseJsonResponseChecked(resp, "Study Panel status");
+    if (parsed.authExpired) {
+      return { ok: false, authExpired: true, error: parsed.error };
     }
-    return { ok: true, data };
+    if (!resp.ok) {
+      return { ok: false, error: parsed.error || `HTTP ${resp.status}` };
+    }
+    return { ok: true, data: parsed.data };
   } catch {
     return { ok: false, error: `Panel offline on 127.0.0.1:${cfg.port}` };
   } finally {
@@ -458,6 +739,7 @@ async function testConnection() {
   }
 }
 
+if (typeof chrome !== "undefined" && chrome.runtime && chrome.contextMenus && chrome.downloads) {
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
@@ -867,3 +1149,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   return false;
 });
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    DEFAULT_PORT,
+    VALENCE_FALLBACK_VERSIONS,
+    SSO_AUTH_EXPIRY_RE,
+    pendingUrlKey,
+    isValidHttpsOrigin,
+    isBlockedAssessment,
+    isBrightspaceHost,
+    extractOrgUnitId,
+    isCourseHomepageUrl,
+    isBrightspaceHtmlWrapperDownload,
+    detectAuthExpiryResponse,
+    parseJsonResponseChecked,
+    selectValenceVersionsFromPayload,
+    probeValenceVersions,
+    buildValenceUrl,
+  };
+}

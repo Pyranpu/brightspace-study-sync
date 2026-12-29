@@ -1,0 +1,141 @@
+{
+  "version": "0.8.2",
+  "default_profile_cap": 15,
+  "default_profile_count": 15,
+  "total_tools": 19,
+  "tools": [
+    {
+      "name": "open_study_sources",
+      "read_or_write": "read",
+      "default_profile": true,
+      "estimated_schema_tokens": 167,
+      "description": "Open the Study Sources panel to inspect NotebookLM source lock status, quota pool, and active primary course sources."
+    },
+    {
+      "name": "app_get_state",
+      "read_or_write": "read",
+      "default_profile": true,
+      "estimated_schema_tokens": 70,
+      "description": "List discovered courses and return the active course state and lock status."
+    },
+    {
+      "name": "app_set_lock_mode",
+      "read_or_write": "write",
+      "default_profile": true,
+      "estimated_schema_tokens": 229,
+      "description": "Update strictness_level, rubric_quotas, source_lock_mode, and sync settings in course_config.json."
+    },
+    {
+      "name": "app_toggle_source",
+      "read_or_write": "write",
+      "default_profile": true,
+      "estimated_schema_tokens": 89,
+      "description": "Toggle active_for_query on a primary course source in manifest.json."
+    },
+    {
+      "name": "app_bulk_toggle_sources",
+      "read_or_write": "write",
+      "default_profile": true,
+      "estimated_schema_tokens": 105,
+      "description": "Bulk toggle active_for_query across primary sources by topic_ids or category."
+    },
+    {
+      "name": "app_get_custom_instructions",
+      "read_or_write": "write",
+      "default_profile": true,
+      "estimated_schema_tokens": 132,
+      "description": "Build NotebookLM Configure Chat custom instructions (<=9500 chars) for the active course."
+    },
+    {
+      "name": "app_sync_drive_background",
+      "read_or_write": "write",
+      "default_profile": true,
+      "estimated_schema_tokens": 72,
+      "description": "Start a non-blocking background index of the course single Google Drive folder."
+    },
+    {
+      "name": "app_list_studio_outputs",
+      "read_or_write": "read",
+      "default_profile": true,
+      "estimated_schema_tokens": 68,
+      "description": "List exported NotebookLM Studio outputs under notes/study-sets/."
+    },
+    {
+      "name": "app_read_studio_output",
+      "read_or_write": "read",
+      "default_profile": true,
+      "estimated_schema_tokens": 79,
+      "description": "Read a text/Markdown/CSV/JSON Studio output for the in-AGY viewer."
+    },
+    {
+      "name": "app_reveal_source",
+      "read_or_write": "read",
+      "default_profile": true,
+      "estimated_schema_tokens": 117,
+      "description": "Reveal a local source file in the OS file explorer or open a Google Drive file in the browser."
+    },
+    {
+      "name": "app_import_brightspace_zip",
+      "read_or_write": "write",
+      "default_profile": true,
+      "estimated_schema_tokens": 101,
+      "description": "Import a Brightspace Table of Contents ZIP locally into a new or existing course workspace."
+    },
+    {
+      "name": "app_compile_verify",
+      "read_or_write": "write",
+      "default_profile": true,
+      "estimated_schema_tokens": 89,
+      "description": "Compile and verify a .md, .tex, or .xlsx study file locally using compile_study_guide.py."
+    },
+    {
+      "name": "app_anki_push",
+      "read_or_write": "write",
+      "default_profile": false,
+      "estimated_schema_tokens": 77,
+      "description": "Push course flashcards to Anki via AnkiConnect."
+    },
+    {
+      "name": "app_save_appearance",
+      "read_or_write": "write",
+      "default_profile": true,
+      "estimated_schema_tokens": 127,
+      "description": "Persist personal Study Panel appearance and workspace module settings to style.json."
+    },
+    {
+      "name": "app_create_course_folder",
+      "read_or_write": "write",
+      "default_profile": true,
+      "estimated_schema_tokens": 85,
+      "description": "Create a top-level course library folder under courses_root."
+    },
+    {
+      "name": "app_move_course_folder",
+      "read_or_write": "write",
+      "default_profile": true,
+      "estimated_schema_tokens": 88,
+      "description": "Move a course workspace inside courses_root into a folder or back to root."
+    },
+    {
+      "name": "app_list_extensions",
+      "read_or_write": "read",
+      "default_profile": false,
+      "estimated_schema_tokens": 63,
+      "description": "List discovered bundled and community BSS extensions and their enabled state."
+    },
+    {
+      "name": "app_toggle_extension",
+      "read_or_write": "write",
+      "default_profile": false,
+      "estimated_schema_tokens": 85,
+      "description": "Enable or disable a BSS extension globally or for a single course."
+    },
+    {
+      "name": "app_get_extension_pair_code",
+      "read_or_write": "read",
+      "default_profile": false,
+      "estimated_schema_tokens": 69,
+      "description": "Return the persistent Chrome Extension Bridge pairing token for Settings 1-click Copy."
+    }
+  ]
+}

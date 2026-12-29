@@ -1,0 +1,49 @@
+{
+  "name": "brightspace-study-sync",
+  "version": "0.8.2",
+  "description": "Sync Brightspace courses and Google Drive folders into clean, source-locked study workspaces with 3-gate screening, NotebookLM source locking, Standalone Browser Study Panel, and Chrome Brightspace Bridge.",
+  "mcpServers": {
+    "study_panel": {
+      "command": "python",
+      "args": ["${extensionPath}/scripts/study_panel_mcp.py"],
+      "env": {
+        "BSS_PLUGIN_ROOT": "${extensionPath}",
+        "PYTHONUTF8": "1"
+      }
+    }
+  },
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -X utf8 \"${extensionPath}/scripts/policy_core.py\" before-tool"
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -X utf8 \"${extensionPath}/scripts/policy_core.py\" after-tool"
+          }
+        ]
+      }
+    ],
+    "BeforeToolSelection": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -X utf8 \"${extensionPath}/scripts/policy_core.py\" before-tool-selection"
+          }
+        ]
+      }
+    ]
+  }
+}
