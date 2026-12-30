@@ -591,7 +591,7 @@ class StudyPanelMcpTests(unittest.TestCase):
             fake_repo = root / "MainPluginRepo"
             fake_repo.mkdir()
             (fake_repo / "plugin.json").write_text(
-                json.dumps({"name": "brightspace-study-sync", "version": "0.8.3"}),
+                json.dumps({"name": "brightspace-study-sync", "version": "0.8.4"}),
                 encoding="utf-8",
             )
             with mock.patch.dict(os.environ, {"BRIGHTSPACE_PROFILE_PATH": str(profile_path)}):

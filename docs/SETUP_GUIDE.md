@@ -6,7 +6,7 @@
 
 </div>
 
-This linear 15-minute tutorial (`v0.8.2`) takes you from zero to your first organized Brightspace course, NotebookLM hub, and Study Panel launch.
+This linear 15-minute tutorial (`v0.8.4`) takes you from zero to your first organized Brightspace course, NotebookLM hub, and Study Panel launch.
 
 ---
 

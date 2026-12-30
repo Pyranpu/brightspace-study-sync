@@ -1,6 +1,6 @@
 # Extensions
 
-Bundled coursework extensions for `brightspace-study-sync` (`v0.8.2`):
+Bundled coursework extensions for `brightspace-study-sync` (`v0.8.4`):
 
 - `anki`: Flashcard and image occlusion export/push helpers.
 - `chrome-brightspace-bridge`: Optional Chrome MV3 extension pairing with the Study Panel (`127.0.0.1:9495`).

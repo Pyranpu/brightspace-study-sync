@@ -12,12 +12,12 @@
 
 Turn messy Brightspace courses into exam-ready cheat sheets, flashcards, and source-checked NotebookLM study hubs.
 
-[![Release v0.8.3](https://img.shields.io/badge/RELEASE-V0.8.3-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
+[![Release v0.8.4](https://img.shields.io/badge/RELEASE-V0.8.4-16a34a?style=for-the-badge)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)
 [![License: MIT](https://img.shields.io/badge/LICENSE-MIT-64748b?style=for-the-badge)](LICENSE)
 [![Platform: Windows | macOS | Linux](https://img.shields.io/badge/PLATFORM-WINDOWS%20%7C%20MACOS%20%7C%20LINUX-2563eb?style=for-the-badge)](docs/SETUP_GUIDE.md)
 [![Cost: Free & Open Source](https://img.shields.io/badge/COST-FREE%20%26%20OPEN%20SOURCE-0f172a?style=for-the-badge)](LICENSE)
 
-**[Setup Guide](docs/SETUP_GUIDE.md)** | **[Try the Live Demo](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[User Guide](docs/USER_GUIDE.md)** | **[Chrome Bridge](extensions/chrome-brightspace-bridge/README.md)** | **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md)** | **[Download Latest (v0.8.3)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Claude Code & Desktop Guide](extensions/claude-code/CLAUDE.md)** | **[Android Edition](https://github.com/Pyranpu/brightspace-study-sync-android)**
+**[Setup Guide](docs/SETUP_GUIDE.md)** | **[Try the Live Demo](https://notebooklm.google.com/notebook/372cb7b5-5386-45f7-a382-590462c8cf4c)** | **[User Guide](docs/USER_GUIDE.md)** | **[Chrome Bridge](extensions/chrome-brightspace-bridge/README.md)** | **[Optional 24/7 Local Bridge](docs/FXCKMCP_BRIDGE.md)** | **[Download Latest (v0.8.4)](https://github.com/Pyranpu/brightspace-study-sync/releases/latest)** | **[Claude Code & Desktop Guide](extensions/claude-code/CLAUDE.md)** | **[Android Edition](https://github.com/Pyranpu/brightspace-study-sync-android)**
 
 <br />
 
@@ -123,16 +123,16 @@ When you hit Antigravity's free usage limit mid-exam week, you do not have to st
 3. **Once quota refreshes (Back to AGY):** Open Antigravity again and pick up right where Gemini Web left off (no re-uploading, no lost progress). See the 3-step loop in **[User Guide Section 4](docs/USER_GUIDE.md#4-daily-send-to-antigravity-workflow)**.
 
 <details>
-<summary>Other Install Options (Windows Command Prompt, Pinned v0.8.2 Update, Claude Code & Styling)</summary>
+<summary>Other Install Options (Windows Command Prompt, Pinned v0.8.4 Update, Claude Code & Styling)</summary>
 
 - **Windows Command Prompt (`cmd.exe`):**
   ```cmd
   powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main/install.ps1 | iex"
   ```
 - **Standalone autostart / background controls:** Add `-InstallAutostart` / `--install-autostart` to launch silently on login, `-Open` / `--open` to open immediately, or run `python scripts/study_panel_mcp.py --serve --background` / `--stop`.
-- **Update / Reinstall (`v0.8.2` pinned):**
-  - Windows: `irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.8.2/install.ps1 | iex`
-  - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.8.2/install.sh | bash -s -- --ref v0.8.2`
+- **Update / Reinstall (`v0.8.4` pinned):**
+  - Windows: `irm https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.8.4/install.ps1 | iex`
+  - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/v0.8.4/install.sh | bash -s -- --ref v0.8.4`
 - **Claude Code & Claude Desktop (Standalone Panel + Chrome Bridge + local files):** See the [Claude Code & Desktop Guide](extensions/claude-code/CLAUDE.md).
 - **Optional companion plugins:** Run `/setupfull plugins` inside Antigravity to toggle on AnkiConnect, NotebookLM MCP, `tokrim` (no-hook), or the 24/7 Local Bridge.
 - **Custom CLI themes & mascots:** Uses neutral blue (`#1A73E8`) and `cat_compact` by default; see [Dual-Track Styling Defaults](docs/USER_GUIDE.md#7-dual-track-styling-defaults).

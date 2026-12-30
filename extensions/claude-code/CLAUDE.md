@@ -1,6 +1,6 @@
 # Brightspace Study Sync for Claude Code & Claude Desktop
 
-Brightspace Study Sync (`v0.8.2`) gives Claude Code and Claude Desktop users the full ultra-lean coursework core: the **Standalone Browser Study Panel** (`http://127.0.0.1:9495`), the optional **Chrome Brightspace Bridge (MV3)** extension, deterministic safety hooks, and direct local file access with zero upfront project-folder requirement.
+Brightspace Study Sync (`v0.8.4`) gives Claude Code and Claude Desktop users the full ultra-lean coursework core: the **Standalone Browser Study Panel** (`http://127.0.0.1:9495`), the optional **Chrome Brightspace Bridge (MV3)** extension, deterministic safety hooks, and direct local file access with zero upfront project-folder requirement.
 
 ## What Works in Claude Code & Claude Desktop
 
@@ -53,7 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/Pyranpu/brightspace-study-sync/main
 - `PostToolUse`: warns on indirect prompt-injection patterns and HTML SSO login redirects.
 - `Stop`: reminds when a deliverable violates active Level 2/3 source-grounding rules.
 
-### Shared Coursework CLI Tools (`v0.8.2`)
+### Shared Coursework CLI Tools (`v0.8.4`)
 - `course_sync.py` (`init`, `sync`, `ingest`, `screen-toc`, `strictness`, `sources`, `instructions`, `status`, `report`, `studio`, `anki`, `style`, `setup-check`, `extensions`)
 - `study_panel_mcp.py` (`--serve`, `--open`, `--courses-root`, stdio MCP mode)
 - `anki_sync.py` (`export`, `lint`, `push`, `occlude`)

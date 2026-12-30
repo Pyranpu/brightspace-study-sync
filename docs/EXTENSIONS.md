@@ -34,7 +34,7 @@ python -m unittest discover -s ~/.brightspace-study-sync/extensions/<your-id>/te
 | `schema_version` | Yes | Must be `"1.0"`. |
 | `id` | Yes | Lowercase slug matching `^[a-z0-9][a-z0-9-]{1,40}$`. |
 | `name` | Yes | Display name shown in the Study Panel Extensions Manager. |
-| `version` | Yes | Semantic version string (e.g. `"0.8.2"`). |
+| `version` | Yes | Semantic version string (e.g. `"0.8.4"`). |
 | `description` | Yes | Short plain-English summary. |
 | `category` | Yes | One of: `study`, `research`, `compiler`, `integration`, `adapter`, `dev`. |
 | `tier` | Yes | One of: `first_party`, `community`, `dev_optional`. |
@@ -69,7 +69,7 @@ python scripts/course_sync.py extensions disable <EXT_ID> [--course-dir <DIR>]
 python scripts/course_sync.py extensions run <EXT_ID> <CMD_NAME> -- [args...]
 ```
 
-## Bundled First-Party Extensions (v0.8.2)
+## Bundled First-Party Extensions (v0.8.4)
 
 | Extension ID | Category | Default | Notes |
 | :--- | :--- | :--- | :--- |

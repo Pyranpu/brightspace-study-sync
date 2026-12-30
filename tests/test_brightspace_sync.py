@@ -1338,7 +1338,7 @@ sys.exit(2)
         fake_repo = self.tmp / "Brightspace Link to Antigravity"
         (fake_repo / "scripts").mkdir(parents=True)
         (fake_repo / "plugin.json").write_text(
-            json.dumps({"name": "brightspace-study-sync", "version": "0.8.3"}),
+            json.dumps({"name": "brightspace-study-sync", "version": "0.8.4"}),
             encoding="utf-8",
         )
         self.assertEqual(workspace_detect.detect_workspace_scope(fake_repo)["scope"], "main_plugin_repo")

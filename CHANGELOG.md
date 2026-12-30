@@ -2,6 +2,12 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.8.4] - 2026-12-30
+
+### Changed
+- **Starter-Style Figure Scaling & 100% Print-Scale QA (`BSS-061`, `templates/default-starter-style.md`):** Separated `single_column` (`80-85 mm`), `full_width` (`170-180 mm`), and `16:9` slide canvases as distinct 1:1 layout profiles at `300-600 DPI`, coupled non-text primitive weights jointly to font size and DPI so raster exports match vector PDFs at 100% print scale, and added a 100% print-scale embed QA check (`<= 5%` width/DPI parity) alongside `scripts/check_docx_visual_qa.py`.
+- **Version & README Sync (`v0.8.4`):** Synchronized manifests, `ui/package.json`, `ui/src/panel.js`, `scripts/study_panel_tools.py`, `install.sh`, `README.md` badges and pinned update commands, and active guide headers to `v0.8.4`.
+
 ## [0.8.3] - 2026-12-29
 
 ### Added
