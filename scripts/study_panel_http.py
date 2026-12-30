@@ -149,7 +149,24 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return
 
+    def _drain_unread_body(self) -> None:
+        if self.command != "POST" or getattr(self, "_body_consumed", False):
+            return
+        try:
+            content_length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            content_length = 0
+        to_read = min(content_length, 65536)
+        if to_read > 0:
+            try:
+                self.rfile.read(to_read)
+            except OSError:
+                pass
+        self._body_consumed = True
+
     def _send_json(self, status: int, payload: dict[str, Any], cors_origin: str = "") -> None:
+        if status >= 400:
+            self._drain_unread_body()
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -318,6 +335,7 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
         if length > mcp.MAX_EXTENSION_JSON_BYTES:
             self._send_json(413, {"error": "JSON body exceeds 64 KB limit."}, cors_origin=cors_origin)
             return
+        self._body_consumed = True
         raw = self.rfile.read(length)
         content_type = self.headers.get("Content-Type") or ""
         auth_check = policy_core.check_auth_expiry_response(content_type, raw, status_code=200)
@@ -410,6 +428,7 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
         if length <= 0 or length > 2 * 1024 * 1024:
             self._send_json(400, {"error": "Invalid request body size."})
             return
+        self._body_consumed = True
         raw = self.rfile.read(length)
         try:
             payload = json.loads(raw.decode("utf-8"))
@@ -490,6 +509,7 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
                 tmp_path = Path(tmp.name)
                 remaining = content_len
                 written = 0
+                self._body_consumed = True
                 while remaining > 0:
                     chunk = self.rfile.read(min(65536, remaining))
                     if not chunk:
