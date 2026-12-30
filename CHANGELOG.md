@@ -2,6 +2,21 @@
 
 All notable releases of `brightspace-study-sync` are documented here.
 
+## [0.8.3] - 2026-12-29
+
+### Added
+- **BSS-060 Modular Strangler-Fig Extraction & MCP Tool Cap:** Extracted pure-stdlib helpers into `scripts/course_sync_io.py`, `scripts/course_sync_html.py`, `scripts/course_sync_reports.py`, `scripts/study_panel_tools.py`, `scripts/study_panel_state.py`, and `scripts/study_panel_http.py` with full public re-exports in `scripts/course_sync.py` and `scripts/study_panel_mcp.py`. Added `TOOL_MANIFEST.json` cataloging all 19 tools and capping default `tools/list` output to 15 tools (`BSS_MCP_PROFILE=full` exposes all 19).
+- **BSS-060 Runtime-Agnostic Policy Core & Gemini Extension Manifest:** Added `scripts/policy_core.py` (including `check_auth_expiry_response` and Gemini/Antigravity hook CLI entrypoints), slimmed `scripts/claude_hooks.py` into a thin adapter over `policy_core.py`, and added `gemini-extension.json` binding `BeforeTool`, `AfterTool`, and `BeforeToolSelection` hooks.
+- **BSS-060 Diagnostics (`scripts/doctor.py` & `course_sync.py doctor`):** Added environment health checks for Python >=3.10, WindowsApps Store stub detection, UTF-8 stdio readiness, `.mcp.json`, `hooks/hooks.json`, and Study Panel port `9495` availability (`--json` and text output modes).
+- **Auth-Expiry & Valence Version Negotiation Hardening:** Hardened `/api/extension/import` (`scripts/study_panel_http.py`) and `extensions/chrome-brightspace-bridge/chrome-extension/background.js` with `Content-Type` and HTML-200 SSO auth-expiry checks plus GET-only Valence `/d2l/api/versions/` negotiation fallback.
+
+### Changed
+- **Task-First Study Panel UI Refactor (`ui/dist/panel.html`):** Reorganized the Study Sources panel into a 2-row header with clickable lock/grounding popover, context-aware primary CTA, above-the-fold Source Directory, slim student action bar, deduplicated Open Folder trigger, narrow-width overflow fixes, grouped Settings with unified save, and adaptive 2-column Standalone grid.
+- **BSS-059 Claude Code 2026 Compliance & WindowsApps Guard:** Added root `.mcp.json`, updated `hooks/hooks.json` to the top-level `hooks` schema with quoted `${CLAUDE_PLUGIN_ROOT}` paths, hardened `install.ps1` Python probing against the WindowsApps stub, and retired duplicate `check_docx_visual_qa.py` copies.
+
+### Fixed
+- **Resource Ledger Formatting:** Repaired the truncated pipe column on `RES-016` in `deliverables/PROJECT_RESOURCES.md`.
+
 ## [0.8.2] - 2026-12-27
 
 ### Changed

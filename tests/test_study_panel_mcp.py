@@ -591,7 +591,7 @@ class StudyPanelMcpTests(unittest.TestCase):
             fake_repo = root / "MainPluginRepo"
             fake_repo.mkdir()
             (fake_repo / "plugin.json").write_text(
-                json.dumps({"name": "brightspace-study-sync", "version": "0.8.2"}),
+                json.dumps({"name": "brightspace-study-sync", "version": "0.8.3"}),
                 encoding="utf-8",
             )
             with mock.patch.dict(os.environ, {"BRIGHTSPACE_PROFILE_PATH": str(profile_path)}):
@@ -861,7 +861,7 @@ class StudyPanelMcpTests(unittest.TestCase):
                         health = json.loads(resp.read().decode("utf-8"))
                     self.assertTrue(health["ok"])
                     self.assertEqual(health["mode"], "standalone")
-                    self.assertEqual(health["version"], "0.8.2")
+                    self.assertEqual(health["version"], "0.8.3")
 
                     # Reject missing token
                     req_no_tok = urllib.request.Request(

@@ -1,6 +1,6 @@
 {
   "name": "brightspace-study-sync",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "Sync Brightspace courses and Google Drive folders into clean, source-locked study workspaces with 3-gate screening, NotebookLM source locking, Standalone Browser Study Panel, and Chrome Brightspace Bridge.",
   "mcpServers": {
     "study_panel": {

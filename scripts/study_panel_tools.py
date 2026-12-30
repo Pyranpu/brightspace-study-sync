@@ -28,7 +28,7 @@ MAX_VIEWER_BYTES = 120_000
 CSP_META = {"connectDomains": [], "resourceDomains": []}
 
 
-def _load_plugin_version(default: str = "0.8.2") -> str:
+def _load_plugin_version(default: str = "0.8.3") -> str:
     manifest_path = REPO_ROOT / "plugin.json"
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))

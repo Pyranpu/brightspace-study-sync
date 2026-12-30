@@ -1338,7 +1338,7 @@ sys.exit(2)
         fake_repo = self.tmp / "Brightspace Link to Antigravity"
         (fake_repo / "scripts").mkdir(parents=True)
         (fake_repo / "plugin.json").write_text(
-            json.dumps({"name": "brightspace-study-sync", "version": "0.8.2"}),
+            json.dumps({"name": "brightspace-study-sync", "version": "0.8.3"}),
             encoding="utf-8",
         )
         self.assertEqual(workspace_detect.detect_workspace_scope(fake_repo)["scope"], "main_plugin_repo")
@@ -1356,7 +1356,7 @@ sys.exit(2)
 
         for mf in ("plugin.json", ".claude-plugin/plugin.json"):
             data = json.loads((REPO_ROOT / mf).read_text(encoding="utf-8"))
-            self.assertEqual(data["version"], "0.8.2")
+            self.assertEqual(data["version"], "0.8.3")
         mkt = json.loads((REPO_ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
         self.assertEqual(mkt["name"], "brightspace-study-sync")
         self.assertNotIn("version", mkt["plugins"][0])
