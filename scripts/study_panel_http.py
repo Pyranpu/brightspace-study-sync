@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
 from pathlib import Path
+import select
 import tempfile
 from typing import Any, BinaryIO
 from urllib.parse import urlparse
@@ -152,21 +153,34 @@ class StudyPanelHTTPHandler(BaseHTTPRequestHandler):
     def _drain_unread_body(self) -> None:
         if self.command != "POST" or getattr(self, "_body_consumed", False):
             return
+        self._body_consumed = True
         try:
             content_length = int(self.headers.get("Content-Length") or "0")
         except ValueError:
             content_length = 0
-        to_read = min(content_length, 65536)
-        if to_read > 0:
-            try:
-                self.rfile.read(to_read)
-            except OSError:
-                pass
-        self._body_consumed = True
+        remaining = min(max(content_length, 0), 65536)
+        if remaining <= 0:
+            return
+        sock = getattr(self, "connection", None)
+        if sock is None:
+            return
+        try:
+            while remaining > 0:
+                ready, _, _ = select.select([sock], [], [], 0.05)
+                if not ready:
+                    break
+                chunk = sock.recv(min(4096, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except (OSError, ValueError):
+            pass
 
     def _send_json(self, status: int, payload: dict[str, Any], cors_origin: str = "") -> None:
         if status >= 400:
-            self._drain_unread_body()
+            self.close_connection = True
+            if status != 413:
+                self._drain_unread_body()
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")

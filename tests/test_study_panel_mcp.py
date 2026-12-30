@@ -637,7 +637,7 @@ class StudyPanelMcpTests(unittest.TestCase):
                 self.assertIn("quota_status", set_l3)
                 self.assertEqual(set_l3["custom_instructions_meta"]["max_chars"], 9500)
 
-                # Downgrade without provenance_loss_confirmed is rejected
+                # Downgrade without provenance_loss_confirmed is rejected (both strictness_level and legacy lock_mode)
                 bad_down = spm.handle_request({
                     "jsonrpc": "2.0",
                     "id": 404,
@@ -649,12 +649,23 @@ class StudyPanelMcpTests(unittest.TestCase):
                 })["result"]
                 self.assertTrue(bad_down.get("isError"))
 
+                bad_legacy_down = spm.handle_request({
+                    "jsonrpc": "2.0",
+                    "id": 405,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "app_set_lock_mode",
+                        "arguments": {"course_dir": str(cdir), "lock_mode": "local_only"},
+                    },
+                })["result"]
+                self.assertTrue(bad_legacy_down.get("isError"))
+
                 # Drive worker uses --max 0 --json and preserves concurrent toggles under _STATE_IO_LOCK
                 fake_ls = json.dumps([{"id": "fid_99", "name": "Handout.pdf", "mimeType": "application/pdf"}])
                 with mock.patch("subprocess.run") as mrun:
                     mrun.return_value = mock.Mock(returncode=0, stdout=fake_ls, stderr="")
                     import threading
-                    t1 = threading.Thread(target=spm._run_drive_sync_worker, args=(str(cdir), "fld_99"))
+                    t1 = threading.Thread(target=spm._run_drive_sync_worker, args=(str(cdir), "fld_990000"))
                     t2 = threading.Thread(
                         target=spm._tool_app_toggle_source,
                         args=({"course_dir": str(cdir), "topic_id": "t2", "active": True},),

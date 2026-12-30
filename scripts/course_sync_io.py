@@ -76,16 +76,19 @@ NOTEBOOKLM_FORBIDDEN_PATHS = (
     "manifest.json",
     "sync_report.md",
     "course_config.json",
-    "AGENTS.md",
-    "CLAUDE.md",
-    "COURSE_INDEX.md",
-    "DEADLINES.md",
+    "agents.md",
+    "claude.md",
+    "course_index.md",
+    "deadlines.md",
     "course.ics",
     "notebooklm_custom_instructions.txt",
     ".brightspace-sync",
-    ".claude",
+    ".sync_staging/gemini_handoff",
+    ".sync_staging",
     "style-guides",
-    "03-Discovery-Reports",
+    ".claude",
+    "03-discovery-reports",
+    "notes",
 )
 
 LOCK_MODES = {"strict_notebooklm", "local_and_notebooklm", "local_only"}
@@ -153,18 +156,23 @@ def is_primary_local_path(local_path: Any) -> bool:
     if not isinstance(local_path, str):
         return False
     norm = local_path.strip().replace("\\", "/").lstrip("./")
+    low = norm.lower()
     if not norm or ".." in norm.split("/"):
         return False
-    if not norm.startswith(("sources/", "pages/")):
+    if not low.startswith(("sources/", "pages/")):
         return False
-    if norm.startswith(("style-guides/", "notes/", f"sources/{DISCOVERY_QUARANTINE_CATEGORY}/")):
+    if low.startswith(("style-guides/", "notes/", f"sources/{DISCOVERY_QUARANTINE_CATEGORY.lower()}/")):
         return False
-    return not any(norm == p or norm.endswith(f"/{p}") for p in NOTEBOOKLM_FORBIDDEN_PATHS)
+    return not any(
+        low == p or low.endswith(f"/{p}") or f"/{p}/" in low or low.startswith(f"{p}/")
+        for p in NOTEBOOKLM_FORBIDDEN_PATHS
+    )
 
 
 def resolve_source_group(item: dict[str, Any]) -> str:
     """Resolve smart Drive-aligned source group for a manifest item."""
     lp = str(item.get("local_path") or "").replace("\\", "/").lstrip("./")
+    lp_low = lp.lower()
     cat = str(item.get("category") or "").strip()
     if is_discovery_quarantined(item):
         return DISCOVERY_QUARANTINE_CATEGORY
@@ -172,7 +180,10 @@ def resolve_source_group(item: dict[str, Any]) -> str:
         return "01-Base-Papers"
     if lp.startswith("sources/02-Secondary-Sources/") or cat == "02-Secondary-Sources":
         return "02-Secondary-Sources"
-    if any(lp == p or lp.endswith(f"/{p}") for p in NOTEBOOKLM_FORBIDDEN_PATHS) or item.get("is_primary_source") is False:
+    if any(
+        lp_low == p or lp_low.endswith(f"/{p}") or f"/{p}/" in lp_low or lp_low.startswith(f"{p}/")
+        for p in NOTEBOOKLM_FORBIDDEN_PATHS
+    ) or item.get("is_primary_source") is False:
         return "Project Context"
     if lp.startswith("pages/") or cat == "pages":
         return "pages"

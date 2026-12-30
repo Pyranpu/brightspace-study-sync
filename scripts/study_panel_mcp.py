@@ -5,8 +5,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import hmac
-import ipaddress
 import json
 import os
 import re
@@ -20,11 +18,8 @@ import sys
 import tempfile
 import threading
 import webbrowser
-from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, BinaryIO
-from urllib.parse import urlparse
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -513,7 +508,7 @@ def _tool_app_set_lock_mode(args: dict[str, Any]) -> dict[str, Any]:
             config, err = set_strictness_level(
                 config,
                 lock_to_level[str(lock_mode)],
-                provenance_loss_confirmed=bool(args.get("provenance_loss_confirmed", True)),
+                provenance_loss_confirmed=bool(args.get("provenance_loss_confirmed", False)),
                 rubric_quotas=rubric_quotas,
             )
             if err:
@@ -693,9 +688,13 @@ def _classify_gdrive_error(err_text: str) -> tuple[str, str]:
 
 def _run_drive_sync_worker(course_dir_str: str, folder_id: str) -> None:
     cdir = Path(course_dir_str)
+    if not _DRIVE_FILE_ID_RE.match(str(folder_id or "").strip()):
+        _set_drive_sync_status(course_dir_str, "offline", "Invalid Google Drive folder_id.")
+        return
+    gdrive_exe = shutil.which("gdrive") or "gdrive"
     try:
         proc = subprocess.run(
-            ["gdrive", "readonly", "ls", folder_id, "--max", "0", "--json"],
+            [gdrive_exe, "readonly", "ls", folder_id, "--max", "0", "--json"],
             capture_output=True,
             text=True,
             timeout=60,
@@ -733,7 +732,7 @@ def _run_drive_sync_worker(course_dir_str: str, folder_id: str) -> None:
                 fid = df["id"]
                 fname = df["name"]
                 mime = df.get("mimeType", "")
-                if mime == "application/vnd.google-apps.folder" or fname in NOTEBOOKLM_FORBIDDEN_PATHS:
+                if mime == "application/vnd.google-apps.folder" or fname.lower() in NOTEBOOKLM_FORBIDDEN_PATHS:
                     continue
                 if fid in by_drive_id:
                     existing = items[by_drive_id[fid]]
@@ -833,7 +832,7 @@ def _tool_app_read_studio_output(args: dict[str, Any]) -> dict[str, Any]:
     })
 
 
-_DRIVE_FILE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
+_DRIVE_FILE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$")
 
 
 def _tool_app_reveal_source(args: dict[str, Any]) -> dict[str, Any]:
@@ -1698,7 +1697,7 @@ def _tool_app_save_appearance(args: dict[str, Any]) -> dict[str, Any]:
             hidden = [str(x).strip() for x in wm.get("hidden", []) if isinstance(x, str) and x.strip()]
             panel_obj["workspace_modules"] = {"order": order, "hidden": hidden}
 
-        style_path.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
+        save_json_atomic(style_path, existing)
 
     return _ok_result({"ok": True, "panel": panel_obj, "style_path": str(style_path)})
 

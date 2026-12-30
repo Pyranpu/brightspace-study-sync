@@ -203,7 +203,7 @@ install_repo_to_dir() {
     rm -f "${target_dir}"
   elif [ -d "${target_dir}/.git" ] && [ "${HAS_GIT}" -eq 1 ] && [ "${REF}" = "main" ]; then
     echo "Updating existing brightspace-study-sync installation at ${target_dir}..."
-    git -C "${target_dir}" checkout -- mcp_config.json >/dev/null 2>&1 || true
+    git -C "${target_dir}" checkout -- mcp_config.json .mcp.json hooks/hooks.json >/dev/null 2>&1 || true
     if git -C "${target_dir}" pull --ff-only; then
       updated_via_git=1
     fi
@@ -284,6 +284,29 @@ plugin_dir = Path(sys.argv[1])
 claude_user_dir = Path(sys.argv[2])
 py_cmd = sys.argv[3]
 plugin_posix = plugin_dir.as_posix()
+
+if py_cmd != "python":
+    for mcp_rel in (".mcp.json", "mcp_config.json"):
+        mcp_path = plugin_dir / mcp_rel
+        if mcp_path.is_file():
+            try:
+                mcp_data = json.loads(mcp_path.read_text(encoding="utf-8"))
+                sp = mcp_data.get("mcpServers", {}).get("study_panel")
+                if isinstance(sp, dict) and sp.get("command") == "python":
+                    sp["command"] = py_cmd
+                    mcp_path.write_text(json.dumps(mcp_data, indent=2) + "\n", encoding="utf-8")
+            except (OSError, ValueError):
+                pass
+    hooks_path = plugin_dir / "hooks" / "hooks.json"
+    if hooks_path.is_file():
+        try:
+            raw_hooks = hooks_path.read_text(encoding="utf-8")
+            quoted_py = f'\\"{py_cmd}\\"' if " " in py_cmd else py_cmd
+            updated_hooks = raw_hooks.replace('"command": "python -X utf8', f'"command": "{quoted_py} -X utf8')
+            if updated_hooks != raw_hooks:
+                hooks_path.write_text(updated_hooks, encoding="utf-8")
+        except OSError:
+            pass
 
 skills_dst = claude_user_dir / "skills"
 skills_dst.mkdir(parents=True, exist_ok=True)

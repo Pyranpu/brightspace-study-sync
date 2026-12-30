@@ -209,6 +209,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "course_dir": {"type": "string"},
                 "mode": {"type": "string", "enum": ["local", "drive"]},
                 "local_path": {"type": "string"},
+                "open_file": {"type": "boolean"},
                 "drive_file_id": {"type": "string"},
                 "drive_folder_id": {"type": "string"},
             },

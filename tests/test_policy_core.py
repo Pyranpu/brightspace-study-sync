@@ -81,6 +81,14 @@ class PolicyCoreTests(unittest.TestCase):
             })
             self.assertEqual(allow_res, {"action": "allow", "reason": "", "context": ""})
 
+            traversal_res = policy_core.evaluate_pre_tool_use({
+                "cwd": str(cdir),
+                "tool_name": "mcp__notebooklm__source_add",
+                "tool_input": {"file_path": "sources/../../secret.txt"},
+            })
+            self.assertEqual(traversal_res["action"], "deny")
+            self.assertIn("..", traversal_res["reason"])
+
             sess = policy_core.evaluate_session_start({"cwd": str(cdir)})
             self.assertEqual(sess["action"], "allow")
             self.assertIn("CVG5175", sess["context"])

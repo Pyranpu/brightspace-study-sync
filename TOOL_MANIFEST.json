@@ -71,7 +71,7 @@
       "name": "app_reveal_source",
       "read_or_write": "read",
       "default_profile": true,
-      "estimated_schema_tokens": 117,
+      "estimated_schema_tokens": 126,
       "description": "Reveal a local source file in the OS file explorer or open a Google Drive file in the browser."
     },
     {

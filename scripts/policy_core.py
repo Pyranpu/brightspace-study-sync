@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -14,32 +15,17 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from course_sync_io import (  # noqa: E402
+    NOTEBOOKLM_FORBIDDEN_PATHS,
+    save_json_atomic,
+)
 from strictness import (  # noqa: E402
     evaluate_rubric_quotas,
     migrate_strictness_config,
     validate_brick_response,
 )
 
-FORBIDDEN_NLM_PATHS = (
-    "manifest.json",
-    "sync_report.md",
-    "course_config.json",
-    "agents.md",
-    "claude.md",
-    "course_index.md",
-    "deadlines.md",
-    "course.ics",
-    "notebooklm_custom_instructions.txt",
-    ".brightspace-sync",
-    ".sync_staging/gemini_handoff",
-    ".sync_staging",
-    "style-guides",
-    ".claude",
-    "03-discovery-reports",
-    "notes",
-)
-
-NOTEBOOKLM_FORBIDDEN_PATHS = FORBIDDEN_NLM_PATHS
+FORBIDDEN_NLM_PATHS = NOTEBOOKLM_FORBIDDEN_PATHS
 
 ASSESSMENT_URL_RE = re.compile(
     r"(?i)(?:/d2l/lms/(?:quizzing|survey)/|[?&]type=(?:quiz|survey|exam)\b|"
@@ -158,10 +144,8 @@ def clear_chat_reset_if_dirty(course_dir: Path | None) -> bool:
     if not isinstance(nlm, dict) or not nlm.get("sources_dirty_chat_reset_needed"):
         return False
     nlm["sources_dirty_chat_reset_needed"] = False
-    tmp_path = cfg_path.with_name(f"{cfg_path.name}.tmp")
     try:
-        tmp_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        os.replace(tmp_path, cfg_path)
+        save_json_atomic(cfg_path, cfg)
     except OSError:
         return False
     return True
@@ -311,6 +295,18 @@ def evaluate_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
             or ""
         ).strip()
         norm = norm_path(target_raw)
+        is_http = norm.lower().startswith(("http://", "https://"))
+        if norm and not is_http:
+            if ".." in norm.split("/"):
+                return _result(
+                    "deny",
+                    reason=(
+                        f"Blocked: NotebookLM source path must not contain '..' traversal segments (got {norm!r})."
+                    ),
+                )
+            norm = posixpath.normpath(norm)
+            if norm == ".":
+                norm = ""
         low_norm = norm.lower()
         if any(
             low_norm == fb or low_norm.endswith(f"/{fb}") or f"/{fb}/" in low_norm or low_norm.startswith(f"{fb}/")
@@ -323,7 +319,6 @@ def evaluate_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
                     "as a NotebookLM Source."
                 ),
             )
-        is_http = low_norm.startswith(("http://", "https://"))
         in_primary = (
             "/sources/" in low_norm
             or "/pages/" in low_norm
