@@ -35,7 +35,8 @@ class StudyCompilersExtensionTests(unittest.TestCase):
         self.assertTrue(ok, f"Manifest validation failed: {errors}")
         self.assertEqual(manifest["schema_version"], "1.0")
         self.assertEqual(manifest["id"], "study-compilers")
-        self.assertEqual(manifest["version"], "0.8.1")
+        expected_version = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))["version"]
+        self.assertEqual(manifest["version"], expected_version)
         self.assertEqual(manifest["category"], "compiler")
         self.assertEqual(manifest["tier"], "first_party")
         self.assertTrue(manifest["default_enabled"])

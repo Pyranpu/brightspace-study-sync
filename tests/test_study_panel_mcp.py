@@ -872,7 +872,10 @@ class StudyPanelMcpTests(unittest.TestCase):
                         health = json.loads(resp.read().decode("utf-8"))
                     self.assertTrue(health["ok"])
                     self.assertEqual(health["mode"], "standalone")
-                    self.assertEqual(health["version"], "0.8.3")
+                    expected_version = json.loads(
+                        (Path(__file__).resolve().parent.parent / "plugin.json").read_text(encoding="utf-8")
+                    )["version"]
+                    self.assertEqual(health["version"], expected_version)
 
                     # Reject missing token
                     req_no_tok = urllib.request.Request(

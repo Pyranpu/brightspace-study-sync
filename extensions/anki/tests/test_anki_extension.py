@@ -48,7 +48,8 @@ class AnkiExtensionManifestTests(unittest.TestCase):
         ok, errors, manifest = extension_registry.validate_extension_manifest(EXT_DIR)
         self.assertTrue(ok, f"Manifest validation failed: {errors}")
         self.assertEqual(manifest["id"], "anki")
-        self.assertEqual(manifest["version"], "0.8.1")
+        expected_version = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))["version"]
+        self.assertEqual(manifest["version"], expected_version)
         self.assertEqual(manifest["category"], "study")
         self.assertEqual(manifest["tier"], "first_party")
         self.assertTrue(manifest["default_enabled"])

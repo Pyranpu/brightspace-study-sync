@@ -1354,9 +1354,10 @@ sys.exit(2)
         self.assertEqual(out_scope["scope"], "out_of_folder")
         self.assertEqual(out_scope["label"], "Quick Refine (No Folder Context)")
 
-        for mf in ("plugin.json", ".claude-plugin/plugin.json"):
-            data = json.loads((REPO_ROOT / mf).read_text(encoding="utf-8"))
-            self.assertEqual(data["version"], "0.8.3")
+        expected_version = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))["version"]
+        self.assertRegex(expected_version, r"^\d+\.\d+\.\d+$")
+        claude_data = json.loads((REPO_ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(claude_data["version"], expected_version)
         mkt = json.loads((REPO_ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
         self.assertEqual(mkt["name"], "brightspace-study-sync")
         self.assertNotIn("version", mkt["plugins"][0])

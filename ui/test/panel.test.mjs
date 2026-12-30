@@ -1378,7 +1378,10 @@ test("panel.js fixes makeToggleSwitch arg order, XSS sink, stale banner clearing
     "viewerCopyBtn must use copyTextToClipboard",
   );
   assert.equal(panelJs.includes("Copied Neon Context Packet"), false);
-  assert.ok(panelJs.includes('version: "0.8.3"'));
+  const pluginVersion = JSON.parse(
+    fs.readFileSync(path.resolve(__dirname, "../../plugin.json"), "utf8"),
+  ).version;
+  assert.ok(panelJs.includes(`version: "${pluginVersion}"`));
   assert.ok(panelJs.includes("viewerRevealBtn"));
   assert.ok(panelJs.includes("isTableSeparatorRow"));
 });
